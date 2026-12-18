@@ -76,6 +76,13 @@ REAL_MODELS_DIR = os.path.join(WORKSPACE_ROOT, 'models', 'real') if WORKSPACE_RO
 REAL_CAR_NAMES = ('car_sedan', 'car_sports', 'car_truck', 'car_police')
 REAL_TREE_NAMES = ('tree_elm', 'tree_oak', 'tree_sycamore', 'tree_palm')
 REAL_AVATAR_NAMES = ('avatar_player', 'avatar_civilian', 'avatar_yakuza', 'avatar_racer', 'avatar_boss')
+REAL_PROP_NAMES = (
+    'street_lamp', 'park_bench', 'public_trash_can', 'parking_meter',
+    'street_mailbox', 'street_sign_post', 'bus_stop_sign', 'bicycle',
+    'bike_share_dock', 'electric_scooter', 'kick_scooter', 'traffic_cone',
+    'traffic_barrier', 'traffic_light', 'ev_charging_station',
+    'jersey_barrier', 'fire_hydrant', 'atm_machine',
+)
 NPC_RIG_FILES = ('npc_civilian.fbx', 'npc_yakuza.fbx', 'npc_racer.fbx', 'npc_boss.fbx')
 
 # Chapter zone centres in km, centred on the origin (must match
@@ -110,7 +117,7 @@ CLEAR_PREFIXES = ('Chapter_', 'Mission_', 'Vehicle_', 'NPC_', 'Building_', 'Worl
 # key -> (engine material name, (r, g, b), diffuse texture, uv tiling, roughness)
 KIT_MATERIALS_SPEC = {
     'm_concrete': ('M_ConcreteTN', (107, 112, 122), 'T_Concrete', 6.0, 0.85),
-    'm_glass': ('M_GlassTN', (15, 36, 71), 'T_Glass', 4.0, 0.2),
+    'm_glass': ('M_FacadeGlassTN', (15, 36, 71), 'T_FacadeGlass', (1.0, 0.1), 0.2),
     'm_roof': ('M_RoofTN', (41, 41, 46), 'T_Roof', 8.0, 0.8),
     'm_wood': ('M_WoodTN', (92, 56, 31), 'T_Wood', 4.0, 0.75),
     'm_metal': ('M_MetalTN', (92, 97, 107), 'T_Metal', 4.0, 0.4),
@@ -148,8 +155,8 @@ KIT_MATERIALS_SPEC = {
     'm_lamp': ('M_Lamp', (255, 237, 184), None, 1.0, None),
     # Facade variants (assigned per building for skyline variety; Blender
     # slots still map to the base m_glass / m_concrete materials).
-    'm_glass_teal': ('M_GlassTealTN', (12, 46, 44), 'T_GlassTeal', 4.0, 0.08),
-    'm_glass_bronze': ('M_GlassBronzeTN', (56, 40, 22), 'T_GlassBronze', 4.0, 0.1),
+    'm_glass_teal': ('M_FacadeTealTN', (12, 46, 44), 'T_FacadeTeal', (0.5, 0.125), 0.08),
+    'm_glass_bronze': ('M_FacadeBronzeTN', (56, 40, 22), 'T_FacadeBronze', (1.0, 0.0833), 0.1),
     'm_concrete_dark': ('M_ConcreteDarkTN', (74, 78, 84), 'T_ConcreteDark', 6.0, 0.82),
     'm_concrete_stone': ('M_ConcreteStoneTN', (140, 136, 128), 'T_ConcreteStone', 6.0, 0.8),
 }
@@ -867,6 +874,13 @@ def apply_pbr_parameters(mat, roughness=None, metallic=None, specular=None,
     return changed
 
 
+def _uv_tiling(tiling):
+    """Accept a scalar tiling (u==v) or a (u_tiling, v_tiling) tuple."""
+    if isinstance(tiling, (tuple, list)):
+        return float(tiling[0]), float(tiling[1])
+    return float(tiling), float(tiling)
+
+
 def create_material(name: str, path: str, r: int, g: int, b: int, a: int = 255, texture=None,
                     normal_texture=None, roughness_texture=None, tiling=None, roughness=None, metallic=None,
                     specular=None, emissive=None, emissive_strength=1.0):
@@ -898,10 +912,11 @@ def create_material(name: str, path: str, r: int, g: int, b: int, a: int = 255, 
                             existing, unreal.MaterialExpressionTextureSample)
                         rn.set_editor_property('texture', roughness_texture)
                         if tiling:
+                            uv_u, uv_v = _uv_tiling(tiling)
                             tc = unreal.MaterialEditingLibrary.create_material_expression(
                                 existing, unreal.MaterialExpressionTextureCoordinate)
-                            tc.set_editor_property('u_tiling', float(tiling))
-                            tc.set_editor_property('v_tiling', float(tiling))
+                            tc.set_editor_property('u_tiling', uv_u)
+                            tc.set_editor_property('v_tiling', uv_v)
                             unreal.MaterialEditingLibrary.connect_material_expressions(tc, '', rn, 'UVs')
                         if not unreal.MaterialEditingLibrary.connect_material_property(
                                 rn, 'R', unreal.MaterialProperty.MP_ROUGHNESS):
@@ -977,11 +992,12 @@ def create_material(name: str, path: str, r: int, g: int, b: int, a: int = 255, 
                 unreal.MaterialEditingLibrary.connect_material_property(
                     roughness_node, 'RGB', unreal.MaterialProperty.MP_ROUGHNESS)
         if tiling:
+            uv_u, uv_v = _uv_tiling(tiling)
             tc = unreal.MaterialEditingLibrary.create_material_expression(
                 mat, unreal.MaterialExpressionTextureCoordinate
             )
-            tc.set_editor_property('u_tiling', float(tiling))
-            tc.set_editor_property('v_tiling', float(tiling))
+            tc.set_editor_property('u_tiling', uv_u)
+            tc.set_editor_property('v_tiling', uv_v)
             unreal.MaterialEditingLibrary.connect_material_expressions(tc, '', tex_node, 'UVs')
             if normal_node is not None:
                 unreal.MaterialEditingLibrary.connect_material_expressions(tc, '', normal_node, 'UVs')
@@ -1737,8 +1753,8 @@ def _load_or_import_real_glb(name: str, group: str, kind: str):
 
 
 def ensure_real_models():
-    """Import/load the real GLB cars, street trees and human avatars."""
-    out = {'cars': {}, 'trees': {}, 'avatars': {}}
+    """Import/load the real GLB cars, street trees, avatars and street props."""
+    out = {'cars': {}, 'trees': {}, 'avatars': {}, 'props': {}}
     for n in REAL_CAR_NAMES:
         m = _load_or_import_real_glb(n, 'cars', 'static')
         if m is not None:
@@ -1758,17 +1774,112 @@ def ensure_real_models():
         m = _load_or_import_real_glb(n, 'avatars', 'skeletal')
         if m is not None:
             out['avatars'][n] = m
+    for n in REAL_PROP_NAMES:
+        m = _load_or_import_real_glb(n, 'props', 'static')
+        if m is not None:
+            out['props'][n] = m
     unreal.log(f'Real models ready: cars={sorted(out["cars"].keys())} '
-               f'trees={sorted(out["trees"].keys())} avatars={sorted(out["avatars"].keys())}')
+               f'trees={sorted(out["trees"].keys())} avatars={sorted(out["avatars"].keys())} '
+               f'props={len(out["props"])}')
     return out
 
 
+def spawn_real_street_props(props) -> int:
+    """Place the real USDCraft street-dressing models along the promenade:
+    street lamps (replacing the old box lamps), benches, bins, parking meters,
+    hydrants, mailboxes, signs, bus stop, bike-share station, scooters,
+    roadworks cluster, traffic lights, EV chargers and an ATM."""
+    if not props:
+        return 0
+    total = 0
+
+    def place(name, x, y, yaw=0.0, scale=1.0):
+        nonlocal total
+        mesh = props.get(name)
+        if mesh is None:
+            return
+        a = spawn_static_mesh_actor(x, y, 0.0, mesh,
+                                    label=f'World_RealProp_{name}_{total:03d}',
+                                    scale_x=scale, scale_y=scale, scale_z=scale,
+                                    yaw=yaw)
+        if a is not None:
+            set_actor_collision_profile(a, 'NoCollision')
+            total += 1
+
+    # 1. Street lamps along both curbs, arm reaching over the road.
+    for k in range(-9, 9):
+        lx = 1500.0 + k * 4500.0
+        for side in (-1.0, 1.0):
+            place('street_lamp', lx, side * 520.0, yaw=-90.0 * side, scale=1.3)
+
+    # 2. Benches (facing the road) + trash cans on both sides.
+    for side in (-1.0, 1.0):
+        for i in range(11):
+            bx = -32000.0 + i * 6400.0 + side * 900.0
+            place('park_bench', bx, side * 665.0, yaw=0.0 if side > 0 else 180.0)
+            if i % 2 == 0:
+                place('public_trash_can', bx + 170.0, side * 690.0, yaw=float((i * 53) % 360))
+
+    # 3. Parking meters near the kerb.
+    for side in (-1.0, 1.0):
+        for i in range(14):
+            mx = -36000.0 + i * 5300.0 + side * 1400.0
+            place('parking_meter', mx, side * 485.0, yaw=0.0)
+
+    # 4. Fire hydrants alternating sides.
+    for i in range(8):
+        side = 1.0 if i % 2 == 0 else -1.0
+        place('fire_hydrant', -35000.0 + i * 9800.0, side * 540.0, yaw=float((i * 29) % 360))
+
+    # 5. Mailboxes and street-sign posts.
+    for mx, side in ((-22500.0, 1.0), (18700.0, -1.0)):
+        place('street_mailbox', mx, side * 610.0, yaw=0.0)
+    for i, sx in enumerate((-30000.0, -15000.0, 9000.0, 22500.0, 36000.0)):
+        side = 1.0 if i % 2 == 0 else -1.0
+        place('street_sign_post', sx, side * 500.0, yaw=0.0)
+
+    # 6. Bus stop cluster on the south side.
+    place('bus_stop_sign', 13200.0, -520.0, yaw=0.0)
+    place('park_bench', 13150.0, -675.0, yaw=180.0)
+    place('public_trash_can', 13920.0, -660.0, yaw=20.0)
+
+    # 7. Bike-share station on the north side.
+    for i, bx in enumerate((-17400.0, -16700.0, -16000.0, -15300.0)):
+        place('bike_share_dock', bx, 640.0, yaw=0.0)
+        if i in (1, 2):
+            place('bicycle', bx + 200.0, 735.0, yaw=15.0 if i == 1 else -10.0)
+
+    # 8. Shared scooters by the kerb.
+    place('electric_scooter', 4300.0, -610.0, yaw=35.0)
+    place('kick_scooter', 4950.0, -605.0, yaw=-20.0)
+
+    # 9. Roadworks corner on the north side.
+    for cx in (-6900.0, -6250.0, -5600.0):
+        place('traffic_cone', cx, 560.0, yaw=0.0, scale=1.15)
+    place('traffic_barrier', -6500.0, 635.0, yaw=0.0)
+    place('traffic_barrier', -5850.0, 635.0, yaw=0.0)
+    place('jersey_barrier', -7250.0, 660.0, yaw=0.0)
+
+    # 10. Traffic lights at the crossing junction corners.
+    for sx in (-720.0, 720.0):
+        for side in (-1.0, 1.0):
+            place('traffic_light', sx, side * 500.0, yaw=180.0 if sx > 0 else 0.0)
+
+    # 11. EV chargers and an ATM kiosk.
+    place('ev_charging_station', -26700.0, -620.0, yaw=0.0)
+    place('ev_charging_station', -26100.0, -620.0, yaw=0.0)
+    place('atm_machine', 30400.0, 620.0, yaw=180.0)
+
+    unreal.log(f'Spawned real street props: {total}')
+    return total
+
+
 def spawn_promenade_dressing(kit) -> int:
-    """Unreal-side street dressing for the spawn promenade: dashed white
-    centre line + metal street lamps with glowing heads along both curbs."""
+    """Unreal-side road markings for the spawn promenade: white edge lines and
+    dashed centre line on the 7 m asphalt path (real lamps/props are spawned by
+    spawn_real_street_props)."""
     cube = unreal.EditorAssetLibrary.load_asset('/Engine/BasicShapes/Cube.Cube')
-    cyl = unreal.EditorAssetLibrary.load_asset('/Engine/BasicShapes/Cylinder.Cylinder')
-    if cube is None or cyl is None:
+    if cube is None:
         unreal.log_warning('promenade dressing: basic shapes missing')
         return 0
     count = 0
@@ -1793,27 +1904,7 @@ def spawn_promenade_dressing(kit) -> int:
                 set_actor_collision_profile(a, 'NoCollision')
                 count += 1
         x += 900.0
-    # Street lamps at the curb line (road half-width 3.5 m + 0.8 m), arm and
-    # emissive head reaching out over the road.
-    metal = kit.get('m_metal')
-    lamp = kit.get('m_lamp')
-    for k in range(-9, 9):
-        lx = 1500.0 + k * 4500.0
-        for side in (-1.0, 1.0):
-            ly = side * 430.0
-            parts = (
-                (lx, ly, 430.0, cyl, 0.22, 0.22, 8.4, metal, 'pole'),
-                (lx, side * 290.0, 845.0, cube, 0.12, 2.3, 0.12, metal, 'arm'),
-                (lx, side * 195.0, 838.0, cube, 0.42, 1.0, 0.16, lamp, 'head'),
-            )
-            for px, py, pz, mesh, sx, sy, sz, mat, part in parts:
-                a = spawn_static_mesh_actor(px, py, pz, mesh,
-                                            label=f'World_PromenadeLamp_{k + 9}_{0 if side < 0 else 1}_{part}',
-                                            scale_x=sx, scale_y=sy, scale_z=sz, material=mat)
-                if a is not None:
-                    set_actor_collision_profile(a, 'NoCollision')
-                    count += 1
-    unreal.log(f'Spawned promenade dressing actors: {count}')
+    unreal.log(f'Spawned promenade road marking actors: {count}')
     return count
 
 
@@ -1849,6 +1940,7 @@ def spawn_gameplay_content(assets, manifest):
     unreal.log(f'Spawned city road/prop actors: {city_count}')
     spawn_promenade_dressing(assets.get('materials', {}))
     spawn_real_street_trees(assets.get('real_trees', {}))
+    spawn_real_street_props(assets.get('real_props', {}))
 
     # UI widget blueprint (the UIManager contract asset)
     ensure_directory('/Game/UI')
@@ -2070,6 +2162,7 @@ def build_level() -> None:
         'npc_meshes': npc_meshes,
         'skeletal': skeletal_assets,
         'real_trees': real_models['trees'],
+        'real_props': real_models['props'],
     }, manifest)
     verify_world()
     unreal.EditorLevelLibrary.save_current_level()

@@ -115,3 +115,35 @@ geometry and facial blendshape morph targets stripped, armature/mesh transforms
 baked, avatars normalised to 1.80 m tall with feet at the origin, rotated to face
 +X, plain GLB exported at rest pose. In-engine locomotion is a procedural
 `Bip01` bone pose (idle/walk/run/aim) applied through `UPoseableMeshComponent`.
+
+### Office facade textures — ambientCG `ambientcg-textures` (CC0 1.0)
+
+| Engine texture | ambientCG source | Use |
+| --- | --- | --- |
+| T_FacadeGlass | Facade001 (glass curtain wall, day) | base glass facade (M_FacadeGlassTN) |
+| T_FacadeTeal | Facade006 (white/teal modern office grid) | teal facade variant (M_FacadeTealTN) |
+| T_FacadeBronze | Facade018A (brick office grid, day) | bronze/brick facade variant (M_FacadeBronzeTN) |
+
+Source: https://ambientcg.com/view?id=Facade001 / Facade006 / Facade018A — CC0 1.0.
+Changes: 1K JPG color + roughness copied, NormalGL green channel flipped to
+DirectX, imported with anisotropic UV tiling (one floor row per facade band).
+Upstream attribution/licence under `models/real/licenses/facades-*`.
+
+### Street props — NVIDIA USDCraft-10K via `usdcraft-props` (Apache-2.0)
+
+Created by NVIDIA (USDCraft-10K, https://huggingface.co/datasets/nvidia/USDCraft-10K);
+converted from OpenUSD to GLB in `harpreetsahota/grand-theft-gpu-assets`
+(collision meshes removed, >4k-triangle meshes decimated, Z-up to Y-up). Full
+notice/licence: `models/real/licenses/props-ATTRIBUTION.md`, `props-NOTICE.md`,
+`props-LICENSE-Apache-2.0.txt`.
+
+Models used (files in `models/real/props/`, engine `StaticMesh` assets under
+`/Game/Models/Props/`): `street_lamp`, `park_bench`, `public_trash_can`,
+`parking_meter`, `street_mailbox`, `street_sign_post`, `bus_stop_sign`,
+`bicycle`, `bike_share_dock`, `electric_scooter`, `kick_scooter`,
+`traffic_cone`, `traffic_barrier`, `traffic_light`, `ev_charging_station`,
+`jersey_barrier`, `fire_hydrant`, `atm_machine`.
+
+Changes: all mesh parts joined, transforms baked, base pivot kept at ground
+origin, plain GLB re-exported; spawned as static actors along the promenade
+(137 placements; street lamps replace the old box lamps).
