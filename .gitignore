@@ -1,0 +1,23 @@
+# Unreal Engine generated folders (rebuildable, large)
+unreal_project/Intermediate/
+unreal_project/Saved/
+unreal_project/Binaries/
+unreal_project/DerivedDataCache/
+unreal_project/.vs/
+unreal_project/*.sln
+unreal_project/*.suo
+
+# Python caches / lint caches
+__pycache__/
+*.pyc
+*.pyo
+.ruff_cache/
+
+# Syrudas agent run history (local logs/databases)
+runs/
+swarm.verify.json
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp

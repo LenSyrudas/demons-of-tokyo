@@ -1,0 +1,1206 @@
+#include "DemonGameMode.h"
+#include "DemonGameState.h"
+#include "DemonCharacter.h"
+#include "DemonCar.h"
+#include "DemonNPC.h"
+#include "DemonHUD.h"
+#include "DemonAudio.h"
+#include "Components/AudioComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "InputCoreTypes.h"
+
+namespace
+{
+    FString DemonActorLabel(const AActor* Actor)
+    {
+#if WITH_EDITOR
+        return Actor ? Actor->GetActorLabel() : FString();
+#else
+        return Actor ? Actor->GetName() : FString();
+#endif
+    }
+
+    UStaticMesh* DemonMarkerMesh(AActor* Actor)
+    {
+        if (AStaticMeshActor* SMA = Cast<AStaticMeshActor>(Actor))
+        {
+            if (UStaticMeshComponent* Comp = SMA->GetStaticMeshComponent())
+            {
+                return Comp->GetStaticMesh();
+            }
+        }
+        return nullptr;
+    }
+}
+
+ADemonGameMode::ADemonGameMode()
+{
+    PrimaryActorTick.bCanEverTick = true;
+    GameStateClass = ADemonGameState::StaticClass();
+    DefaultPawnClass = ADemonCharacter::StaticClass();
+    HUDClass = ADemonHUD::StaticClass();
+}
+
+void ADemonGameMode::BeginPlay()
+{
+    Super::BeginPlay();
+    if (ADemonGameState* GS = GetGameState<ADemonGameState>())
+    {
+        GS->EnsureLoaded();
+    }
+    BuildNavGrid();
+    SpawnRuntimeActors();
+    // Looping city ambience bed (low traffic/wind hum).
+    AmbienceAudio = NewObject<UAudioComponent>(this);
+    if (AmbienceAudio)
+    {
+        AmbienceAudio->bAutoActivate = false;
+        AmbienceAudio->SetSound(DemonAudio::Get(TEXT("SW_AmbCity")));
+        AmbienceAudio->RegisterComponent();
+        AmbienceAudio->SetVolumeMultiplier(0.26f);
+        if (AmbienceAudio->Sound)
+        {
+            AmbienceAudio->Play();
+            UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO loop_start=ambient"));
+        }
+    }
+    const FString DriveFlag = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_DRIVE_TEST"));
+    if (DriveFlag.Len() > 0)
+    {
+        DriveTestPhase = 1;   // headless physics self-test
+        DriveTestTimer = 2.0f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON DRIVE TEST: armed (env=%s)"), *DriveFlag);
+    }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_STREAM_TEST")).Len() > 0)
+    {
+        StreamTestPhase = 1;   // headless two-way streaming self-test
+        StreamTestTimer = 2.5f;
+    }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_POLICE_TEST")).Len() > 0)
+    {
+        PoliceTestPhase = 1;   // headless wanted-level police response test
+        PoliceTestTimer = 3.0f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON POLICE TEST: armed"));
+    }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_CARBOMB_TEST")).Len() > 0)
+    {
+        CarBombTestPhase = 1;  // headless car-damage/explosion self-test
+        CarBombTestTimer = 3.0f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON CARBOMB TEST: armed"));
+    }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_CAR_AUDIO_TEST")).Len() > 0)
+    {
+        CarAudioTestPhase = 1;  // headless player-car audio (engine + radio loops)
+        CarAudioTestTimer = 2.5f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON CAR AUDIO TEST: armed"));
+    }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_CAMPAIGN_TEST")).Len() > 0)
+    {
+        CampaignTestPhase = 1;  // headless 32-mission campaign playthrough audit
+        CampaignTestTimer = 2.0f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON CAMPAIGN TEST: armed"));
+    }
+}
+
+void ADemonGameMode::BuildNavGrid()
+{
+    const int32 Res = 256;   // 2,097,152 cm / 256 = 8,192 cm (82 m) cells
+    NavGrid.Build(Res, Res, DemonWorld::HalfMapCm);
+    const FString NavDataPath = FPaths::ProjectContentDir() / TEXT("Data/nav_obstacles.json");
+    FString NavText;
+    if (FFileHelper::LoadFileToString(NavText, *NavDataPath))
+    {
+        TSharedPtr<FJsonObject> RootObj;
+        const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(NavText);
+        if (FJsonSerializer::Deserialize(Reader, RootObj) && RootObj.IsValid())
+        {
+            const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+            if (RootObj->TryGetArrayField(TEXT("obstacles"), Arr) && Arr)
+            {
+                for (const TSharedPtr<FJsonValue>& BV : *Arr)
+                {
+                    const TSharedPtr<FJsonObject>* BObjPtr = nullptr;
+                    if (!BV->TryGetObject(BObjPtr) || !BObjPtr)
+                    {
+                        continue;
+                    }
+                    const TSharedPtr<FJsonObject>* MinObj = nullptr;
+                    const TSharedPtr<FJsonObject>* MaxObj = nullptr;
+                    if (!(*BObjPtr)->TryGetObjectField(TEXT("min"), MinObj) || !MinObj)
+                    {
+                        continue;
+                    }
+                    if (!(*BObjPtr)->TryGetObjectField(TEXT("max"), MaxObj) || !MaxObj)
+                    {
+                        continue;
+                    }
+                    double MinX = 0.0, MinY = 0.0, MaxX = 0.0, MaxY = 0.0;
+                    (*MinObj)->TryGetNumberField(TEXT("x"), MinX);
+                    (*MinObj)->TryGetNumberField(TEXT("y"), MinY);
+                    (*MaxObj)->TryGetNumberField(TEXT("x"), MaxX);
+                    (*MaxObj)->TryGetNumberField(TEXT("y"), MaxY);
+                    const float PadKm = 0.02f;   // 20 m clearance
+                    const FVector2D Lo((float)MinX - PadKm, (float)MinY - PadKm);
+                    const FVector2D Hi((float)MaxX + PadKm, (float)MaxY + PadKm);
+                    const float HalfCellKm = NavGrid.CellSizeCm() * 0.5f / DemonWorld::CmPerKm;
+                    int32 X0, Y0, X1, Y1;
+                    NavGrid.WorldToCell(Lo * DemonWorld::CmPerKm, X0, Y0);
+                    NavGrid.WorldToCell(Hi * DemonWorld::CmPerKm, X1, Y1);
+                    for (int32 CY = FMath::Max(0, Y0 - 1); CY <= FMath::Min(Res - 1, Y1 + 1); ++CY)
+                    {
+                        for (int32 CX = FMath::Max(0, X0 - 1); CX <= FMath::Min(Res - 1, X1 + 1); ++CX)
+                        {
+                            const FVector2D C = NavGrid.CellCenter(CX, CY) / DemonWorld::CmPerKm;
+                            // Mark every cell whose footprint overlaps the padded box.
+                            if (C.X + HalfCellKm >= Lo.X && C.X - HalfCellKm <= Hi.X &&
+                                C.Y + HalfCellKm >= Lo.Y && C.Y - HalfCellKm <= Hi.Y)
+                            {
+                                NavGrid.SetBlocked(CX, CY, true);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    bNavReady = true;
+    UE_LOG(LogTemp, Display, TEXT("DEMON NAV: grid=%dx%d cell_cm=%.0f blocked=%d"),
+           Res, Res, NavGrid.CellSizeCm(), NavGrid.BlockedCount);
+}
+
+bool ADemonGameMode::FindNavPath(const FVector2D& From, const FVector2D& To, TArray<FVector2D>& OutPath) const
+{
+    if (!bNavReady)
+    {
+        OutPath.Reset();
+        return false;
+    }
+    return NavGrid.FindPath(From, To, OutPath);
+}
+
+void ADemonGameMode::SpawnRuntimeActors()
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+
+    struct FNpcDef
+    {
+        FVector Loc;
+        int32 Chapter;
+        FString Archetype;
+        UStaticMesh* Mesh;
+    };
+    struct FCarDef
+    {
+        FVector Loc;
+        UStaticMesh* Mesh;
+        int32 Chapter;
+    };
+    TArray<FNpcDef> NpcDefs;
+    TArray<FCarDef> CarDefs;
+    MissionMarkers.Reset();
+    ZoneBuildings.Reset();
+    ZoneRuntimeActors.Reset();
+
+    for (TActorIterator<AActor> It(World); It; ++It)
+    {
+        AActor* Actor = *It;
+        if (!Actor)
+        {
+            continue;
+        }
+        const FString Label = DemonActorLabel(Actor);
+        if (Label.StartsWith(TEXT("Vehicle_")))
+        {
+            TArray<FString> Parts;
+            Label.ParseIntoArray(Parts, TEXT("_"));
+            const int32 Chapter = Parts.Num() >= 2 ? FCString::Atoi(*Parts[1]) : 1;
+            CarDefs.Add({Actor->GetActorLocation(), DemonMarkerMesh(Actor), Chapter});
+            Actor->SetActorHiddenInGame(true);
+            Actor->SetActorEnableCollision(false);   // hidden markers must not block the runtime car
+        }
+        else if (Label.StartsWith(TEXT("Mission_")))
+        {
+            MissionMarkers.Add(Label, Actor->GetActorLocation());
+        }
+        else if (Label.StartsWith(TEXT("Building_")))
+        {
+            TArray<FString> Parts;
+            Label.ParseIntoArray(Parts, TEXT("_"));
+            const int32 Zone = Parts.Num() >= 2 ? FCString::Atoi(*Parts[1]) : 0;
+            ZoneBuildings.FindOrAdd(Zone).Add(Actor);
+        }
+        else if (Label.StartsWith(TEXT("Chapter_")))
+        {
+            TArray<FString> Parts;
+            Label.ParseIntoArray(Parts, TEXT("_"));
+            const int32 Zone = Parts.Num() >= 2 ? FCString::Atoi(*Parts[1]) : 0;
+            ZoneCenters.Add(Zone, Actor->GetActorLocation());
+        }
+        else if (Label.StartsWith(TEXT("NPC_")))
+        {
+            TArray<FString> Parts;
+            Label.ParseIntoArray(Parts, TEXT("_"));
+            const int32 Chapter = Parts.Num() >= 2 ? FCString::Atoi(*Parts[1]) : 1;
+            // Archetype may contain underscores (final_boss, corporate_spy...):
+            // it is everything between the chapter id and the trailing index.
+            FString Archetype;
+            for (int32 i = 2; i < Parts.Num() - 1; ++i)
+            {
+                if (i > 2)
+                {
+                    Archetype += TEXT("_");
+                }
+                Archetype += Parts[i];
+            }
+            if (Archetype.IsEmpty())
+            {
+                Archetype = TEXT("civilian");
+            }
+            NpcDefs.Add({Actor->GetActorLocation(), Chapter, Archetype, DemonMarkerMesh(Actor)});
+            Actor->SetActorHiddenInGame(true);
+            Actor->SetActorEnableCollision(false);   // hidden markers must not collide with gameplay
+        }
+    }
+
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (GS)
+    {
+        GS->MinimapMarkers.Reset();
+        for (const TPair<FString, FVector>& Pair : MissionMarkers)
+        {
+            GS->MinimapMarkers.Add(FVector2D(Pair.Value.X, Pair.Value.Y));
+        }
+    }
+
+    SpawnedNpcs = 0;
+    SpawnedCars = 0;
+
+    // Remember chapter NPC archetypes + meshes for mission enemy spawns.
+    for (const FNpcDef& Def : NpcDefs)
+    {
+        if (Def.Mesh && !DefaultNpcMesh)
+        {
+            DefaultNpcMesh = Def.Mesh;
+        }
+        if (Def.Mesh && Def.Archetype == TEXT("final_boss"))
+        {
+            FinalBossMesh = Def.Mesh;
+        }
+        if (Def.Mesh && !Def.Archetype.IsEmpty() && !ArchetypeMesh.Contains(Def.Archetype))
+        {
+            ArchetypeMesh.Add(Def.Archetype, Def.Mesh);
+        }
+        if (!Def.Archetype.IsEmpty() && !ChapterArchetype.Contains(Def.Chapter))
+        {
+            ChapterArchetype.Add(Def.Chapter, Def.Archetype);
+        }
+    }
+
+    for (const FNpcDef& Def : NpcDefs)
+    {
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        ADemonNPC* Npc = World->SpawnActor<ADemonNPC>(ADemonNPC::StaticClass(),
+                                                       FVector(Def.Loc.X, Def.Loc.Y, 2.0f),
+                                                       FRotator::ZeroRotator, Params);
+        if (Npc)
+        {
+            const FVector GroundLoc(Def.Loc.X, Def.Loc.Y, 2.0f);
+            Npc->InitFromMarker(Def.Chapter, Def.Archetype, GroundLoc);
+            Npc->SetBodyMesh(Def.Mesh);   // imported FBX mesh from the marker
+            ZoneRuntimeActors.FindOrAdd(Def.Chapter).Add(Npc);
+            ++SpawnedNpcs;
+        }
+    }
+
+    for (const FCarDef& Def : CarDefs)
+    {
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        ADemonCar* Car = World->SpawnActor<ADemonCar>(ADemonCar::StaticClass(),
+                                                       FVector(Def.Loc.X, Def.Loc.Y, 50.0f),
+                                                       FRotator::ZeroRotator, Params);
+        if (Car)
+        {
+            Car->SetBodyMesh(Def.Mesh);   // imported FBX mesh from the marker
+            if (!FirstCar)
+            {
+                FirstCar = Car;
+            }
+            if (Def.Chapter == 1)
+            {
+                UE_LOG(LogTemp, Display, TEXT("DEMON CAR SPAWN: %s at (%.0f, %.0f) mesh=%s"),
+                       *Car->GetName(), Def.Loc.X, Def.Loc.Y,
+                       Def.Mesh ? *Def.Mesh->GetName() : TEXT("none"));
+            }
+            ZoneRuntimeActors.FindOrAdd(Def.Chapter).Add(Car);
+            ++SpawnedCars;
+        }
+    }
+
+    // --- Ambient pedestrians around every chapter zone (GTA-style crowds):
+    // civilians wander near their homes, flee if attacked, never aggro.
+    // District 1 (spawn) gets 16; the other seven districts get 8 each.
+    {
+        UStaticMesh* CivilianMesh = nullptr;
+        for (const FNpcDef& D : NpcDefs)
+        {
+            if (D.Chapter == 1 && D.Archetype == TEXT("civilian"))
+            {
+                CivilianMesh = D.Mesh;
+                break;
+            }
+        }
+        if (!CivilianMesh && NpcDefs.Num() > 0)
+        {
+            CivilianMesh = NpcDefs[0].Mesh;
+        }
+        int32 AmbientPeds = 0;
+        int32 AmbientZones = 0;
+        for (int32 Zone = 1; Zone <= 8; ++Zone)
+        {
+            const FVector* ZoneLoc = ZoneCenters.Find(Zone);
+            if (!ZoneLoc)
+            {
+                continue;
+            }
+            const int32 Count = (Zone == 1) ? 16 : 8;
+            int32 SpawnedHere = 0;
+            for (int32 i = 0; i < Count; ++i)
+            {
+                const float Ang = i * 2.39996f;   // golden angle scatter
+                const float R = 2600.0f + (i % 6) * 1300.0f;
+                const float OX = FMath::Cos(Ang) * R;
+                const float OY = FMath::Sin(Ang) * R;
+                // Keep clear of the zone's fountain (-130 m, -30 m) and statue.
+                float AdjX = OX;
+                float AdjY = OY;
+                if (FVector2D::Distance(FVector2D(OX, OY), FVector2D(-13000.0f, -3000.0f)) < 1800.0f)
+                {
+                    AdjX += 2200.0f; AdjY += 1600.0f;
+                }
+                if (FVector2D::Distance(FVector2D(OX, OY), FVector2D(18500.0f, 5500.0f)) < 1200.0f)
+                {
+                    AdjX -= 1500.0f; AdjY -= 1800.0f;
+                }
+                const FVector Loc(ZoneLoc->X + AdjX, ZoneLoc->Y + AdjY, 2.0f);
+                FActorSpawnParameters Params;
+                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                ADemonNPC* Npc = World->SpawnActor<ADemonNPC>(ADemonNPC::StaticClass(), Loc, FRotator::ZeroRotator, Params);
+                if (Npc)
+                {
+                    Npc->InitFromMarker(Zone, TEXT("civilian"), Loc);
+                    Npc->SetBodyMesh(CivilianMesh);
+                    ZoneRuntimeActors.FindOrAdd(Zone).Add(Npc);
+                    ++AmbientPeds;
+                    ++SpawnedHere;
+                    ++SpawnedNpcs;
+                }
+            }
+            if (SpawnedHere > 0)
+            {
+                ++AmbientZones;
+            }
+        }
+        UE_LOG(LogTemp, Display, TEXT("DEMON AMBIENT: peds=%d zones=%d"), AmbientPeds, AmbientZones);
+    }
+
+    // --- Ambient traffic: two cars cruising the central plaza promenade in
+    // opposite lanes (zone 1) plus one looping car per other district. They
+    // auto-drive, loop every 240 m, and can be carjacked by the player (F).
+    UStaticMesh* TrafficMeshA = nullptr;
+    UStaticMesh* TrafficMeshB = nullptr;
+    {
+        for (const FCarDef& D : CarDefs)
+        {
+            if (D.Chapter == 1)
+            {
+                if (!TrafficMeshA) { TrafficMeshA = D.Mesh; }
+                else if (!TrafficMeshB) { TrafficMeshB = D.Mesh; break; }
+            }
+        }
+        if (!TrafficMeshA && CarDefs.Num() > 0) { TrafficMeshA = CarDefs[0].Mesh; }
+        if (!TrafficMeshB) { TrafficMeshB = TrafficMeshA; }
+        int32 Traffic = 0;
+        auto SpawnTraffic = [&](const FVector& Home, float YawDeg, UStaticMesh* Mesh, int32 Zone)
+        {
+            FActorSpawnParameters Params;
+            Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            ADemonCar* Car = World->SpawnActor<ADemonCar>(ADemonCar::StaticClass(), Home, FRotator(0.0f, YawDeg, 0.0f), Params);
+            if (Car)
+            {
+                Car->SetBodyMesh(Mesh);
+                Car->ConfigureTraffic(Home, YawDeg, 24000.0f);
+                Car->SetActorHiddenInGame(false);
+                ZoneRuntimeActors.FindOrAdd(Zone).Add(Car);
+                ++Traffic;
+            }
+        };
+        // Lanes at y = +-240 cm keep clear of the parked car at (+1500, 0)
+        // and of the player standing at the circle centre.
+        SpawnTraffic(FVector(-12000.0f, -240.0f, 90.0f), 0.0f, TrafficMeshA, 1);
+        SpawnTraffic(FVector(12000.0f, 240.0f, 90.0f), 180.0f, TrafficMeshB, 1);
+        for (int32 Zone = 2; Zone <= 8; ++Zone)
+        {
+            const FVector* ZoneLoc = ZoneCenters.Find(Zone);
+            if (!ZoneLoc)
+            {
+                continue;
+            }
+            SpawnTraffic(FVector(ZoneLoc->X - 12000.0f, ZoneLoc->Y - 240.0f, 90.0f), 0.0f,
+                         (Zone % 2 == 0) ? TrafficMeshB : TrafficMeshA, Zone);
+        }
+        UE_LOG(LogTemp, Display, TEXT("DEMON AMBIENT: traffic=%d zones=%d"), Traffic, FMath::Min(Traffic, 9));
+    }
+
+    // Police car mesh: pick a Vehicle_ marker whose mesh name contains "police".
+    for (const FCarDef& D : CarDefs)
+    {
+        if (D.Mesh && D.Mesh->GetName().ToLower().Contains(TEXT("police")))
+        {
+            PoliceMesh = D.Mesh;
+            break;
+        }
+    }
+    if (!PoliceMesh && CarDefs.Num() > 0)
+    {
+        PoliceMesh = CarDefs[CarDefs.Num() - 1].Mesh;
+    }
+    UE_LOG(LogTemp, Display, TEXT("DEMON POLICE: mesh=%s"),
+           PoliceMesh ? *PoliceMesh->GetName() : TEXT("none"));
+
+    UE_LOG(LogTemp, Display,
+           TEXT("DEMON GAMEPLAY: chapters=%d missions=%d npc_markers=%d vehicle_markers=%d spawned_npcs=%d spawned_cars=%d"),
+           GS ? GS->Campaign.Chapters.Num() : 0,
+           GS ? GS->Campaign.TotalMissions() : 0,
+           NpcDefs.Num(), CarDefs.Num(), SpawnedNpcs, SpawnedCars);
+}
+
+void ADemonGameMode::PrepareActiveMission()
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS)
+    {
+        return;
+    }
+    GS->EnsureLoaded();
+    bHasActiveMission = false;
+    const FDemonCampaign& C = GS->Campaign;
+    for (int32 ci = 0; ci < C.Chapters.Num(); ++ci)
+    {
+        const FDemonChapter& Ch = C.Chapters[ci];
+        if (Ch.Id > C.UnlockedChapter)
+        {
+            continue;
+        }
+        for (const FDemonMission& M : Ch.Missions)
+        {
+            const FString Key = FString::Printf(TEXT("%d.%d"), Ch.Id, M.Id);
+            if (C.CompletedMissions.Contains(Key))
+            {
+                continue;
+            }
+            const FString MarkerKey = FString::Printf(TEXT("Mission_%d_%d"), Ch.Id, M.Id);
+            const FVector* Loc = MissionMarkers.Find(MarkerKey);
+            if (!Loc)
+            {
+                continue;  // no marker for this mission in this level
+            }
+            ActiveChapter = Ch.Id;
+            ActiveMission = M.Id;
+            ActiveMarker = FVector2D(Loc->X, Loc->Y);
+            Tracker.Configure(M);
+            // Race missions route through their data-driven checkpoints: the
+            // first checkpoint (absolute km) replaces the generic marker so the
+            // HUD arrow/marker starts on the actual route.
+            if (M.Type == TEXT("race") && Tracker.Checkpoints.Num() > 0)
+            {
+                ActiveMarker = Tracker.Checkpoints[0];
+            }
+            PrevMissionProgress = 0;
+            PrepareMissionContent(Ch.Id, M);
+            bHasActiveMission = true;
+            GS->ActiveMissionText = Tracker.ProgressText();
+            GS->ActiveMarkerWorld = ActiveMarker;
+            return;
+        }
+    }
+    GS->ActiveMissionText = TEXT("All available missions complete");
+    GS->ActiveMarkerWorld = FVector2D(0.0f, 0.0f);
+}
+
+void ADemonGameMode::PrepareMissionContent(int32 ChapterId, const FDemonMission& Mission)
+{
+    CleanupMissionContent();
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+    const bool bBoss = Mission.Type == TEXT("defeat_boss");
+    if (!bBoss && Mission.Type != TEXT("defeat_enemies"))
+    {
+        return;
+    }
+    // Only aggressive, combat-capable archetypes: "yakuza" (ranged),
+    // "racer" (fast melee chaser) and "corporate_spy" (ranged). Passive crowd
+    // archetypes (civilian/monk/dock_worker/cyber_punk) never fight back, so a
+    // "defeat enemies" mission must not spawn those. Chapter 8's boss is the
+    // final_boss (the 15-strong enemy squad stays yakuza, not 15 bosses).
+    FString Arch = TEXT("yakuza");
+    if (bBoss && ChapterId == 8)
+    {
+        Arch = TEXT("final_boss");
+    }
+    else if (ChapterId == 3)
+    {
+        Arch = TEXT("racer");
+    }
+    else if (ChapterId == 4)
+    {
+        Arch = TEXT("corporate_spy");
+    }
+    UStaticMesh* Mesh = DefaultNpcMesh;
+    if (Arch == TEXT("final_boss") && FinalBossMesh)
+    {
+        Mesh = FinalBossMesh;
+    }
+    else if (TObjectPtr<UStaticMesh>* Found = ArchetypeMesh.Find(Arch))
+    {
+        Mesh = *Found;
+    }
+    const int32 Count = bBoss ? 1 : FMath::Clamp(Mission.Count, 1, 24);
+    for (int32 i = 0; i < Count; ++i)
+    {
+        FVector Loc;
+        if (bBoss)
+        {
+            Loc = FVector(ActiveMarker.X + 260.0f, ActiveMarker.Y, 2.0f);
+        }
+        else
+        {
+            const float Ang = i * 2.39996f;
+            const float R = 420.0f + (i % 5) * 190.0f;
+            Loc = FVector(ActiveMarker.X + FMath::Cos(Ang) * R, ActiveMarker.Y + FMath::Sin(Ang) * R, 2.0f);
+        }
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        ADemonNPC* Npc = World->SpawnActor<ADemonNPC>(ADemonNPC::StaticClass(), Loc, FRotator::ZeroRotator, Params);
+        if (Npc)
+        {
+            Npc->InitFromMarker(ChapterId, Arch, Loc);
+            Npc->SetBodyMesh(Mesh);
+            MissionSpawnedNpcs.Add(Npc);
+            if (bBoss)
+            {
+                ActiveBoss = Npc;
+            }
+        }
+    }
+    UE_LOG(LogTemp, Display, TEXT("DEMON MISSION CONTENT: chapter=%d type=%s spawned=%d boss=%d archetype=%s"),
+           ChapterId, *Mission.Type, MissionSpawnedNpcs.Num(), bBoss ? 1 : 0, *Arch);
+}
+
+void ADemonGameMode::CleanupMissionContent()
+{
+    for (ADemonNPC* Npc : MissionSpawnedNpcs)
+    {
+        if (Npc && !Npc->bDead)
+        {
+            Npc->SetActorHiddenInGame(true);
+            Npc->SetActorTickEnabled(false);
+            Npc->SetActorEnableCollision(false);
+            Npc->bDead = true;   // retired: no further hits/notifications
+        }
+    }
+    MissionSpawnedNpcs.Reset();
+    ActiveBoss = nullptr;
+}
+
+void ADemonGameMode::DriveCampaignTest(APawn* Player, APlayerController* PC, float Dt)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || !Player)
+    {
+        return;
+    }
+    const int32 TotalMissions = GS->Campaign.TotalMissions();
+    if (!bHasActiveMission && GS->Campaign.CompletedMissions.Num() >= TotalMissions)
+    {
+        if (CampaignTestPhase != 99)
+        {
+            CampaignTestPhase = 99;
+            CampaignTestTimer = 1.5f;
+            FDemonCampaign Reload;
+            Reload.LoadChapters();
+            const bool bReload = LoadDemonFromFile(ADemonGameState::DefaultSavePath(), Reload);
+            UE_LOG(LogTemp, Display,
+                   TEXT("DEMON CAMPAIGN TEST: PASS completed=%d/%d money=%d xp=%d chapters=%d reload_ok=%d reload_completed=%d"),
+                   GS->Campaign.CompletedMissions.Num(), TotalMissions, GS->Campaign.Money, GS->Campaign.XP,
+                   GS->Campaign.UnlockedChapter, bReload ? 1 : 0, Reload.CompletedMissions.Num());
+            if (GS->Campaign.CompletedMissions.Num() != TotalMissions)
+            {
+                UE_LOG(LogTemp, Error, TEXT("DEMON CAMPAIGN TEST: FAIL count mismatch"));
+            }
+        }
+        else
+        {
+            CampaignTestTimer -= Dt;
+            if (CampaignTestTimer <= 0.0f)
+            {
+                CampaignTestPhase = 0;
+                FPlatformMisc::RequestExit(false);
+            }
+        }
+        return;
+    }
+    if (!bHasActiveMission)
+    {
+        return;
+    }
+    if (CampaignTestTimer > 0.0f)
+    {
+        CampaignTestTimer -= Dt;
+        return;
+    }
+    const FString Key = FString::Printf(TEXT("%d.%d"), ActiveChapter, ActiveMission);
+    if (Key != CampaignTestKey)
+    {
+        CampaignTestKey = Key;
+        UE_LOG(LogTemp, Display, TEXT("DEMON CAMPAIGN TEST: mission=%s chapter=%d id=%d type=%s count=%d done_before=%d"),
+               *Key, ActiveChapter, ActiveMission, *Tracker.Type, Tracker.CountNeeded,
+               GS->Campaign.CompletedMissions.Num());
+    }
+    auto Teleport = [Player](const FVector& P)
+    {
+        Player->SetActorLocation(P, false, nullptr, ETeleportType::TeleportPhysics);
+        if (ADemonCharacter* C = Cast<ADemonCharacter>(Player))
+        {
+            if (UCharacterMovementComponent* Mv = C->GetCharacterMovement())
+            {
+                Mv->StopMovementImmediately();
+            }
+        }
+    };
+    const FVector Marker(ActiveMarker.X, ActiveMarker.Y, 110.0f);
+    if (Tracker.Type == TEXT("race"))
+    {
+        if (Tracker.NextCheckpoint < Tracker.Checkpoints.Num())
+        {
+            const FVector2D CP = Tracker.Checkpoints[Tracker.NextCheckpoint];
+            Teleport(FVector(CP.X, CP.Y, 110.0f));
+            CampaignTestTimer = 0.25f;
+        }
+    }
+    else if (Tracker.Type == TEXT("defeat_enemies") || Tracker.Type == TEXT("defeat_boss"))
+    {
+        Teleport(Marker + FVector(-260.0f, 0.0f, 0.0f));
+        for (ADemonNPC* Npc : MissionSpawnedNpcs)
+        {
+            if (Npc && !Npc->bDead)
+            {
+                Npc->TakeHit(9999.0f);   // real kill -> NotifyNPCKilled -> tracker
+            }
+        }
+    }
+    else if (Tracker.Type == TEXT("defend_area"))
+    {
+        Teleport(Marker);
+    }
+    else
+    {
+        // reach_location / pickup_item / hack_terminal / escape_timer
+        Teleport(Marker);
+    }
+}
+
+void ADemonGameMode::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+
+    UWorld* World = GetWorld();
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!World || !GS)
+    {
+        return;
+    }
+    GS->EnsureLoaded();
+    GS->BannerTimer = FMath::Max(0.0f, GS->BannerTimer - DeltaSeconds);
+
+    APlayerController* PC = World->GetFirstPlayerController();
+    APawn* Player = PC ? PC->GetPawn() : nullptr;
+
+    if (!bHasActiveMission)
+    {
+        PrepareActiveMission();
+    }
+    if (CampaignTestPhase > 0)
+    {
+        DriveCampaignTest(Player, PC, DeltaSeconds);
+    }
+
+    const int32 Kills = KillsThisTick;
+    KillsThisTick = 0;
+
+    if (Player && bHasActiveMission)
+    {
+        const FVector PLoc = Player->GetActorLocation();
+        const bool bInteract = (PC && PC->WasInputKeyJustPressed(EKeys::F)) ||
+                               (CampaignTestPhase > 0 && Tracker.Type == TEXT("hack_terminal") &&
+                                FVector2D::Distance(FVector2D(PLoc.X, PLoc.Y), ActiveMarker) <= Tracker.InteractRange);
+        const bool bDone = Tracker.Update(DeltaSeconds,
+                                          FVector2D(PLoc.X, PLoc.Y),
+                                          ActiveMarker, bInteract, Kills);
+        if (Tracker.Type == TEXT("race") && Tracker.NextCheckpoint < Tracker.Checkpoints.Num())
+        {
+            ActiveMarker = Tracker.Checkpoints[Tracker.NextCheckpoint];
+        }
+        GS->ActiveMissionText = Tracker.ProgressText();
+        GS->ActiveMarkerWorld = ActiveMarker;
+        GS->ActiveCheckpoints = Tracker.Checkpoints;
+        if (Tracker.Progress > PrevMissionProgress)
+        {
+            if (Tracker.Type == TEXT("pickup_item"))
+            {
+                DemonAudio::Play(this, TEXT("SW_Pickup"), 0.7f);
+            }
+            else if (Tracker.Type == TEXT("hack_terminal") || Tracker.Type == TEXT("race"))
+            {
+                DemonAudio::Play(this, TEXT("SW_Interact"), 0.55f);
+            }
+            PrevMissionProgress = Tracker.Progress;
+        }
+        if (bDone)
+        {
+            const int32 MoneyBefore = GS->Campaign.Money;
+            const int32 XPBefore = GS->Campaign.XP;
+            GS->VisitMission(ActiveChapter, ActiveMission);
+            const int32 GainedMoney = GS->Campaign.Money - MoneyBefore;
+            const int32 GainedXP = GS->Campaign.XP - XPBefore;
+            GS->ShowBanner(FString::Printf(TEXT("MISSION PASSED!   +$%d   +%d XP"), GainedMoney, GainedXP), 0, 3.5f);
+            DemonAudio::Play(this, TEXT("SW_MissionPass"), 0.85f);
+            DemonAudio::Play(this, TEXT("SW_Cash"), 0.5f);
+            CleanupMissionContent();
+            bHasActiveMission = false;
+            PrepareActiveMission();
+        }
+    }
+
+    if (DriveTestPhase == 1)
+    {
+        DriveTestTimer -= DeltaSeconds;
+        if (DriveTestTimer <= 0.0f)
+        {
+            UE_LOG(LogTemp, Display, TEXT("DEMON DRIVE TEST: starting auto-drive car=%d"),
+                   FirstCar ? 1 : 0);
+            if (FirstCar)
+            {
+                DriveTestCar = FirstCar;
+                DriveTestStart = FirstCar->GetActorLocation();
+                FirstCar->SetAutoDrive(5.0f);
+                DriveTestPhase = 2;
+                DriveTestTimer = 5.5f;
+                DriveTestLogTimer = 1.0f;
+            }
+            else
+            {
+                DriveTestPhase = 0;
+            }
+        }
+    }
+    else if (DriveTestPhase == 2)
+    {
+        DriveTestTimer -= DeltaSeconds;
+        DriveTestLogTimer -= DeltaSeconds;
+        if (DriveTestLogTimer <= 0.0f && DriveTestTimer > 0.0f)
+        {
+            DriveTestLogTimer = 1.0f;
+            if (ADemonCar* Car = DriveTestCar.Get())
+            {
+                const FVector Now = Car->GetActorLocation();
+                const float T = FVector::Dist2D(DriveTestStart, Now);
+                const float Sp = Car->Body ? Car->Body->GetPhysicsLinearVelocity().Size2D() : 0.0f;
+                UE_LOG(LogTemp, Display, TEXT("DEMON DRIVE TEST: t=%.1f moved=%.0f speed=%.0f z=%.0f"),
+                       5.5f - DriveTestTimer, T, Sp, Now.Z);
+            }
+        }
+        if (DriveTestTimer <= 0.0f)
+        {
+            if (ADemonCar* Car = DriveTestCar.Get())
+            {
+                const FVector Now = Car->GetActorLocation();
+                const float Moved = FVector::Dist2D(DriveTestStart, Now);
+                const float Speed = Car->Body ? Car->Body->GetPhysicsLinearVelocity().Size2D() : 0.0f;
+                const float Mass = Car->Body ? Car->Body->GetMass() : 0.0f;
+                UE_LOG(LogTemp, Display,
+                       TEXT("DEMON DRIVE TEST: moved_cm=%.0f speed_cm_s=%.0f z_cm=%.0f mass_kg=%.0f"),
+                       Moved, Speed, Now.Z, Mass);
+            }
+            DriveTestPhase = 0;
+        }
+    }
+
+    if (StreamTestPhase == 1)
+    {
+        StreamTestTimer -= DeltaSeconds;
+        if (StreamTestTimer <= 0.0f)
+        {
+            const FVector* Target = ZoneCenters.Find(2);
+            if (Target && Player)
+            {
+                Player->SetActorLocation(FVector(Target->X, Target->Y, 200.0f));
+                UE_LOG(LogTemp, Display, TEXT("DEMON STREAM TEST: teleported player to zone 2 (%.0f, %.0f)"),
+                       Target->X, Target->Y);
+            }
+            StreamTestPhase = 2;
+            StreamTestTimer = 1.5f;
+        }
+    }
+    else if (StreamTestPhase == 2)
+    {
+        StreamTestTimer -= DeltaSeconds;
+        if (StreamTestTimer <= 0.0f)
+        {
+            UE_LOG(LogTemp, Display,
+                   TEXT("DEMON STREAM TEST: result active_zones=%d zone1_active=%d zone2_active=%d"),
+                   ActiveZones, ZoneActiveCache.FindRef(1) ? 1 : 0, ZoneActiveCache.FindRef(2) ? 1 : 0);
+            StreamTestPhase = 0;
+        }
+    }
+
+    UpdateWanted(DeltaSeconds);
+
+    // Wanted-level police self-test (env DEMON_POLICE_TEST): raises the wanted
+    // level to 2 after 3 s, then reports unit count / chase distance / movement.
+    ADemonGameState* GS2 = GS;
+    if (PoliceTestPhase == 1)
+    {
+        PoliceTestTimer -= DeltaSeconds;
+        if (PoliceTestTimer <= 0.0f)
+        {
+            GS2->Campaign.WantedLevel = 2;
+            PoliceTestPhase = 2;
+            PoliceTestTimer = 8.0f;
+            UE_LOG(LogTemp, Display, TEXT("DEMON POLICE TEST: wanted=2 set"));
+        }
+    }
+    else if (PoliceTestPhase == 2)
+    {
+        PoliceTestTimer -= DeltaSeconds;
+        if (PoliceTestTimer <= 0.0f)
+        {
+            const ADemonCar* Cop = PoliceCars.Num() > 0 ? PoliceCars[0].Get() : nullptr;
+            APawn* PP = PC ? PC->GetPawn() : nullptr;
+            const float CopDist = (Cop && PP) ? FVector::Dist2D(Cop->GetActorLocation(), PP->GetActorLocation()) : -1.0f;
+            const float CopMoved = Cop ? FVector::Dist2D(Cop->GetActorLocation(), FirstPoliceSpawn) : 0.0f;
+            UE_LOG(LogTemp, Display, TEXT("DEMON POLICE TEST: wanted=2 units=%d first_dist=%.0f first_moved=%.0f busts=%d"),
+                   PoliceCars.Num(), CopDist, CopMoved, BustedCount);
+            PoliceTestPhase = 0;
+        }
+    }
+    // Player-car audio self-test (env DEMON_CAR_AUDIO_TEST): enter parked car.
+    if (CarAudioTestPhase == 1)
+    {
+        CarAudioTestTimer -= DeltaSeconds;
+        if (CarAudioTestTimer <= 0.0f)
+        {
+            ADemonCharacter* Char = Cast<ADemonCharacter>(Player);
+            if (Char && FirstCar && FirstCar->EnterVehicle(Char))
+            {
+                if (PC)
+                {
+                    PC->Possess(FirstCar);
+                }
+                UE_LOG(LogTemp, Display, TEXT("DEMON CAR AUDIO TEST: entered car=%s"), *FirstCar->GetName());
+                CarAudioTestPhase = 2;
+                CarAudioTestTimer = 1.5f;
+            }
+            else
+            {
+                UE_LOG(LogTemp, Warning, TEXT("DEMON CAR AUDIO TEST: enter failed"));
+                CarAudioTestPhase = 0;
+            }
+        }
+    }
+    else if (CarAudioTestPhase == 2)
+    {
+        CarAudioTestTimer -= DeltaSeconds;
+        if (CarAudioTestTimer <= 0.0f)
+        {
+            UE_LOG(LogTemp, Display, TEXT("DEMON CAR AUDIO TEST: done"));
+            CarAudioTestPhase = 0;
+        }
+    }
+    // Car damage self-test (env DEMON_CARBOMB_TEST): shoot the parked car.
+    if (CarBombTestPhase == 1)
+    {
+        CarBombTestTimer -= DeltaSeconds;
+        if (CarBombTestTimer <= 0.0f && FirstCar)
+        {
+            UE_LOG(LogTemp, Display, TEXT("DEMON CARBOMB TEST: shooting parked car %s"), *FirstCar->GetName());
+            FirstCar->TakeHit(150.0f);
+            CarBombTestPhase = 2;
+            CarBombTestTimer = 1.0f;
+        }
+    }
+    else if (CarBombTestPhase == 2)
+    {
+        CarBombTestTimer -= DeltaSeconds;
+        if (CarBombTestTimer <= 0.0f)
+        {
+            UE_LOG(LogTemp, Display, TEXT("DEMON CARBOMB TEST: done hidden=%d"),
+                   (FirstCar && FirstCar->IsHidden()) ? 1 : 0);
+            CarBombTestPhase = 0;
+        }
+    }
+    UpdatePolice(Player, DeltaSeconds);
+    UpdateRespawns(DeltaSeconds);
+    UpdateZoneStreaming(DeltaSeconds, Player ? Player->GetActorLocation() : FVector::ZeroVector);
+}
+
+void ADemonGameMode::UpdateZoneStreaming(float Dt, const FVector& PlayerPos)
+{
+    StreamTimer -= Dt;
+    if (StreamTimer > 0.0f)
+    {
+        return;
+    }
+    StreamTimer = 0.5f;
+    int32 Active = 0;
+    for (const TPair<int32, FVector>& Pair : ZoneCenters)
+    {
+        const int32 Zone = Pair.Key;
+        const float Dist = FVector2D::Distance(FVector2D(PlayerPos.X, PlayerPos.Y),
+                                               FVector2D(Pair.Value.X, Pair.Value.Y));
+        const bool bActive = Dist < 160000.0f;   // 1.6 km activation radius
+        if (bActive)
+        {
+            ++Active;
+        }
+        const bool* Prev = ZoneActiveCache.Find(Zone);
+        if (Prev && *Prev == bActive)
+        {
+            continue;
+        }
+        ZoneActiveCache.Add(Zone, bActive);
+        TArray<AActor*>* List = ZoneBuildings.Find(Zone);
+        if (List)
+        {
+            for (AActor* A : *List)
+            {
+                if (A)
+                {
+                    A->SetActorHiddenInGame(!bActive);
+                }
+            }
+        }
+        // Stream runtime actors too: NPCs stop ticking, cars stay simulated.
+        int32 RuntimeCount = 0;
+        if (TArray<AActor*>* Runtime = ZoneRuntimeActors.Find(Zone))
+        {
+            RuntimeCount = Runtime->Num();
+            for (AActor* A : *Runtime)
+            {
+                if (!A)
+                {
+                    continue;
+                }
+                A->SetActorHiddenInGame(!bActive);
+                if (A->IsA(ADemonNPC::StaticClass()))
+                {
+                    A->SetActorTickEnabled(bActive);
+                }
+            }
+        }
+        UE_LOG(LogTemp, Display, TEXT("DEMON STREAM: zone=%d active=%d buildings=%d runtime=%d"),
+               Zone, bActive ? 1 : 0, List ? List->Num() : 0, RuntimeCount);
+    }
+    if (Active != ActiveZones)
+    {
+        ActiveZones = Active;
+        UE_LOG(LogTemp, Display, TEXT("DEMON STREAM: active_zones=%d"), Active);
+    }
+}
+
+void ADemonGameMode::NotifyNPCKilled(int32 ChapterId, const FString& Archetype, const FVector2D& HomePos)
+{
+    ++KillsThisTick;
+    if (ADemonGameState* GS = GetGameState<ADemonGameState>())
+    {
+        GS->AddWanted(1);
+        const int32 Loot = 25 + ChapterId * 10;   // GTA-style cash from defeated enemies
+        GS->Campaign.Money += Loot;
+        DemonAudio::Play(this, TEXT("SW_Cash"), 0.45f);
+        UE_LOG(LogTemp, Display, TEXT("DEMON LOOT: +$%d (money=%d)"), Loot, GS->Campaign.Money);
+    }
+    WantedDecayTimer = 0.0f;
+
+    FPendingRespawn R;
+    R.Chapter = ChapterId;
+    R.Archetype = Archetype;
+    R.Loc = FVector(HomePos.X, HomePos.Y, 2.0f);
+    R.TimeLeft = 12.0f;
+    PendingRespawns.Add(R);
+}
+
+void ADemonGameMode::NotifyPlayerDied()
+{
+    if (ADemonGameState* GS = GetGameState<ADemonGameState>())
+    {
+        GS->Campaign.WantedLevel = 0;
+    }
+    WantedDecayTimer = 0.0f;
+}
+
+void ADemonGameMode::UpdateWanted(float Dt)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || GS->Campaign.WantedLevel <= 0)
+    {
+        return;
+    }
+    WantedDecayTimer += Dt;
+    if (WantedDecayTimer >= 12.0f)
+    {
+        WantedDecayTimer = 0.0f;
+        GS->Campaign.WantedLevel = FMath::Max(0, GS->Campaign.WantedLevel - 1);
+    }
+}
+
+void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || !GetWorld())
+    {
+        return;
+    }
+    PoliceCars.RemoveAll([](const TObjectPtr<ADemonCar>& C) { return !IsValid(C) || C->IsHidden(); });
+    const int32 WantCops = FMath::Clamp(GS->Campaign.WantedLevel, 0, 3);
+    if (WantCops == 0)
+    {
+        if (PoliceCars.Num() > 0)
+        {
+            for (ADemonCar* C : PoliceCars)
+            {
+                if (C)
+                {
+                    C->Destroy();
+                }
+            }
+            PoliceCars.Reset();
+            UE_LOG(LogTemp, Display, TEXT("DEMON POLICE: cleared"));
+        }
+        return;
+    }
+    if (!Player)
+    {
+        return;
+    }
+    // Spawn missing units in a ring around the player.
+    int32 Guard = 0;
+    while (PoliceCars.Num() < WantCops && Guard++ < 4)
+    {
+        const FVector PL = Player->GetActorLocation();
+        const int32 Idx = PoliceCars.Num();
+        const float Ang = Idx * 2.1f + 0.7f;
+        FVector SpawnLoc = PL + FVector(FMath::Cos(Ang), FMath::Sin(Ang), 0.0f) * 2600.0f;
+        SpawnLoc.Z = 60.0f;
+        const float Limit = DemonWorld::HalfMapCm - 1000.0f;
+        SpawnLoc.X = FMath::Clamp(SpawnLoc.X, -Limit, Limit);
+        SpawnLoc.Y = FMath::Clamp(SpawnLoc.Y, -Limit, Limit);
+        const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(PL.Y - SpawnLoc.Y, PL.X - SpawnLoc.X));
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        ADemonCar* Cop = GetWorld()->SpawnActor<ADemonCar>(ADemonCar::StaticClass(), SpawnLoc,
+                                                          FRotator(0.0f, Yaw, 0.0f), Params);
+        if (!Cop)
+        {
+            break;
+        }
+        if (PoliceMesh)
+        {
+            Cop->SetBodyMesh(PoliceMesh);
+        }
+        Cop->ConfigurePoliceChase(Player);
+        if (Idx == 0)
+        {
+            FirstPoliceSpawn = SpawnLoc;
+        }
+        PoliceCars.Add(Cop);
+        UE_LOG(LogTemp, Display, TEXT("DEMON POLICE: spawned %s at (%.0f, %.0f) wanted=%d"),
+               *Cop->GetName(), SpawnLoc.X, SpawnLoc.Y, GS->Campaign.WantedLevel);
+    }
+    while (PoliceCars.Num() > WantCops)
+    {
+        if (ADemonCar* Extra = PoliceCars.Pop())
+        {
+            Extra->Destroy();
+        }
+    }
+
+    // BUSTED: standing still on foot right next to a police unit for 1.2 s.
+    if (ADemonCharacter* OnFoot = Cast<ADemonCharacter>(Player))
+    {
+        float MinCop = 1.0e9f;
+        for (ADemonCar* Cop : PoliceCars)
+        {
+            if (Cop)
+            {
+                MinCop = FMath::Min(MinCop, FVector::Dist2D(Cop->GetActorLocation(), OnFoot->GetActorLocation()));
+            }
+        }
+        if (MinCop < 380.0f && OnFoot->GetVelocity().Size2D() < 200.0f)
+        {
+            BustTimer += Dt;
+            if (BustTimer >= 1.2f)
+            {
+                BustTimer = 0.0f;
+                ++BustedCount;
+                OnFoot->TriggerBusted();
+            }
+        }
+        else
+        {
+            BustTimer = 0.0f;
+        }
+    }
+    else
+    {
+        BustTimer = 0.0f;
+    }
+}
+
+void ADemonGameMode::UpdateRespawns(float Dt)
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return;
+    }
+    for (int32 i = PendingRespawns.Num() - 1; i >= 0; --i)
+    {
+        FPendingRespawn& R = PendingRespawns[i];
+        R.TimeLeft -= Dt;
+        if (R.TimeLeft <= 0.0f)
+        {
+            FActorSpawnParameters Params;
+            Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            ADemonNPC* Npc = World->SpawnActor<ADemonNPC>(ADemonNPC::StaticClass(), R.Loc, FRotator::ZeroRotator, Params);
+            if (Npc)
+            {
+                Npc->InitFromMarker(R.Chapter, R.Archetype, R.Loc);
+            }
+            PendingRespawns.RemoveAt(i);
+        }
+    }
+}

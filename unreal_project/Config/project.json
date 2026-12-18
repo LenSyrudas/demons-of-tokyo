@@ -1,0 +1,254 @@
+{
+  "project_name": "NeoKyoto",
+  "description": "Japan-inspired open-world action game with 8 chapters on a 10,000 x 10,000 km map",
+  "engine": {
+    "name": "UnrealEngine",
+    "version": "5.3",
+    "uproject": "unreal_project/UnrealProject.uproject"
+  },
+  "map": {
+    "size_km": 20.97152,
+    "size_units_cm": 209715200,
+    "streaming": {
+      "enabled": true,
+      "chunk_size_km": 1.048576,
+      "grid_resolution": 20,
+      "hysteresis_km": 50
+    }
+  },
+  "chapters": [
+    {
+      "id": 1,
+      "name": "Arrival in Neo-Kyoto",
+      "missions": 3,
+      "zone": {"center": [0, 0], "radius": 1.25},
+      "mission_data": [
+        {"id": 1, "title": "First Steps in Neo-Kyoto", "objectives": ["Reach the checkpoint at the torii gate", "Pick up the starter vehicle", "Deliver the package to the courier station"], "rewards": {"money": 5000, "xp": 200, "unlocks": ["vehicle:starter_sedan"]}},
+        {"id": 2, "title": "Street Rumble", "objectives": ["Win 3 street races in the Neo-Kyoto district", "Avoid police pursuit for 60 seconds", "Collect 5 data chips along the route"], "rewards": {"money": 12000, "xp": 400, "unlocks": ["vehicle:neon_coupe"]}},
+        {"id": 3, "title": "Yakuza Welcome Party", "objectives": ["Infiltrate the yakuza gathering at the temple", "Steal the ledger from the vault", "Escape through the canal district"], "rewards": {"money": 25000, "xp": 800, "unlocks": ["weapon:smg", "chapter:2"]}}
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Yakuza Territory",
+      "missions": 4,
+      "zone": {"center": [-2.5, 1.5], "radius": 1.25},
+      "mission_data": [
+        {"id": 1, "title": "Territory Dispute", "objectives": ["Eliminate 8 yakuza enforcers at the warehouse", "Destroy 3 enemy vehicles", "Hold the position for 90 seconds"], "rewards": {"money": 30000, "xp": 900, "unlocks": ["weapon:shotgun"]}},
+        {"id": 2, "title": "The Underboss", "objectives": ["Track the underboss across 3 districts", "Disable 2 security cameras", "Interrogate the underboss"], "rewards": {"money": 45000, "xp": 1200, "unlocks": ["vehicle:armored_van"]}},
+        {"id": 3, "title": "Rice Paddy Raid", "objectives": ["Steal the yakuza money truck", "Evade 4 patrol units", "Deliver the cash to the safehouse"], "rewards": {"money": 60000, "xp": 1500, "unlocks": ["weapon:sniper"]}},
+        {"id": 4, "title": "Boss's Palace", "objectives": ["Breach the palace perimeter", "Defeat 12 guards in the courtyard", "Confront the yakuza boss in the main hall"], "rewards": {"money": 100000, "xp": 2500, "unlocks": ["chapter:3"]}}
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Underground Racing",
+      "missions": 4,
+      "zone": {"center": [2.5, 1.5], "radius": 1.25},
+      "mission_data": [
+        {"id": 1, "title": "Qualifying Rounds", "objectives": ["Finish top 3 in 5 qualifying races", "Collect 10 boost pads", "Set a lap time under 45 seconds"], "rewards": {"money": 40000, "xp": 1000, "unlocks": ["vehicle:racing_prototype"]}},
+        {"id": 2, "title": "Tunnel Showdown", "objectives": ["Win the tunnel race against 4 rivals", "Survive 3 roadblock checkpoints", "Maintain speed above 200 km/h for 60% of the race"], "rewards": {"money": 55000, "xp": 1400, "unlocks": ["vehicle:super_sports"]}},
+        {"id": 3, "title": "Highway Heist", "objectives": ["Steal the rival's race car on the highway", "Outrun 3 pursuit vehicles", "Deliver the car to the underground garage"], "rewards": {"money": 70000, "xp": 1800, "unlocks": ["weapon:rocket_launcher"]}},
+        {"id": 4, "title": "Championship Final", "objectives": ["Win the championship race against the champion", "Complete 3 laps without taking damage", "Finish with a time under 2 minutes"], "rewards": {"money": 120000, "xp": 3000, "unlocks": ["chapter:4"]}}
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Corporate Espionage",
+      "missions": 4,
+      "zone": {"center": [-2.5, -1.5], "radius": 1.25},
+      "mission_data": [
+        {"id": 1, "title": "Infiltration", "objectives": ["Gain access to the corporate tower lobby", "Hack 3 security terminals", "Reach the 50th floor without detection"], "rewards": {"money": 50000, "xp": 1200, "unlocks": ["vehicle:stealth_sedan"]}},
+        {"id": 2, "title": "Data Extraction", "objectives": ["Steal the encrypted hard drive from the server room", "Evade 6 corporate security guards", "Escape through the rooftop helipad"], "rewards": {"money": 75000, "xp": 1600, "unlocks": ["weapon:suppressor_pistol"]}},
+        {"id": 3, "title": "Boardroom Sabotage", "objectives": ["Disrupt the board meeting by destroying 4 projectors", "Steal the company's prototype blueprints", "Trigger the alarm and escape within 30 seconds"], "rewards": {"money": 90000, "xp": 2000, "unlocks": ["vehicle:helicopter"]}},
+        {"id": 4, "title": "CEO's Office", "objectives": ["Breach the CEO's private office", "Defeat 8 bodyguards in hand-to-hand combat", "Extract the CEO's personal vault contents"], "rewards": {"money": 150000, "xp": 3500, "unlocks": ["chapter:5"]}}
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Coastal Heist",
+      "missions": 5,
+      "zone": {"center": [2.5, -1.5], "radius": 0.5},
+      "mission_data": [
+        {"id": 1, "title": "Harbor Recon", "objectives": ["Scout the harbor perimeter for 5 minutes", "Identify 3 guard patrol routes", "Photograph the vault entrance"], "rewards": {"money": 35000, "xp": 800, "unlocks": ["vehicle:speedboat"]}},
+        {"id": 2, "title": "Dockside Ambush", "objectives": ["Eliminate 10 harbor guards", "Destroy 2 patrol boats", "Secure the dock area for 60 seconds"], "rewards": {"money": 55000, "xp": 1300, "unlocks": ["weapon:flamethrower"]}},
+        {"id": 3, "title": "Vault Breach", "objectives": ["Crack the vault's 4-digit code", "Steal the gold bars (200 kg)", "Escape before the backup generator kicks in"], "rewards": {"money": 100000, "xp": 2200, "unlocks": ["vehicle:submarine"]}},
+        {"id": 4, "title": "Coastal Chase", "objectives": ["Outrun 4 coast guard boats", "Jump 3 sea gaps at full speed", "Reach the offshore island"], "rewards": {"money": 80000, "xp": 1800, "unlocks": ["weapon:grenade_launcher"]}},
+        {"id": 5, "title": "Island Extraction", "objectives": ["Defend the island for 3 minutes against 15 soldiers", "Load the gold onto the helicopter", "Fly to the extraction point"], "rewards": {"money": 200000, "xp": 4000, "unlocks": ["chapter:6"]}}
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Mountain Retreat",
+      "missions": 4,
+      "zone": {"center": [0, 3.5], "radius": 0.5},
+      "mission_data": [
+        {"id": 1, "title": "Alpine Approach", "objectives": ["Drive up the mountain pass without falling off", "Collect 5 supply crates", "Reach the temple at the summit"], "rewards": {"money": 45000, "xp": 1100, "unlocks": ["vehicle:offroad_truck"]}},
+        {"id": 2, "title": "Temple Siege", "objectives": ["Defeat 12 temple guards", "Destroy 3 defensive turrets", "Free the captive monk"], "rewards": {"money": 65000, "xp": 1500, "unlocks": ["weapon:katana"]}},
+        {"id": 3, "title": "Avalanche Escape", "objectives": ["Trigger the avalanche to block pursuers", "Survive the rockslide for 45 seconds", "Reach the valley below"], "rewards": {"money": 85000, "xp": 2000, "unlocks": ["vehicle:snowmobile"]}},
+        {"id": 4, "title": "The Hermit's Secret", "objectives": ["Find the hidden cave behind the waterfall", "Solve the ancient puzzle", "Claim the legendary sword"], "rewards": {"money": 180000, "xp": 3800, "unlocks": ["chapter:7"]}}
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Cyber District",
+      "missions": 5,
+      "zone": {"center": [-3.5, 0], "radius": 0.5},
+      "mission_data": [
+        {"id": 1, "title": "Neon Infiltration", "objectives": ["Hack 5 holographic billboards to create a distraction", "Steal the AI core from the data center", "Escape through the neon alleyways"], "rewards": {"money": 60000, "xp": 1400, "unlocks": ["vehicle:cyber_bike"]}},
+        {"id": 2, "title": "Drone Swarm", "objectives": ["Destroy 20 surveillance drones", "Disable the drone control tower", "Maintain stealth for 90 seconds"], "rewards": {"money": 80000, "xp": 1800, "unlocks": ["weapon:emp_grenade"]}},
+        {"id": 3, "title": "Server Farm Raid", "objectives": ["Breach the server farm perimeter", "Steal 10 data drives", "Evade 8 cyber-enhanced guards"], "rewards": {"money": 110000, "xp": 2400, "unlocks": ["vehicle:cyber_car"]}},
+        {"id": 4, "title": "AI Awakening", "objectives": ["Upload the virus to the mainframe", "Defeat the AI's 12 security bots", "Shut down the AI core"], "rewards": {"money": 140000, "xp": 3200, "unlocks": ["weapon:plasma_rifle"]}},
+        {"id": 5, "title": "Digital Exodus", "objectives": ["Escape the cyber district before the lockdown", "Destroy 3 checkpoint barriers", "Reach the extraction point in the subway"], "rewards": {"money": 250000, "xp": 5000, "unlocks": ["chapter:8"]}}
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Final Confrontation",
+      "missions": 4,
+      "zone": {"center": [3.5, 0], "radius": 0.5},
+      "mission_data": [
+        {"id": 1, "title": "Gathering Storm", "objectives": ["Assemble your crew at the safehouse", "Collect 5 weapon caches", "Plan the final assault"], "rewards": {"money": 100000, "xp": 2500, "unlocks": ["vehicle:apc"]}},
+        {"id": 2, "title": "Siege of the Fortress", "objectives": ["Breach the fortress walls", "Defeat 30 elite soldiers", "Destroy 4 main turrets"], "rewards": {"money": 150000, "xp": 3500, "unlocks": ["weapon:minigun"]}},
+        {"id": 3, "title": "The Mastermind", "objectives": ["Confront the mastermind in the command center", "Defeat 15 bodyguards in close combat", "Destroy the mastermind's AI core"], "rewards": {"money": 300000, "xp": 6000, "unlocks": ["vehicle:jet"]}},
+        {"id": 4, "title": "Neo-Kyoto Reborn", "objectives": ["Escape the fortress before it explodes", "Save 10 civilians from the blast zone", "Witness the dawn over Neo-Kyoto"], "rewards": {"money": 500000, "xp": 10000, "unlocks": ["ending:neo_kyoto_reborn"]}}
+      ]
+    }
+  ],
+  "performance": {
+    "target_fps": 60,
+    "physics_substep_hz": 60,
+    "rendering": {
+      "anti_aliasing": "TAA",
+      "shadow_quality": "high",
+      "global_illumination": "Lumen",
+      "reflection_mode": "Lumen",
+      "max_draw_distance_km": 5,
+      "lod_bias": 0.0,
+      "mesh_lods": 4,
+      "texture_max_size": 2048,
+      "texture_streaming_pool_mb": 2048
+    },
+    "culling": {
+      "frustum_culling": true,
+      "occlusion_culling": true,
+      "hierarchical_culling": true,
+      "distance_culling_km": 5
+    },
+    "npc": {
+      "active_radius_m": 200,
+      "dormant_radius_m": 2000,
+      "max_active_npcs": 128,
+      "ai_update_hz": 60,
+      "perception": {
+        "vision_range_m": 30,
+        "vision_cone_deg": 120,
+        "hearing_range_m": 50,
+        "reaction_time_s": 0.3
+      }
+    },
+    "vehicles": {
+      "max_active": 64,
+      "physics_substep_hz": 60,
+      "max_speed_cm_s": 3000
+    },
+    "memory": {
+      "target_heap_mb": 8192,
+      "texture_pool_mb": 2048,
+      "audio_pool_mb": 256
+    },
+    "audio": {
+      "max_sources": 32,
+      "occlusion_enabled": true,
+      "doppler_enabled": true
+    }
+  },
+  "assets": {
+    "fbx_manifest_root_env": "SWARM_WORKSPACE_ROOT",
+    "fbx_manifest": {
+      "characters": [
+        "blender/fbx_export/player_character.fbx",
+        "blender/fbx_export/npcs.fbx"
+      ],
+      "city": [
+        "blender/fbx_export/city_assets.fbx"
+      ],
+      "terrain": [
+        "blender/fbx_export/terrain.fbx"
+      ],
+      "vehicles": [
+        "blender/fbx_export/vehicles.fbx"
+      ],
+      "other": [
+        "blender/fbx_export/task_2.fbx",
+        "blender/fbx_export/task_4.fbx",
+        "blender/fbx_export/task_7.fbx",
+        "blender/fbx_export/task_8.fbx"
+      ]
+    },
+    "import": {
+      "fail_on_missing": true,
+      "import_to_content": true,
+      "generate_collision": true,
+      "import_animations": true
+    }
+  },
+  "actors": {
+    "chapter1": {
+      "asset": "unreal_project/Content/Chapters/Chapter1.uasset",
+      "interface": ["start_mission(mission_id: int) -> bool"]
+    },
+    "car": {
+      "asset": "unreal_project/Content/Vehicles/Car.uasset",
+      "interface": ["move(direction: Vector, speed: float) -> None"]
+    },
+    "npc": {
+      "asset": "unreal_project/Content/NPCs/NPC.uasset",
+      "interface": [
+        "update_ai(dt: float) -> None",
+        "set_behavior(behavior: str) -> None",
+        "get_position() -> Vector",
+        "get_behavior() -> str"
+      ]
+    },
+    "ui_manager": {
+      "asset": "unreal_project/Content/UI/UIManager.uasset",
+      "interface": [
+        "show_mission_briefing(chapter_id: int, mission_id: int) -> None",
+        "update_objectives(objectives: List[Dict]) -> None",
+        "show_mission_result(success: bool, rewards: Dict) -> None",
+        "toggle_map() -> bool",
+        "update_hud(hud_state: Dict) -> None",
+        "set_minimap_marker(position: Vector, label: str, color: str) -> None"
+      ]
+    }
+  },
+  "testing": {
+    "gameplay": {
+      "chapters": [1, 2, 3, 4, 5, 6, 7, 8],
+      "per_chapter": {
+        "mission_start": true,
+        "mission_complete": true,
+        "npc_ai_transitions": true,
+        "vehicle_physics": true,
+        "ui_briefing": true,
+        "ui_objectives": true,
+        "ui_result": true,
+        "map_toggle": true,
+        "hud_update": true
+      },
+      "performance": {
+        "min_fps": 60,
+        "max_frame_time_ms": 16.67,
+        "max_heap_mb": 8192,
+        "max_active_npcs": 128,
+        "max_active_vehicles": 64,
+        "streaming_chunk_load_ms": 500
+      },
+      "asset_validation": {
+        "fail_on_missing_fbx": true,
+        "manifest_root_env": "SWARM_WORKSPACE_ROOT"
+      }
+    }
+  }
+}

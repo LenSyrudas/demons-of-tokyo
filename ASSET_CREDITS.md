@@ -1,0 +1,117 @@
+# Real asset credits & provenance
+
+This project now ships real third-party assets (CC0 unless noted). Procedural
+fallbacks remain only for glass/window and water textures and for any sound not
+present under `audio/real/`.
+
+## PBR textures — Poly Haven (CC0 1.0)
+
+Source files live in `textures/real/` (`<slot>_diff.jpg`, `<slot>_nor_dx.jpg`,
+`<slot>_rough.jpg`, 2K JPG) with full URLs/MD5s in `textures/real/manifest.json`.
+Poly Haven license: https://polyhaven.com/license (CC0, no attribution required;
+credited here as thanks).
+
+| Engine texture | Poly Haven asset | URL |
+| --- | --- | --- |
+| T_Asphalt (roads) | clean_asphalt | https://polyhaven.com/a/clean_asphalt |
+| T_Sidewalk (pavement) | concrete_pavement_02 | https://polyhaven.com/a/concrete_pavement_02 |
+| T_Concrete | concrete_wall_009 | https://polyhaven.com/a/concrete_wall_009 |
+| T_ConcreteDark | concrete_wall_006 | https://polyhaven.com/a/concrete_wall_006 |
+| T_ConcreteStone | concrete_wall_008 | https://polyhaven.com/a/concrete_wall_008 |
+| T_Roof | bitumen | https://polyhaven.com/a/bitumen |
+| T_Wood | brown_planks_05 | https://polyhaven.com/a/brown_planks_05 |
+| T_Metal | painted_metal_shutter | https://polyhaven.com/a/painted_metal_shutter |
+| T_Grass | leafy_grass | https://polyhaven.com/a/leafy_grass |
+| T_Rock | rocky_terrain | https://polyhaven.com/a/rocky_terrain |
+
+## Sound effects — processed WAVs in `audio/real/` (44.1 kHz mono PCM16)
+
+Original downloads are kept out of the workspace (scratch `audio_src/`); each
+`SW_*.wav` under `audio/real/` is trimmed/looped/normalized from the source file
+below. Loops are crossfaded sample-continuously.
+
+| Engine sound | Source asset / file | Author | License | Source page | Processing |
+| --- | --- | --- | --- | --- | --- |
+| SW_ShotPistol | Gunshot Sounds — `sounds/cz.wav` | Tabasco | CC0 | https://opengameart.org/content/gunshot-sounds | first CZ-52 shot (0.15–1.0 s), fade |
+| SW_ShotSmg | Gunshot Sounds — `sounds/sks.wav` | Tabasco | CC0 | https://opengameart.org/content/gunshot-sounds | first SKS shot (0.27–0.80 s), fade |
+| SW_Explosion | Explosion — `explosion.wav` | TinyWorlds | CC0 | https://opengameart.org/content/explosion-0 | full 0.98 s normalized |
+| SW_Punch | 100 CC0 SFX #2 — `sfx100v2_hit_01.ogg` | rubberduck | CC0 | https://opengameart.org/content/100-cc0-sfx-2 | full hit, fade |
+| SW_HitFlesh | 100 CC0 SFX #2 — `sfx100v2_hit_02.ogg` | rubberduck | CC0 | https://opengameart.org/content/100-cc0-sfx-2 | full hit, fade |
+| SW_Footstep | 100 CC0 SFX #2 — `sfx100v2_footstep_01.ogg` | rubberduck | CC0 | https://opengameart.org/content/100-cc0-sfx-2 | full step |
+| SW_Reload | 100 CC0 SFX #2 — `sfx100v2_lock_open_01.ogg` | rubberduck | CC0 | https://opengameart.org/content/100-cc0-sfx-2 | mechanical click, fade |
+| SW_Interact | 100 CC0 SFX #2 — `sfx100v2_switch_01.ogg` | rubberduck | CC0 | https://opengameart.org/content/100-cc0-sfx-2 | click |
+| SW_Pickup | coin sounds — `coinsounds011015.wav` | syncopika | CC0 | https://opengameart.org/content/coin-sounds | loudest 0.9 s coin window |
+| SW_Cash | Purchasing Sound Effect — `snd_purchase_0.wav` | Spring Spring | CC0 | https://opengameart.org/content/purchasing-sound-effect | full coin jingle |
+| SW_Wasted | 100 CC0 SFX #2 — `sfx100v2_hit_03.ogg` | rubberduck | CC0 | https://opengameart.org/content/100-cc0-sfx-2 | pitched 0.62× + echo, fade |
+| SW_MissionPass | Win Jingle — `winfretless.ogg` | Fupi | CC0 | https://opengameart.org/content/win-jingle | full 3.78 s jingle |
+| SW_CarEngine (loop) | racing car engine sound loops — `loop_0.wav` | domasx2 | CC0 | https://opengameart.org/content/racing-car-engine-sound-loops | crossfade loop, level −6 dB |
+| SW_Siren (loop) | Sirens and Alarm Noise — `siren_0.mp3` | aquinn | CC0 | https://opengameart.org/content/sirens-and-alarm-noise | steady 27.0–30.6 s section, 0.35 s crossfade |
+| SW_Skid (loop) | Car tire squeal skid loop — `tires_squal_loop.wav` | audible-edge (Tom Haigh), submitted by qubodup | **CC-BY 3.0** | https://opengameart.org/content/car-tire-squeal-skid-loop | crossfade loop, level −6 dB |
+| SW_AmbCity (loop) | High traffic road sounds — `gatve Varniu_2.ogg` | IgnasD | CC0 | https://opengameart.org/content/high-traffic-road-sounds | 22–42 s section, 2 s crossfade |
+| SW_Radio (loop) | Synthwave House Loop — `synthwavehouse.ogg` | Fupi | CC0 | https://opengameart.org/content/synthwave-house-loop | 6–30 s section, 1.5 s crossfade |
+
+### Attribution required (CC-BY 3.0)
+
+- **Car tire squeal skid loop** by audible-edge (Tom Haigh), submitted by
+  qubodup — https://opengameart.org/content/car-tire-squeal-skid-loop —
+  licensed under Creative Commons Attribution 3.0
+  (https://creativecommons.org/licenses/by/3.0/). Modified: trimmed, crossfaded
+  into a seamless loop, level reduced.
+
+All other sound sources and all textures are CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/).
+
+## 3D models — `models/real/` (plain GLB, converted from the Hugging Face dataset `harpreetsahota/grand-theft-gpu-assets`)
+
+Full upstream attribution and licence texts are copied under
+`models/real/licenses/` (`cars-ATTRIBUTION.md`, `cars-LICENSE-CC-BY-4.0.txt`,
+`trees-ATTRIBUTION.md`, `trees-LICENSES.md`, `avatars-ATTRIBUTION.md`,
+`avatars-LICENSE-MIT.txt`).
+
+### Vehicles — `vehicles-objaverse` (Sketchfab artists via Objaverse, CC-BY 4.0)
+
+| Engine asset | Source item | Title / creator | Sketchfab |
+| --- | --- | --- | --- |
+| car_sedan | taxi-sedan-210f95a0 | CARBON MOTORS E7 TAXI (Cities Skylines) — TSB3DMODELS | https://sketchfab.com/3d-models/210f95a0ea374c4fbdd27849f8c3c7a0 |
+| car_sports | classic-muscle-car-641efc88 | Classic Muscle car — Lexyc16 | https://sketchfab.com/3d-models/641efc889e5f4543bae51d0922e6f4b3 |
+| car_truck | japanese-mini-truck-d5d93879 | Japanese Mini Truck — chirag.swamy.1993 | https://sketchfab.com/3d-models/d5d938791b30473498507ade5ad92066 |
+| car_police | police-sedan-692c68c4 | CARBON MOTORS E7 POLICE (Cities Skylines) — TSB3DMODELS | https://sketchfab.com/3d-models/692c68c4f6374a3c8f114c11497fe1c2 |
+
+Changes: EXT_meshopt_compression/KHR_mesh_quantization decoded with glTF-Transform,
+WebP textures converted and resized to ≤1024 PNG/JPEG; all parts joined, rotated
+so front faces +X, origin moved to ground-plane centre, exported as plain GLB;
+box collision added in Unreal.
+
+### Street trees — `trees-google-poly` (CC-BY 3.0, Poly by Google)
+
+| Engine asset | Source item | Creator / licence |
+| --- | --- | --- |
+| tree_elm | elm-tree-68ool4zl6co | Poly by Google — CC-BY 3.0 |
+| tree_oak | oak-tree-0dtszfstwza | Poly by Google — CC-BY 3.0 |
+| tree_sycamore | sycamore-tree-2s3-h6xexyc | Poly by Google — CC-BY 3.0 |
+| tree_palm | queen-palm-tree-ficlbijglik | Poly by Google — CC-BY 3.0 |
+
+Changes: meshopt/WebP decoded, transforms applied and base origin recentred,
+rotated so +X is the nominal front, plain GLB export; alpha leaf textures kept.
+
+### Human avatars — Microsoft Rocketbox via `rocketbox-avatars` (MIT License)
+
+Credit: **Microsoft Rocketbox Avatar Library** (https://github.com/microsoft/Microsoft-Rocketbox),
+Copyright (c) 2020 Microsoft, MIT License. Gonzalez-Franco et al., *The Rocketbox
+library and the utility of freely available rigged avatars*, Frontiers in Virtual
+Reality 2020, doi:10.3389/frvir.2020.561558. Web conversion by codepawl
+(`codepawl/rocketbox-avatars-glb`).
+
+| Engine asset | Source avatar | Role |
+| --- | --- | --- |
+| avatar_player | male-adult-05 | Player character |
+| avatar_civilian | female-adult-03 | Civilian / pedestrian NPCs |
+| avatar_yakuza | business-male-03 | Yakuza / corporate_spy / cyber_punk NPCs |
+| avatar_racer | sports-male-02 | Racer NPCs |
+| avatar_boss | security-male-01 | Chapter bosses / final boss |
+
+Changes: meshopt/WebP decoded, textures resized to ≤512 PNG/JPEG, helper
+geometry and facial blendshape morph targets stripped, armature/mesh transforms
+baked, avatars normalised to 1.80 m tall with feet at the origin, rotated to face
++X, plain GLB exported at rest pose. In-engine locomotion is a procedural
+`Bip01` bone pose (idle/walk/run/aim) applied through `UPoseableMeshComponent`.

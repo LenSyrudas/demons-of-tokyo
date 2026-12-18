@@ -1,0 +1,19 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.8",
+  "Category": "Game",
+  "Description": "Japan-inspired open-world action game with 8 chapters on a 20.97152 x 20.97152 km map",
+  "Plugins": [
+    {
+      "Name": "Niagara",
+      "Enabled": true
+    }
+  ],
+  "Modules": [
+    {
+      "Name": "UnrealProject",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ]
+}

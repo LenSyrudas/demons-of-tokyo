@@ -1,0 +1,945 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+namespace DemonWorld
+{
+    constexpr float MapSizeKm = 20.97152f;
+    constexpr float HalfMapCm = 1048576.0f;
+    constexpr float CmPerKm = 100000.0f;
+}
+
+enum class EDemonBehavior : uint8
+{
+    Idle,
+    Wander,
+    Flee,
+    Chase,
+    Combat,
+    YakuzaCombat,
+    RacingRival,
+    CorporateSpy
+};
+
+struct FDemonMission
+{
+    int32 Id = 0;
+    FString Title;
+    FString Type;
+    FVector2D TargetKm = FVector2D(0.0f, 0.0f);
+    int32 Count = 1;
+    int32 Money = 0;
+    int32 XP = 0;
+    /** Data-driven race checkpoints (km, centred) exported by chapter_system. */
+    TArray<FVector2D> CheckpointsKm;
+};
+
+struct FDemonChapter
+{
+    int32 Id = 0;
+    FString Name;
+    FVector2D ZoneKm = FVector2D(0.0f, 0.0f);
+    TArray<FDemonMission> Missions;
+};
+
+/** Arcade vehicle integration shared by ADemonCar and the automation tests.
+ *  Constants mirror the verified Python Car contract (cm/s, cm/s^2, deg/s). */
+struct FDemonVehicleState
+{
+    FVector2D Pos = FVector2D(0.0f, 0.0f);
+    float YawDeg = 0.0f;
+    float Speed = 0.0f;
+
+    void Step(float Throttle, float Steer, float Brake, float Handbrake, float Dt)
+    {
+        const float MaxSpeed = 2000.0f;
+        const float MaxReverseSpeed = 500.0f;
+        const float Accel = 800.0f;
+        const float BrakeDecel = 1200.0f;
+        const float Friction = 300.0f;
+        const float SteerRate = 180.0f;
+
+        if (Throttle > 0.0f)
+        {
+            Speed += Accel * Throttle * Dt;
+        }
+        else if (Throttle < 0.0f)
+        {
+            Speed += Accel * 0.5f * Throttle * Dt;
+        }
+        if (Brake > 0.0f)
+        {
+            const float BrakeStep = BrakeDecel * Brake * Dt;
+            if (Speed > 0.0f)
+            {
+                Speed = FMath::Max(0.0f, Speed - BrakeStep);
+            }
+            else if (Speed < 0.0f)
+            {
+                Speed = FMath::Min(0.0f, Speed + BrakeStep);
+            }
+        }
+        else if (FMath::IsNearlyZero(Throttle))
+        {
+            // Coasting drag only: friction must not cap top speed under throttle.
+            const float FrictionNow = Friction * (Handbrake > 0.0f ? 3.0f : 1.0f);
+            Speed = FMath::FInterpConstantTo(Speed, 0.0f, Dt, FrictionNow);
+        }
+        Speed = FMath::Clamp(Speed, -MaxReverseSpeed, MaxSpeed);
+
+        const float SpeedFactor = FMath::Clamp(FMath::Abs(Speed) / MaxSpeed, 0.0f, 1.0f);
+        YawDeg = FMath::UnwindDegrees(YawDeg + Steer * SteerRate * SpeedFactor * Dt * (Speed < 0.0f ? -1.0f : 1.0f));
+
+        const float Rad = FMath::DegreesToRadians(YawDeg);
+        const FVector2D Dir(FMath::Cos(Rad), FMath::Sin(Rad));
+        Pos += Dir * Speed * Dt;
+        Pos.X = FMath::Clamp(Pos.X, -DemonWorld::HalfMapCm, DemonWorld::HalfMapCm);
+        Pos.Y = FMath::Clamp(Pos.Y, -DemonWorld::HalfMapCm, DemonWorld::HalfMapCm);
+    }
+};
+
+inline float DemonBehaviorSpeed(EDemonBehavior Behavior)
+{
+    switch (Behavior)
+    {
+    case EDemonBehavior::Chase: return 225.0f;
+    case EDemonBehavior::Flee: return 300.0f;
+    case EDemonBehavior::Combat: return 250.0f;
+    case EDemonBehavior::YakuzaCombat: return 250.0f;
+    case EDemonBehavior::RacingRival: return 400.0f;
+    case EDemonBehavior::CorporateSpy: return 180.0f;
+    default: return 150.0f;
+    }
+}
+
+inline bool DemonBehaviorIsAggressive(EDemonBehavior Behavior)
+{
+    return Behavior == EDemonBehavior::Chase || Behavior == EDemonBehavior::Combat ||
+           Behavior == EDemonBehavior::YakuzaCombat || Behavior == EDemonBehavior::RacingRival;
+}
+
+/** Perception-driven behaviour transition (mirrors the Python NPC contract). */
+inline EDemonBehavior ChooseNPCBehavior(const FVector2D& Pos, const FVector2D& PlayerPos, EDemonBehavior Current)
+{
+    const float Vision = 3000.0f;
+    const float CombatRange = 500.0f;
+    const float Dist = FVector2D::Distance(Pos, PlayerPos);
+    const bool bAggressive = DemonBehaviorIsAggressive(Current);
+    if (Dist < Vision)
+    {
+        return (bAggressive && Dist < CombatRange) ? EDemonBehavior::Combat : EDemonBehavior::Chase;
+    }
+    if (bAggressive)
+    {
+        return EDemonBehavior::Wander;
+    }
+    return Current;
+}
+
+inline FVector2D StepNPCMove(const FVector2D& Pos, const FVector2D& TargetPos, float Speed, float Dt)
+{
+    const FVector2D Delta = TargetPos - Pos;
+    const float Dist = Delta.Size();
+    if (Dist < 1.0f)
+    {
+        return Pos;
+    }
+    const FVector2D Dir = Delta / Dist;
+    FVector2D NewPos = Pos + Dir * FMath::Min(Speed * Dt, Dist);
+    NewPos.X = FMath::Clamp(NewPos.X, -DemonWorld::HalfMapCm, DemonWorld::HalfMapCm);
+    NewPos.Y = FMath::Clamp(NewPos.Y, -DemonWorld::HalfMapCm, DemonWorld::HalfMapCm);
+    return NewPos;
+}
+
+/** Chapter / mission campaign state loaded from Content/Data/chapters.json
+ *  (written by unreal/chapter_system_unreal.py) with an embedded fallback. */
+struct FDemonCampaign
+{
+    TArray<FDemonChapter> Chapters;
+    int32 Money = 0;
+    int32 XP = 0;
+    int32 WantedLevel = 0;
+    int32 UnlockedChapter = 1;
+    int32 CurrentChapter = 1;
+    TArray<FString> CompletedMissions;
+    bool bLoaded = false;
+
+    void LoadChapters()
+    {
+        Chapters.Reset();
+        const FString Path = FPaths::ProjectContentDir() / TEXT("Data/chapters.json");
+        FString Text;
+        if (FFileHelper::LoadFileToString(Text, *Path))
+        {
+            TSharedPtr<FJsonObject> RootObj;
+            const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+            if (FJsonSerializer::Deserialize(Reader, RootObj) && RootObj.IsValid())
+            {
+                const TArray<TSharedPtr<FJsonValue>>* ChapterArr = nullptr;
+                if (RootObj->TryGetArrayField(TEXT("chapters"), ChapterArr) && ChapterArr)
+                {
+                    for (const TSharedPtr<FJsonValue>& CV : *ChapterArr)
+                    {
+                        const TSharedPtr<FJsonObject>* CObjPtr = nullptr;
+                        if (!CV->TryGetObject(CObjPtr) || !CObjPtr)
+                        {
+                            continue;
+                        }
+                        const TSharedPtr<FJsonObject>& CObj = *CObjPtr;
+                        FDemonChapter Ch;
+                        double IdNum = 0.0;
+                        CObj->TryGetNumberField(TEXT("id"), IdNum);
+                        Ch.Id = (int32)IdNum;
+                        CObj->TryGetStringField(TEXT("name"), Ch.Name);
+                        const TSharedPtr<FJsonObject>* ZoneObj = nullptr;
+                        if (CObj->TryGetObjectField(TEXT("zone"), ZoneObj) && ZoneObj)
+                        {
+                            double ZX = 0.0, ZY = 0.0;
+                            (*ZoneObj)->TryGetNumberField(TEXT("x"), ZX);
+                            (*ZoneObj)->TryGetNumberField(TEXT("y"), ZY);
+                            Ch.ZoneKm = FVector2D((float)ZX, (float)ZY);
+                        }
+                        const TArray<TSharedPtr<FJsonValue>>* MissionArr = nullptr;
+                        if (CObj->TryGetArrayField(TEXT("missions"), MissionArr) && MissionArr)
+                        {
+                            for (const TSharedPtr<FJsonValue>& MV : *MissionArr)
+                            {
+                                const TSharedPtr<FJsonObject>* MObjPtr = nullptr;
+                                if (!MV->TryGetObject(MObjPtr) || !MObjPtr)
+                                {
+                                    continue;
+                                }
+                                const TSharedPtr<FJsonObject>& MObj = *MObjPtr;
+                                FDemonMission M;
+                                double MId = 0.0;
+                                MObj->TryGetNumberField(TEXT("id"), MId);
+                                M.Id = (int32)MId;
+                                MObj->TryGetStringField(TEXT("title"), M.Title);
+                                MObj->TryGetStringField(TEXT("type"), M.Type);
+                                const TSharedPtr<FJsonObject>* TgtObj = nullptr;
+                                if (MObj->TryGetObjectField(TEXT("target"), TgtObj) && TgtObj)
+                                {
+                                    double TX = 0.0, TY = 0.0;
+                                    (*TgtObj)->TryGetNumberField(TEXT("x"), TX);
+                                    (*TgtObj)->TryGetNumberField(TEXT("y"), TY);
+                                    M.TargetKm = FVector2D((float)TX, (float)TY);
+                                }
+                                const TArray<TSharedPtr<FJsonValue>>* CpArr = nullptr;
+                                if (MObj->TryGetArrayField(TEXT("checkpoints"), CpArr) && CpArr)
+                                {
+                                    for (const TSharedPtr<FJsonValue>& CpV : *CpArr)
+                                    {
+                                        const TSharedPtr<FJsonObject>* CpObjPtr = nullptr;
+                                        if (!CpV->TryGetObject(CpObjPtr) || !CpObjPtr)
+                                        {
+                                            continue;
+                                        }
+                                        double CX = 0.0, CY = 0.0;
+                                        (*CpObjPtr)->TryGetNumberField(TEXT("x"), CX);
+                                        (*CpObjPtr)->TryGetNumberField(TEXT("y"), CY);
+                                        M.CheckpointsKm.Add(FVector2D((float)CX, (float)CY));
+                                    }
+                                }
+                                double DCount = 1.0;
+                                MObj->TryGetNumberField(TEXT("count"), DCount);
+                                M.Count = FMath::Max(1, (int32)DCount);
+                                const TSharedPtr<FJsonObject>* RewardsObj = nullptr;
+                                if (MObj->TryGetObjectField(TEXT("rewards"), RewardsObj) && RewardsObj)
+                                {
+                                    double MoneyNum = 0.0, XpNum = 0.0;
+                                    (*RewardsObj)->TryGetNumberField(TEXT("money"), MoneyNum);
+                                    (*RewardsObj)->TryGetNumberField(TEXT("xp"), XpNum);
+                                    M.Money = (int32)MoneyNum;
+                                    M.XP = (int32)XpNum;
+                                }
+                                Ch.Missions.Add(M);
+                            }
+                        }
+                        Chapters.Add(Ch);
+                    }
+                }
+            }
+        }
+        if (Chapters.Num() < 1)
+        {
+            BuildFallbackChapters();
+        }
+        bLoaded = true;
+    }
+
+    void BuildFallbackChapters()
+    {
+        Chapters.Reset();
+        const TCHAR* Names[8] = {
+            TEXT("Neo-Kyoto"), TEXT("Yakuza_Territory"), TEXT("Underground_Racing"),
+            TEXT("Corporate_Espionage"), TEXT("Coastal_Heist"), TEXT("Mountain_Retreat"),
+            TEXT("Cyber_District"), TEXT("Final_Confrontation")};
+        const FVector2D Zones[8] = {
+            FVector2D(0.0f, 0.0f), FVector2D(-2.5f, 1.5f), FVector2D(2.5f, 1.5f),
+            FVector2D(-2.5f, -1.5f), FVector2D(2.5f, -1.5f), FVector2D(0.0f, 3.5f),
+            FVector2D(-3.5f, 0.0f), FVector2D(3.5f, 0.0f)};
+        for (int32 i = 0; i < 8; ++i)
+        {
+            FDemonChapter Ch;
+            Ch.Id = i + 1;
+            Ch.Name = Names[i];
+            Ch.ZoneKm = Zones[i];
+            for (int32 m = 1; m <= 4; ++m)
+            {
+                FDemonMission M;
+                M.Id = m;
+                M.Title = FString::Printf(TEXT("%s Mission %d"), Names[i], m);
+                M.Type = TEXT("reach_location");
+                M.TargetKm = Zones[i];
+                M.Money = 5000 * m;
+                M.XP = 100 * m;
+                Ch.Missions.Add(M);
+            }
+            Chapters.Add(Ch);
+        }
+    }
+
+    int32 TotalMissions() const
+    {
+        int32 Total = 0;
+        for (const FDemonChapter& Ch : Chapters)
+        {
+            Total += Ch.Missions.Num();
+        }
+        return Total;
+    }
+
+    const FDemonChapter* FindChapter(int32 ChapterId) const
+    {
+        for (const FDemonChapter& Ch : Chapters)
+        {
+            if (Ch.Id == ChapterId)
+            {
+                return &Ch;
+            }
+        }
+        return nullptr;
+    }
+
+    const FDemonMission* FindMission(int32 ChapterId, int32 MissionId) const
+    {
+        const FDemonChapter* Ch = FindChapter(ChapterId);
+        if (!Ch)
+        {
+            return nullptr;
+        }
+        for (const FDemonMission& M : Ch->Missions)
+        {
+            if (M.Id == MissionId)
+            {
+                return &M;
+            }
+        }
+        return nullptr;
+    }
+
+    bool IsChapterComplete(int32 ChapterId) const
+    {
+        const FDemonChapter* Ch = FindChapter(ChapterId);
+        if (!Ch || Ch->Missions.Num() == 0)
+        {
+            return false;
+        }
+        for (const FDemonMission& M : Ch->Missions)
+        {
+            const FString Key = FString::Printf(TEXT("%d.%d"), ChapterId, M.Id);
+            if (!CompletedMissions.Contains(Key))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool CompleteMission(int32 ChapterId, int32 MissionId)
+    {
+        const FDemonMission* Mission = FindMission(ChapterId, MissionId);
+        if (!Mission)
+        {
+            return false;
+        }
+        const FString Key = FString::Printf(TEXT("%d.%d"), ChapterId, MissionId);
+        if (CompletedMissions.Contains(Key))
+        {
+            return false;
+        }
+        CompletedMissions.Add(Key);
+        Money += Mission->Money;
+        XP += Mission->XP;
+        CurrentChapter = ChapterId;
+        if (IsChapterComplete(ChapterId) && UnlockedChapter <= ChapterId && ChapterId < Chapters.Num())
+        {
+            UnlockedChapter = ChapterId + 1;
+        }
+        return true;
+    }
+
+    FString GetChapterName(int32 ChapterId) const
+    {
+        const FDemonChapter* Ch = FindChapter(ChapterId);
+        return Ch ? Ch->Name : FString(TEXT("Unknown"));
+    }
+
+    FString CurrentObjectiveText() const
+    {
+        const FDemonChapter* Ch = FindChapter(CurrentChapter);
+        if (!Ch)
+        {
+            return TEXT("No active chapter");
+        }
+        for (const FDemonMission& M : Ch->Missions)
+        {
+            const FString Key = FString::Printf(TEXT("%d.%d"), CurrentChapter, M.Id);
+            if (!CompletedMissions.Contains(Key))
+            {
+                return FString::Printf(TEXT("Mission %d: %s [%s] at (%.2f, %.2f) km x%d"),
+                    M.Id, *M.Title, *M.Type, M.TargetKm.X, M.TargetKm.Y, M.Count);
+            }
+        }
+        return FString::Printf(TEXT("Chapter %d complete - unlocked chapter %d"), CurrentChapter, UnlockedChapter);
+    }
+};
+
+/** Armor absorbs 60% of incoming damage until depleted. */
+inline void ApplyDemonDamage(float& Health, float& Armor, float Damage)
+{
+    const float Absorbed = FMath::Min(Armor, Damage * 0.6f);
+    Armor -= Absorbed;
+    Health -= (Damage - Absorbed);
+}
+
+/** Runtime progress of the active mission, driven by the objective type. */
+struct FDemonMissionTracker
+{
+    FString Type;
+    int32 CountNeeded = 1;
+    float InteractRange = 350.0f;
+    float TimeLimit = 45.0f;   // escape_timer
+    float HoldTime = 8.0f;     // defend_area
+    float Elapsed = 0.0f;
+    float Timer = 0.0f;
+    int32 Progress = 0;
+    int32 NextCheckpoint = 0;
+    bool bStarted = false;
+    bool bCompleted = false;
+    TArray<FVector2D> Checkpoints;
+
+    void Configure(const FDemonMission& Mission)
+    {
+        Type = Mission.Type;
+        CountNeeded = FMath::Max(1, Mission.Count);
+        Elapsed = 0.0f;
+        Timer = 0.0f;
+        Progress = 0;
+        NextCheckpoint = 0;
+        bStarted = false;
+        bCompleted = false;
+        Checkpoints.Reset();
+        for (const FVector2D& Km : Mission.CheckpointsKm)
+        {
+            Checkpoints.Add(Km * DemonWorld::CmPerKm);
+        }
+    }
+
+    /** Advance one frame; returns true on the frame the mission completes. */
+    bool Update(float Dt, const FVector2D& PlayerPos, const FVector2D& MarkerPos,
+                bool bInteract, int32 KillsDelta)
+    {
+        if (bCompleted)
+        {
+            return false;
+        }
+        Elapsed += Dt;
+        const float Dist = FVector2D::Distance(PlayerPos, MarkerPos);
+
+        if (Type == TEXT("reach_location") || Type == TEXT("pickup_item"))
+        {
+            if (Dist <= InteractRange)
+            {
+                Progress = CountNeeded;
+                bCompleted = true;
+            }
+        }
+        else if (Type == TEXT("hack_terminal"))
+        {
+            if (Dist <= InteractRange && bInteract)
+            {
+                Progress = FMath::Min(CountNeeded, Progress + 1);
+                if (Progress >= CountNeeded)
+                {
+                    bCompleted = true;
+                }
+            }
+        }
+        else if (Type == TEXT("race"))
+        {
+            if (Checkpoints.Num() == 0)
+            {
+                Checkpoints.Add(MarkerPos);
+                Checkpoints.Add(MarkerPos + FVector2D(40000.0f, 0.0f));
+                Checkpoints.Add(MarkerPos + FVector2D(0.0f, 40000.0f));
+                Checkpoints.Add(MarkerPos);
+            }
+            if (NextCheckpoint < Checkpoints.Num() &&
+                FVector2D::Distance(PlayerPos, Checkpoints[NextCheckpoint]) <= 600.0f)
+            {
+                ++NextCheckpoint;
+                Progress = FMath::Min(NextCheckpoint, CountNeeded);
+                if (NextCheckpoint >= Checkpoints.Num())
+                {
+                    bCompleted = true;
+                }
+            }
+        }
+        else if (Type == TEXT("defeat_enemies") || Type == TEXT("defeat_boss"))
+        {
+            if (KillsDelta > 0)
+            {
+                Progress = FMath::Min(CountNeeded, Progress + KillsDelta);
+                if (Progress >= CountNeeded)
+                {
+                    bCompleted = true;
+                }
+            }
+        }
+        else if (Type == TEXT("escape_timer"))
+        {
+            if (!bStarted)
+            {
+                bStarted = true;
+                Timer = TimeLimit;
+            }
+            Timer -= Dt;
+            if (Dist <= InteractRange)
+            {
+                Progress = CountNeeded;
+                bCompleted = true;
+            }
+            else if (Timer <= 0.0f)
+            {
+                bStarted = false;  // timed out: restart the countdown
+                Timer = TimeLimit;
+            }
+        }
+        else if (Type == TEXT("defend_area"))
+        {
+            if (Dist <= 800.0f)
+            {
+                Timer += Dt;
+            }
+            else
+            {
+                Timer = 0.0f;
+            }
+            Progress = FMath::Min((int32)Timer, CountNeeded);
+            if (Timer >= HoldTime)
+            {
+                Progress = CountNeeded;
+                bCompleted = true;
+            }
+        }
+        else
+        {
+            if (Dist <= InteractRange)
+            {
+                bCompleted = true;
+            }
+        }
+        return bCompleted;
+    }
+
+    FString ProgressText() const
+    {
+        if (bCompleted)
+        {
+            return TEXT("complete");
+        }
+        if (Type == TEXT("reach_location") || Type == TEXT("pickup_item"))
+        {
+            return TEXT("travel to the marker");
+        }
+        if (Type == TEXT("hack_terminal"))
+        {
+            return FString::Printf(TEXT("hack %d/%d (press F at the marker)"), Progress, CountNeeded);
+        }
+        if (Type == TEXT("race"))
+        {
+            const int32 Total = Checkpoints.Num() > 0 ? Checkpoints.Num() : 4;
+            return FString::Printf(TEXT("checkpoints %d/%d"), NextCheckpoint, Total);
+        }
+        if (Type == TEXT("defeat_enemies") || Type == TEXT("defeat_boss"))
+        {
+            return FString::Printf(TEXT("eliminate %d/%d"), Progress, CountNeeded);
+        }
+        if (Type == TEXT("escape_timer"))
+        {
+            return FString::Printf(TEXT("reach the marker: %.0fs left"), FMath::Max(0.0f, Timer));
+        }
+        if (Type == TEXT("defend_area"))
+        {
+            return FString::Printf(TEXT("hold the area %.1f / %.0fs"), Timer, HoldTime);
+        }
+        return Type;
+    }
+};
+
+/** Coarse grid navigation with A* pathfinding (obstacle-aware NPC routing). */
+struct FDemonNavGrid
+{
+    int32 Cols = 0;
+    int32 Rows = 0;
+    float HalfExtentCm = DemonWorld::HalfMapCm;
+    TArray<uint8> Blocked;
+    int32 BlockedCount = 0;
+
+    void Build(int32 InCols, int32 InRows, float InHalfExtentCm)
+    {
+        Cols = FMath::Max(1, InCols);
+        Rows = FMath::Max(1, InRows);
+        HalfExtentCm = InHalfExtentCm;
+        Blocked.Init(0, Cols * Rows);
+        BlockedCount = 0;
+    }
+
+    float CellSizeCm() const
+    {
+        return (2.0f * HalfExtentCm) / FMath::Max(1, Cols);
+    }
+
+    bool WorldToCell(const FVector2D& P, int32& OutX, int32& OutY) const
+    {
+        const float Cs = CellSizeCm();
+        OutX = FMath::Clamp((int32)FMath::FloorToFloat((P.X + HalfExtentCm) / Cs), 0, Cols - 1);
+        OutY = FMath::Clamp((int32)FMath::FloorToFloat((P.Y + HalfExtentCm) / Cs), 0, Rows - 1);
+        return FMath::Abs(P.X) <= HalfExtentCm && FMath::Abs(P.Y) <= HalfExtentCm;
+    }
+
+    FVector2D CellCenter(int32 X, int32 Y) const
+    {
+        const float Cs = CellSizeCm();
+        return FVector2D(-HalfExtentCm + (X + 0.5f) * Cs, -HalfExtentCm + (Y + 0.5f) * Cs);
+    }
+
+    void SetBlocked(int32 X, int32 Y, bool bBlocked)
+    {
+        if (X < 0 || Y < 0 || X >= Cols || Y >= Rows)
+        {
+            return;
+        }
+        const int32 I = Y * Cols + X;
+        if ((Blocked[I] != 0) != bBlocked)
+        {
+            Blocked[I] = bBlocked ? 1 : 0;
+            BlockedCount += bBlocked ? 1 : -1;
+        }
+    }
+
+    bool IsBlockedCell(int32 X, int32 Y) const
+    {
+        if (X < 0 || Y < 0 || X >= Cols || Y >= Rows)
+        {
+            return true;
+        }
+        return Blocked[Y * Cols + X] != 0;
+    }
+
+    /** True when the straight segment A->B crosses only open cells. */
+    bool LineClear(const FVector2D& A, const FVector2D& B) const
+    {
+        int32 Ax, Ay, Bx, By;
+        WorldToCell(A, Ax, Ay);
+        WorldToCell(B, Bx, By);
+        const int32 Steps = 2 * FMath::Max(FMath::Abs(Bx - Ax), FMath::Abs(By - Ay)) + 1;
+        for (int32 i = 1; i < Steps; ++i)
+        {
+            const float T = (float)i / (float)Steps;
+            const FVector2D P = FMath::Lerp(A, B, T);
+            int32 Cx, Cy;
+            WorldToCell(P, Cx, Cy);
+            if ((Cx == Ax && Cy == Ay) || (Cx == Bx && Cy == By))
+            {
+                continue;
+            }
+            if (IsBlockedCell(Cx, Cy))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A* from Start to Goal; OutPath holds waypoints (excluding Start). */
+    bool FindPath(const FVector2D& Start, const FVector2D& Goal, TArray<FVector2D>& OutPath) const
+    {
+        OutPath.Reset();
+        if (Cols <= 0 || Rows <= 0 || Blocked.Num() != Cols * Rows)
+        {
+            return false;
+        }
+        int32 SX, SY, GX, GY;
+        WorldToCell(Start, SX, SY);
+        WorldToCell(Goal, GX, GY);
+        if (SX == GX && SY == GY)
+        {
+            OutPath.Add(Goal);
+            return true;
+        }
+        const int32 Num = Cols * Rows;
+        TArray<float> GScore;
+        GScore.Init(TNumericLimits<float>::Max(), Num);
+        TArray<int32> Came;
+        Came.Init(-1, Num);
+        TArray<float> FScore;
+        FScore.Init(TNumericLimits<float>::Max(), Num);
+        TArray<uint8> Closed;
+        Closed.Init(0, Num);
+        TArray<int32> Open;
+        const int32 StartIdx = SY * Cols + SX;
+        GScore[StartIdx] = 0.0f;
+        FScore[StartIdx] = FVector2D::Distance(FVector2D(SX, SY), FVector2D(GX, GY));
+        Open.Add(StartIdx);
+
+        auto Passable = [this, SX, SY, GX, GY](int32 X, int32 Y) -> bool
+        {
+            if (X < 0 || Y < 0 || X >= Cols || Y >= Rows)
+            {
+                return false;
+            }
+            if ((X == SX && Y == SY) || (X == GX && Y == GY))
+            {
+                return true;   // allow start/goal even when their cell is blocked
+            }
+            return !IsBlockedCell(X, Y);
+        };
+
+        static const int32 DX[8] = {1, -1, 0, 0, 1, 1, -1, -1};
+        static const int32 DY[8] = {0, 0, 1, -1, 1, -1, 1, -1};
+
+        while (Open.Num() > 0)
+        {
+            int32 BestPos = 0;
+            for (int32 i = 1; i < Open.Num(); ++i)
+            {
+                if (FScore[Open[i]] < FScore[Open[BestPos]])
+                {
+                    BestPos = i;
+                }
+            }
+            const int32 Current = Open[BestPos];
+            Open.RemoveAtSwap(BestPos);
+            if (Closed[Current])
+            {
+                continue;
+            }
+            Closed[Current] = 1;
+            const int32 CX = Current % Cols;
+            const int32 CY = Current / Cols;
+            if (CX == GX && CY == GY)
+            {
+                // Reconstruct the cell chain, then string-pull for smooth moves.
+                TArray<int32> Cells;
+                for (int32 C = Current; C != -1; C = Came[C])
+                {
+                    Cells.Add(C);
+                }
+                TArray<FVector2D> Raw;
+                for (int32 i = Cells.Num() - 2; i >= 0; --i)
+                {
+                    Raw.Add(CellCenter(Cells[i] % Cols, Cells[i] / Cols));
+                }
+                Raw.Add(Goal);
+                FVector2D Anchor = Start;
+                int32 Index = 0;
+                while (Index < Raw.Num())
+                {
+                    int32 Farthest = Index;
+                    for (int32 j = Raw.Num() - 1; j >= Index; --j)
+                    {
+                        if (LineClear(Anchor, Raw[j]))
+                        {
+                            Farthest = j;
+                            break;
+                        }
+                    }
+                    OutPath.Add(Raw[Farthest]);
+                    Anchor = Raw[Farthest];
+                    Index = Farthest + 1;
+                }
+                return true;
+            }
+            for (int32 d = 0; d < 8; ++d)
+            {
+                const int32 NX = CX + DX[d];
+                const int32 NY = CY + DY[d];
+                if (!Passable(NX, NY))
+                {
+                    continue;
+                }
+                if (d >= 4 && (!Passable(CX + DX[d], CY) || !Passable(CX, CY + DY[d])))
+                {
+                    continue;   // no diagonal corner cutting
+                }
+                const int32 N = NY * Cols + NX;
+                if (Closed[N])
+                {
+                    continue;
+                }
+                const float Step = (d < 4) ? 1.0f : 1.41421356f;
+                const float Tentative = GScore[Current] + Step;
+                if (Tentative < GScore[N])
+                {
+                    GScore[N] = Tentative;
+                    Came[N] = Current;
+                    FScore[N] = Tentative + FVector2D::Distance(FVector2D(NX, NY), FVector2D(GX, GY));
+                    Open.Add(N);
+                }
+            }
+        }
+        return false;
+    }
+};
+
+/** Pistol state shared by ADemonCharacter and the automation tests. */
+struct FDemonWeaponState
+{
+    int32 Ammo = 12;
+    int32 MagSize = 12;
+    int32 Reserve = 60;
+    float FireInterval = 0.18f;
+    float ReloadTime = 1.2f;
+    float Cooldown = 0.0f;
+    float ReloadTimer = 0.0f;
+    bool bReloading = false;
+
+    void Tick(float Dt)
+    {
+        Cooldown = FMath::Max(0.0f, Cooldown - Dt);
+        if (bReloading)
+        {
+            ReloadTimer -= Dt;
+            if (ReloadTimer <= 0.0f)
+            {
+                const int32 Take = FMath::Min(MagSize - Ammo, Reserve);
+                Ammo += Take;
+                Reserve -= Take;
+                bReloading = false;
+                ReloadTimer = 0.0f;
+            }
+        }
+    }
+
+    bool CanFire() const
+    {
+        return !bReloading && Cooldown <= 0.0f && Ammo > 0;
+    }
+
+    bool Fire()
+    {
+        if (!CanFire())
+        {
+            return false;
+        }
+        --Ammo;
+        Cooldown = FireInterval;
+        return true;
+    }
+
+    bool StartReload()
+    {
+        if (bReloading || Ammo >= MagSize || Reserve <= 0)
+        {
+            return false;
+        }
+        bReloading = true;
+        ReloadTimer = ReloadTime;
+        return true;
+    }
+};
+
+/** Lateral grip: keep Forward velocity, keep (1 - Grip) of sideways velocity. */
+inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, float Grip)
+{
+    const FVector2D Fwd(FMath::Cos(YawRad), FMath::Sin(YawRad));
+    const FVector2D Right(-Fwd.Y, Fwd.X);
+    const float Forward = FVector2D::DotProduct(Velocity, Fwd);
+    const float Lateral = FVector2D::DotProduct(Velocity, Right);
+    return Fwd * Forward + Right * (Lateral * (1.0f - FMath::Clamp(Grip, 0.0f, 1.0f)));
+}
+
+/** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
+inline FString SerializeDemonSave(const FDemonCampaign& C)
+{
+    TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+    Obj->SetNumberField(TEXT("money"), C.Money);
+    Obj->SetNumberField(TEXT("xp"), C.XP);
+    Obj->SetNumberField(TEXT("wanted"), C.WantedLevel);
+    Obj->SetNumberField(TEXT("unlocked_chapter"), C.UnlockedChapter);
+    Obj->SetNumberField(TEXT("current_chapter"), C.CurrentChapter);
+    TArray<TSharedPtr<FJsonValue>> Arr;
+    for (const FString& Key : C.CompletedMissions)
+    {
+        Arr.Add(MakeShared<FJsonValueString>(Key));
+    }
+    Obj->SetArrayField(TEXT("completed_missions"), Arr);
+    FString Out;
+    const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Out);
+    FJsonSerializer::Serialize(Obj, Writer);
+    return Out;
+}
+
+inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
+{
+    TSharedPtr<FJsonObject> Obj;
+    const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+    if (!FJsonSerializer::Deserialize(Reader, Obj) || !Obj.IsValid())
+    {
+        return false;
+    }
+    double Num = 0.0;
+    if (Obj->TryGetNumberField(TEXT("money"), Num)) { C.Money = (int32)Num; }
+    if (Obj->TryGetNumberField(TEXT("xp"), Num)) { C.XP = (int32)Num; }
+    if (Obj->TryGetNumberField(TEXT("wanted"), Num)) { C.WantedLevel = (int32)Num; }
+    if (Obj->TryGetNumberField(TEXT("unlocked_chapter"), Num)) { C.UnlockedChapter = FMath::Max(1, (int32)Num); }
+    if (Obj->TryGetNumberField(TEXT("current_chapter"), Num)) { C.CurrentChapter = FMath::Max(1, (int32)Num); }
+    const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+    if (Obj->TryGetArrayField(TEXT("completed_missions"), Arr) && Arr)
+    {
+        C.CompletedMissions.Reset();
+        for (const TSharedPtr<FJsonValue>& V : *Arr)
+        {
+            FString Key;
+            if (V->TryGetString(Key))
+            {
+                C.CompletedMissions.Add(Key);
+            }
+        }
+    }
+    return true;
+}
+
+inline bool SaveDemonToFile(const FString& Path, const FDemonCampaign& C)
+{
+    return FFileHelper::SaveStringToFile(SerializeDemonSave(C), *Path,
+                                         FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
+inline bool LoadDemonFromFile(const FString& Path, FDemonCampaign& C)
+{
+    FString Text;
+    if (!FFileHelper::LoadFileToString(Text, *Path))
+    {
+        return false;
+    }
+    return ApplyDemonSave(Text, C);
+}

@@ -1,0 +1,216 @@
+{
+  "T_Asphalt": {
+    "polyhaven_id": "clean_asphalt",
+    "maps": {
+      "diff": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/clean_asphalt/clean_asphalt_diff_2k.jpg",
+        "bytes": 3314999,
+        "md5": "d3afa117daf0846a743bbf5b4eb2464d"
+      },
+      "nor_dx": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/clean_asphalt/clean_asphalt_nor_dx_2k.jpg",
+        "bytes": 3925453,
+        "md5": "261caf5289abc1610a813e910ac4c9a0"
+      },
+      "rough": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/clean_asphalt/clean_asphalt_rough_2k.jpg",
+        "bytes": 2898463,
+        "md5": "b2dfdcd35bd5462dd8b275c6adc68d74"
+      }
+    },
+    "license": "CC0 (Poly Haven)",
+    "source_page": "https://polyhaven.com/a/clean_asphalt"
+  },
+  "T_Sidewalk": {
+    "polyhaven_id": "concrete_pavement_02",
+    "license": "CC0 (Poly Haven)",
+    "source_page": "https://polyhaven.com/a/concrete_pavement_02",
+    "maps": {
+      "diff": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_pavement_02/concrete_pavement_02_diff_2k.jpg",
+        "bytes": 4215026
+      },
+      "nor_dx": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_pavement_02/concrete_pavement_02_nor_dx_2k.jpg",
+        "bytes": 5427205
+      },
+      "rough": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_pavement_02/concrete_pavement_02_rough_2k.jpg",
+        "bytes": 2243259
+      }
+    }
+  },
+  "T_Concrete": {
+    "polyhaven_id": "concrete_wall_009",
+    "maps": {
+      "diff": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_009/concrete_wall_009_diff_2k.jpg",
+        "bytes": 2573465,
+        "md5": "d6d3e7c2f475a43ee858cc82de533062"
+      },
+      "nor_dx": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_009/concrete_wall_009_nor_dx_2k.jpg",
+        "bytes": 2222474,
+        "md5": "f9783f0ead3f4b3620d3c023541543ec"
+      },
+      "rough": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_009/concrete_wall_009_rough_2k.jpg",
+        "bytes": 3065890,
+        "md5": "b8f96e44ecfb45b92b8ca60a75469481"
+      }
+    },
+    "license": "CC0 (Poly Haven)",
+    "source_page": "https://polyhaven.com/a/concrete_wall_009"
+  },
+  "T_ConcreteDark": {
+    "polyhaven_id": "concrete_wall_006",
+    "maps": {
+      "diff": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_006/concrete_wall_006_diff_2k.jpg",
+        "bytes": 3109558,
+        "md5": "604ffd4e767e1949d714ee9ee35215ca"
+      },
+      "nor_dx": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_006/concrete_wall_006_nor_dx_2k.jpg",
+        "bytes": 4958473,
+        "md5": "dd9e2cd10661efbbecaff52a9f205bac"
+      },
+      "rough": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_006/concrete_wall_006_rough_2k.jpg",
+        "bytes": 1102752,
+        "md5": "787cbb1279ff3a1d06627931fef98a48"
+      }
+    },
+    "license": "CC0 (Poly Haven)",
+    "source_page": "https://polyhaven.com/a/concrete_wall_006"
+  },
+  "T_ConcreteStone": {
+    "polyhaven_id": "concrete_wall_008",
+    "maps": {
+      "diff": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_diff_2k.jpg",
+        "bytes": 2666189,
+        "md5": "9e834dad5c07a3ba452a2ad0f1454c9f"
+      },
+      "nor_dx": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_nor_dx_2k.jpg",
+        "bytes": 2347487,
+        "md5": "4bdf1fd48f53d0ed6d57747b0ee36b7d"
+      },
+      "rough": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_rough_2k.jpg",
+        "bytes": 1458273,
+        "md5": "8b4997c293727d89322a7dbe30ae34ae"
+      }
+    },
+    "license": "CC0 (Poly Haven)",
+    "source_page": "https://polyhaven.com/a/concrete_wall_008"
+  },
+  "T_Roof": {
+    "polyhaven_id": "bitumen",
+    "maps": {
+      "diff": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/bitumen/bitumen_diff_2k.jpg",
+        "bytes": 2015524,
+        "md5": "87c671fec1279f436ca9c1c40a157e1d"
+      },
+      "nor_dx": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/bitumen/bitumen_nor_dx_2k.jpg",
+        "bytes": 3378863,
+        "md5": "94f2324bd4c1053c22a53259fb833ca8"
+      },
+      "rough": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/bitumen/bitumen_rough_2k.jpg",
+        "bytes": 1275291,
+        "md5": "bf9646f71b1da11f3919075ab76823c0"
+      }
+    },
+    "license": "CC0 (Poly Haven)",
+    "source_page": "https://polyhaven.com/a/bitumen"
+  },
+  "T_Wood": {
+    "polyhaven_id": "brown_planks_05",
+    "maps": {
+      "diff": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_planks_05/brown_planks_05_diff_2k.jpg",
+        "bytes": 1286160,
+        "md5": "b08d56fd6d43e482405f2b8c09d4b531"
+      },
+      "nor_dx": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_planks_05/brown_planks_05_nor_dx_2k.jpg",
+        "bytes": 2908405,
+        "md5": "37aeedee5a7cc7ae2911ac14dd27adec"
+      },
+      "rough": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_planks_05/brown_planks_05_rough_2k.jpg",
+        "bytes": 382455,
+        "md5": "a516dc7eb74d24ca872e7f0f6a844565"
+      }
+    },
+    "license": "CC0 (Poly Haven)",
+    "source_page": "https://polyhaven.com/a/brown_planks_05"
+  },
+  "T_Metal": {
+    "polyhaven_id": "painted_metal_shutter",
+    "maps": {
+      "diff": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/painted_metal_shutter/painted_metal_shutter_diff_2k.jpg",
+        "bytes": 2474114,
+        "md5": "71f3093741ac82b1e4ab10fd25bc367d"
+      },
+      "nor_dx": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/painted_metal_shutter/painted_metal_shutter_nor_dx_2k.jpg",
+        "bytes": 3064129,
+        "md5": "410e8c90a07c3c12fdb741e619772396"
+      },
+      "rough": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/painted_metal_shutter/painted_metal_shutter_rough_2k.jpg",
+        "bytes": 2304207,
+        "md5": "d1a2f0c99c5e7266f2a977c3f1d41b19"
+      }
+    },
+    "license": "CC0 (Poly Haven)",
+    "source_page": "https://polyhaven.com/a/painted_metal_shutter"
+  },
+  "T_Grass": {
+    "polyhaven_id": "leafy_grass",
+    "license": "CC0 (Poly Haven)",
+    "source_page": "https://polyhaven.com/a/leafy_grass",
+    "maps": {
+      "diff": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_diff_2k.jpg",
+        "bytes": 4766204
+      },
+      "nor_dx": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_nor_dx_2k.jpg",
+        "bytes": 6049495
+      },
+      "rough": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leafy_grass/leafy_grass_rough_2k.jpg",
+        "bytes": 2274652
+      }
+    }
+  },
+  "T_Rock": {
+    "polyhaven_id": "rocky_terrain",
+    "maps": {
+      "diff": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_terrain/rocky_terrain_diff_2k.jpg",
+        "bytes": 3287952,
+        "md5": "4abb5d65394b6af07752099bd34ddd02"
+      },
+      "nor_dx": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_terrain/rocky_terrain_nor_dx_2k.jpg",
+        "bytes": 4169068,
+        "md5": "70b56673e385e12e8d4b43940cdc7c76"
+      },
+      "rough": {
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocky_terrain/rocky_terrain_rough_2k.jpg",
+        "bytes": 1660907,
+        "md5": "e773e576ac20318199c85ca84abfe2fe"
+      }
+    },
+    "license": "CC0 (Poly Haven)",
+    "source_page": "https://polyhaven.com/a/rocky_terrain"
+  }
+}

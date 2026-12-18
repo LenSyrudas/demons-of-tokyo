@@ -1,0 +1,304 @@
+// Automation tests for the Demons of Tokyo gameplay module.
+// Run headless:
+//   UnrealEditor-Cmd.exe UnrealProject.uproject -ExecCmds="Automation RunTests Demons;Quit" -unattended -nopause -nullrhi
+
+#include "Misc/AutomationTest.h"
+#include "DemonTypes.h"
+#include "EngineUtils.h"
+#include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+
+#if WITH_EDITOR
+#include "Editor.h"
+#include "FileHelpers.h"
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDemonCampaignTest, "Demons.Campaign",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FDemonCampaignTest::RunTest(const FString& Parameters)
+{
+    FDemonCampaign C;
+    C.LoadChapters();
+
+    TestEqual(TEXT("8 chapters"), C.Chapters.Num(), 8);
+    TestTrue(TEXT(">= 28 missions"), C.TotalMissions() >= 28);
+    TestEqual(TEXT("chapter 1 unlocked at start"), C.UnlockedChapter, 1);
+
+    const bool bFirst = C.CompleteMission(1, 1);
+    TestTrue(TEXT("first mission completes"), bFirst);
+    TestFalse(TEXT("a mission cannot complete twice"), C.CompleteMission(1, 1));
+    TestTrue(TEXT("money and xp paid out"), C.Money > 0 && C.XP > 0);
+    TestEqual(TEXT("chapter 2 still locked mid-chapter"), C.UnlockedChapter, 1);
+
+    const FDemonChapter* Ch1 = C.FindChapter(1);
+    TestNotNull(TEXT("chapter 1 exists"), Ch1);
+    if (Ch1)
+    {
+        for (const FDemonMission& M : Ch1->Missions)
+        {
+            C.CompleteMission(1, M.Id);
+        }
+    }
+    TestTrue(TEXT("chapter 1 complete"), C.IsChapterComplete(1));
+    TestEqual(TEXT("chapter 2 unlocked after chapter 1"), C.UnlockedChapter, 2);
+    TestTrue(TEXT("objective text is populated"), !C.CurrentObjectiveText().IsEmpty());
+
+    // Data-driven race checkpoints parsed from Content/Data/chapters.json
+    int32 RaceMissions = 0;
+    for (const FDemonChapter& Ch : C.Chapters)
+    {
+        for (const FDemonMission& M : Ch.Missions)
+        {
+            if (M.Type == TEXT("race"))
+            {
+                ++RaceMissions;
+                TestTrue(TEXT("race mission has >= 2 data checkpoints"), M.CheckpointsKm.Num() >= 2);
+                FDemonMissionTracker RT;
+                RT.Configure(M);
+                TestTrue(TEXT("checkpoints converted km -> cm"), RT.Checkpoints.Num() == M.CheckpointsKm.Num());
+            }
+        }
+    }
+    TestTrue(TEXT("race missions exist in campaign data"), RaceMissions >= 3);
+
+    // Persistence round trip (Saved/DemonsSave.json format)
+    {
+        const FString Path = FPaths::ProjectSavedDir() / TEXT("DemonsTestSave.json");
+        TestTrue(TEXT("save: writes file"), SaveDemonToFile(Path, C));
+        FDemonCampaign Loaded;
+        Loaded.LoadChapters();
+        TestTrue(TEXT("save: loads file"), LoadDemonFromFile(Path, Loaded));
+        TestTrue(TEXT("save: money and xp restored"), Loaded.Money == C.Money && Loaded.XP == C.XP);
+        TestTrue(TEXT("save: completed missions restored"),
+                 Loaded.CompletedMissions.Num() == C.CompletedMissions.Num() &&
+                 Loaded.CompletedMissions.Contains(TEXT("1.1")));
+        TestEqual(TEXT("save: unlocked chapter restored"), Loaded.UnlockedChapter, C.UnlockedChapter);
+        IFileManager::Get().Delete(*Path);
+    }
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDemonSimTest, "Demons.Sim",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FDemonSimTest::RunTest(const FString& Parameters)
+{
+    // --- Vehicle ---
+    FDemonVehicleState V;
+    for (int32 i = 0; i < 120; ++i)
+    {
+        V.Step(1.0f, 0.0f, 0.0f, 0.0f, 1.0f / 60.0f); // 2 s full throttle
+    }
+    TestTrue(TEXT("vehicle accelerates"), V.Speed > 1500.0f);
+    TestTrue(TEXT("vehicle moves forward"), V.Pos.X > 500.0f);
+    TestTrue(TEXT("vehicle speed capped"), V.Speed <= 2001.0f);
+
+    const float Yaw0 = V.YawDeg;
+    for (int32 i = 0; i < 30; ++i)
+    {
+        V.Step(1.0f, 1.0f, 0.0f, 0.0f, 1.0f / 60.0f);
+    }
+    TestTrue(TEXT("steering changes yaw"),
+             FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw0, V.YawDeg)) > 1.0f);
+
+    for (int32 i = 0; i < 300; ++i)
+    {
+        V.Step(0.0f, 0.0f, 1.0f, 0.0f, 1.0f / 60.0f);
+    }
+    TestTrue(TEXT("brake stops the car"), FMath::Abs(V.Speed) < 1.0f);
+
+    FDemonVehicleState Edge;
+    Edge.Pos = FVector2D(DemonWorld::HalfMapCm - 100.0f, 0.0f);
+    Edge.YawDeg = 0.0f;
+    Edge.Speed = 2000.0f;
+    for (int32 i = 0; i < 120; ++i)
+    {
+        Edge.Step(1.0f, 0.0f, 0.0f, 0.0f, 1.0f / 60.0f);
+    }
+    TestTrue(TEXT("vehicle clamped to world box"), Edge.Pos.X <= DemonWorld::HalfMapCm + 0.01f);
+
+    // --- NPC behaviour ---
+    const FVector2D Me(0.0f, 0.0f);
+    TestTrue(TEXT("civilian chases nearby player"),
+             ChooseNPCBehavior(Me, FVector2D(1000.0f, 0.0f), EDemonBehavior::Idle) == EDemonBehavior::Chase);
+    TestTrue(TEXT("civilian idles far from player"),
+             ChooseNPCBehavior(Me, FVector2D(100000.0f, 0.0f), EDemonBehavior::Idle) == EDemonBehavior::Idle);
+    TestTrue(TEXT("yakuza engages in combat range"),
+             ChooseNPCBehavior(Me, FVector2D(200.0f, 0.0f), EDemonBehavior::YakuzaCombat) == EDemonBehavior::Combat);
+    TestTrue(TEXT("yakuza chases mid range"),
+             ChooseNPCBehavior(Me, FVector2D(2000.0f, 0.0f), EDemonBehavior::YakuzaCombat) == EDemonBehavior::Chase);
+    TestTrue(TEXT("yakuza wanders when player far"),
+             ChooseNPCBehavior(Me, FVector2D(100000.0f, 0.0f), EDemonBehavior::YakuzaCombat) == EDemonBehavior::Wander);
+
+    const FVector2D Moved = StepNPCMove(Me, FVector2D(1000.0f, 0.0f), 300.0f, 1.0f);
+    TestTrue(TEXT("NPC moves toward target"), Moved.X > 0.0f && Moved.X <= 300.0f + 0.01f);
+
+    // --- Mission tracker: every objective type ---
+    {
+        FDemonMission M; M.Type = TEXT("reach_location"); M.Count = 1;
+        FDemonMissionTracker T; T.Configure(M);
+        TestFalse(TEXT("reach not complete far"), T.Update(0.1f, FVector2D(5000, 0), FVector2D(0, 0), false, 0));
+        TestTrue(TEXT("reach completes in range"), T.Update(0.1f, FVector2D(100, 0), FVector2D(0, 0), false, 0));
+    }
+    {
+        FDemonMission H; H.Type = TEXT("hack_terminal"); H.Count = 3;
+        FDemonMissionTracker HT; HT.Configure(H);
+        TestFalse(TEXT("hack needs interact"), HT.Update(0.1f, FVector2D(10, 0), FVector2D(0, 0), false, 0));
+        TestFalse(TEXT("hack 1/3"), HT.Update(0.1f, FVector2D(10, 0), FVector2D(0, 0), true, 0));
+        TestFalse(TEXT("hack 2/3"), HT.Update(0.1f, FVector2D(10, 0), FVector2D(0, 0), true, 0));
+        TestTrue(TEXT("hack 3/3 completes"), HT.Update(0.1f, FVector2D(10, 0), FVector2D(0, 0), true, 0));
+    }
+    {
+        FDemonMission E; E.Type = TEXT("defeat_enemies"); E.Count = 5;
+        FDemonMissionTracker ET; ET.Configure(E);
+        TestFalse(TEXT("enemies 2/5 not done"), ET.Update(0.1f, FVector2D(0, 0), FVector2D(0, 0), false, 2));
+        TestTrue(TEXT("enemies 5/5 done"), ET.Update(0.1f, FVector2D(0, 0), FVector2D(0, 0), false, 3));
+    }
+    {
+        FDemonMission D; D.Type = TEXT("defend_area"); D.Count = 10;
+        FDemonMissionTracker DT; DT.Configure(D);
+        bool bDone = false;
+        for (int32 i = 0; i < 600 && !bDone; ++i)
+        {
+            bDone = DT.Update(1.0f / 60.0f, FVector2D(100, 0), FVector2D(0, 0), false, 0);
+        }
+        TestTrue(TEXT("defend area completes after hold"), bDone);
+    }
+    {
+        FDemonMission S; S.Type = TEXT("escape_timer"); S.Count = 1;
+        FDemonMissionTracker ST; ST.Configure(S);
+        TestTrue(TEXT("escape completes on reaching marker"), ST.Update(0.5f, FVector2D(10, 0), FVector2D(0, 0), false, 0));
+    }
+    {
+        FDemonMission R; R.Type = TEXT("race"); R.Count = 3;
+        FDemonMissionTracker RT; RT.Configure(R);
+        const FVector2D Mk(1000.0f, 1000.0f);
+        TestFalse(TEXT("race cp0"), RT.Update(0.1f, Mk, Mk, false, 0));
+        TestFalse(TEXT("race cp1"), RT.Update(0.1f, Mk + FVector2D(40000.0f, 0.0f), Mk, false, 0));
+        TestFalse(TEXT("race cp2"), RT.Update(0.1f, Mk + FVector2D(0.0f, 40000.0f), Mk, false, 0));
+        TestTrue(TEXT("race completes after all checkpoints"), RT.Update(0.1f, Mk, Mk, false, 0));
+    }
+
+    // --- Combat damage model ---
+    {
+        float Health = 100.0f, Armor = 50.0f;
+        ApplyDemonDamage(Health, Armor, 20.0f);
+        TestTrue(TEXT("armor absorbs 60% of damage"),
+                 FMath::IsNearlyEqual(Armor, 38.0f) && FMath::IsNearlyEqual(Health, 92.0f));
+        ApplyDemonDamage(Health, Armor, 200.0f);
+        TestTrue(TEXT("lethal damage drops health <= 0"), Health <= 0.0f);
+    }
+
+    // --- Explicit (data-driven) race checkpoints ---
+    {
+        FDemonMission RC; RC.Type = TEXT("race"); RC.Count = 2;
+        RC.CheckpointsKm.Add(FVector2D(0.0f, 0.0f));
+        RC.CheckpointsKm.Add(FVector2D(0.1f, 0.0f));
+        FDemonMissionTracker RCT; RCT.Configure(RC);
+        TestTrue(TEXT("explicit race checkpoints converted to cm"),
+                 RCT.Checkpoints.Num() == 2 && FMath::IsNearlyEqual(RCT.Checkpoints[1].X, 10000.0f, 0.01f));
+        TestFalse(TEXT("custom race cp0"), RCT.Update(0.1f, FVector2D(0, 0), FVector2D(0, 0), false, 0));
+        TestTrue(TEXT("custom race completes at last checkpoint"),
+                 RCT.Update(0.1f, FVector2D(10000.0f, 0.0f), FVector2D(0, 0), false, 0));
+    }
+
+    // --- Nav grid A* ---
+    {
+        FDemonNavGrid Grid; Grid.Build(8, 8, 800.0f);
+        for (int32 y = 0; y < 7; ++y) Grid.SetBlocked(4, y, true);
+        TArray<FVector2D> Path;
+        const bool bFound = Grid.FindPath(FVector2D(-700.0f, -700.0f), FVector2D(700.0f, -700.0f), Path);
+        TestTrue(TEXT("nav: finds path around wall"), bFound && Path.Num() >= 2);
+        bool bClear = bFound;
+        for (const FVector2D& P : Path)
+        {
+            int32 Cx, Cy; Grid.WorldToCell(P, Cx, Cy);
+            if (Grid.IsBlockedCell(Cx, Cy)) bClear = false;
+        }
+        TestTrue(TEXT("nav: path waypoints are in open cells"), bClear);
+        FVector2D Prev(-700.0f, -700.0f); float Len = 0.0f;
+        for (const FVector2D& P : Path) { Len += FVector2D::Distance(Prev, P); Prev = P; }
+        TestTrue(TEXT("nav: detour longer than straight line"), Len > 1400.5f);
+        for (int32 y = 0; y < 8; ++y) Grid.SetBlocked(4, y, true);
+        TArray<FVector2D> None;
+        TestFalse(TEXT("nav: no path through a full wall"),
+                  Grid.FindPath(FVector2D(-700.0f, -700.0f), FVector2D(700.0f, -700.0f), None));
+        FDemonNavGrid Open; Open.Build(8, 8, 800.0f);
+        TArray<FVector2D> Straight;
+        TestTrue(TEXT("nav: open grid finds path"),
+                 Open.FindPath(FVector2D(-700.0f, -700.0f), FVector2D(700.0f, -700.0f), Straight));
+    }
+
+    // --- Pistol state ---
+    {
+        FDemonWeaponState W;
+        TestTrue(TEXT("weapon fires with ammo"), W.Fire());
+        TestFalse(TEXT("weapon respects fire cooldown"), W.Fire());
+        for (int32 i = 0; i < 12; ++i) { W.Tick(0.2f); W.Fire(); }
+        TestEqual(TEXT("magazine empties after 12 shots"), W.Ammo, 0);
+        TestFalse(TEXT("empty weapon cannot fire"), W.Fire());
+        TestTrue(TEXT("reload starts"), W.StartReload());
+        W.Tick(1.3f);
+        TestTrue(TEXT("reload refills magazine"), W.Ammo == 12 && W.Reserve == 48 && !W.bReloading);
+    }
+
+    // --- Lateral grip model ---
+    {
+        const FVector2D Vel(1000.0f, 1000.0f);
+        const FVector2D Gripped = DemonGripVelocity(Vel, 0.0f, 0.9f);
+        TestTrue(TEXT("grip keeps forward speed"), FMath::IsNearlyEqual(Gripped.X, 1000.0f));
+        TestTrue(TEXT("grip damps lateral speed"), FMath::IsNearlyEqual(Gripped.Y, 100.0f, 0.01f));
+        const FVector2D Slide = DemonGripVelocity(Vel, 0.0f, 0.06f);
+        TestTrue(TEXT("handbrake retains lateral slide"), Slide.Y > 900.0f);
+    }
+    return true;
+}
+
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDemonMapTest, "Demons.Map",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FDemonMapTest::RunTest(const FString& Parameters)
+{
+    UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(TEXT("/Game/Maps/MainMap"));
+    TestNotNull(TEXT("MainMap loads"), World);
+    if (!World)
+    {
+        return false;
+    }
+
+    int32 Chapters = 0, Missions = 0, Vehicles = 0, Npcs = 0, PlayerStarts = 0,
+          Buildings = 0, WorldActors = 0, CollisionFloors = 0;
+    for (TActorIterator<AActor> It(World); It; ++It)
+    {
+        AActor* A = *It;
+        if (!A)
+        {
+            continue;
+        }
+        const FString Label = A->GetActorLabel();
+        if (Label.StartsWith(TEXT("Chapter_"))) { ++Chapters; }
+        else if (Label.StartsWith(TEXT("Mission_"))) { ++Missions; }
+        else if (Label.StartsWith(TEXT("Vehicle_"))) { ++Vehicles; }
+        else if (Label.StartsWith(TEXT("NPC_"))) { ++Npcs; }
+        else if (Label.StartsWith(TEXT("Building_"))) { ++Buildings; }
+        else if (Label.StartsWith(TEXT("World_"))) { ++WorldActors; if (Label.StartsWith(TEXT("World_CollisionFloor"))) { ++CollisionFloors; } }
+        else if (Label.StartsWith(TEXT("PlayerStart"))) { ++PlayerStarts; }
+    }
+    TestTrue(TEXT(">= 8 chapter markers in MainMap"), Chapters >= 8);
+    TestTrue(TEXT(">= 28 mission markers in MainMap"), Missions >= 28);
+    TestTrue(TEXT(">= 16 vehicle actors in MainMap"), Vehicles >= 16);
+    TestTrue(TEXT(">= 24 NPC actors in MainMap"), Npcs >= 24);
+    TestTrue(TEXT(">= 180 building actors in MainMap"), Buildings >= 180);
+    TestTrue(TEXT(">= 90 world actors in MainMap"), WorldActors >= 90);
+    TestTrue(TEXT("collision floor present"), CollisionFloors >= 1);
+    TestTrue(TEXT("PlayerStart present"), PlayerStarts >= 1);
+    return true;
+}
+#endif
+
+#endif // WITH_DEV_AUTOMATION_TESTS

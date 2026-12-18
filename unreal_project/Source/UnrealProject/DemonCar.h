@@ -1,0 +1,101 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "DemonTypes.h"
+#include "DemonCar.generated.h"
+
+class UStaticMeshComponent;
+class UCameraComponent;
+class ADemonCharacter;
+
+/** Drivable car: force-based rigid-body vehicle (mass, suspension spring,
+ *  lateral grip with handbrake drift, momentum) driven by the verified
+ *  FDemonVehicleState speed/steer model. W/S throttle & brake-reverse, A/D
+ *  steer, Space handbrake, F or E exit; chase camera orbits with the mouse,
+ *  zooms with the wheel and auto-centres behind the car while driving. */
+UCLASS()
+class UNREALPROJECT_API ADemonCar : public APawn
+{
+    GENERATED_BODY()
+
+public:
+    ADemonCar();
+
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+
+    bool EnterVehicle(ADemonCharacter* InDriver);
+
+    /** Copy the imported mesh from the Vehicle_ marker onto this actor. */
+    void SetBodyMesh(UStaticMesh* Mesh);
+
+    /** Autonomous throttle for the headless physics self-test. */
+    void SetAutoDrive(float Seconds) { AutoDriveTime = Seconds; }
+    bool IsAutoDriving() const { return AutoDriveTime > 0.0f; }
+
+    /** Ambient traffic: auto-drives straight along Yaw, loops back to Home
+     *  after SpanCm, cruises at a fixed speed and ignores physics bodies so
+     *  looping cars never pile up on each other. */
+    void ConfigureTraffic(const FVector& Home, float YawDeg, float SpanCm);
+
+    /** Police unit: drives itself toward Target (player or their car), braking
+     *  at close range and applying contact damage. Disabled once the player
+     *  carjacks it. */
+    void ConfigurePoliceChase(AActor* Target);
+
+    /** Gunfire damage: wrecks a driven car, or blows up an empty one with an
+     *  AoE that hurts nearby characters and pedestrians. */
+    void TakeHit(float Damage);
+
+    UPROPERTY(VisibleAnywhere, Category = "Demons")
+    TObjectPtr<UStaticMeshComponent> Body;
+
+    UPROPERTY(VisibleAnywhere, Category = "Demons")
+    TObjectPtr<UCameraComponent> Camera;
+
+    UPROPERTY()
+    TObjectPtr<ADemonCharacter> Driver;
+
+    FDemonVehicleState State;
+    float ToggleCooldown = 0.0f;
+
+private:
+    void ApplyPhysicsDrive(float Throttle, float Steer, float Brake, float Handbrake, float Dt);
+    void EnablePhysics();
+
+    float RestHeightCm = 8.0f;
+    float AutoDriveTime = 0.0f;
+    float AutoDriveLog = 0.0f;
+    bool bPhysicsReady = false;
+    bool bFirstTickLogged = false;
+    bool bLoggedSettle = false;
+    bool bLoggedGroundHit = false;
+    float SettleTimer = 0.0f;
+    float OrbitYaw = 0.0f;
+    float OrbitPitch = 0.0f;
+    float CamDist = 900.0f;
+    float LookIdleTimer = 0.0f;
+    bool bTrafficLoop = false;
+    FVector TrafficHome = FVector::ZeroVector;
+    float TrafficYawDeg = 0.0f;
+    float TrafficSpanCm = 0.0f;
+    bool bPoliceChase = false;
+    TWeakObjectPtr<AActor> ChaseTarget;
+    bool bLoggedPoliceHit = false;
+    float Health = 100.0f;
+    bool bWrecked = false;
+    bool bExploded = false;
+
+    /** Looping engine / siren / radio audio components (created lazily). */
+    UPROPERTY()
+    TObjectPtr<class UAudioComponent> EngineAudio;
+    UPROPERTY()
+    TObjectPtr<class UAudioComponent> SirenAudio;
+    UPROPERTY()
+    TObjectPtr<class UAudioComponent> RadioAudio;
+    bool bEngineAudioOn = false;
+    bool bSirenAudioOn = false;
+    bool bRadioAudioOn = false;
+    void UpdateAudio();
+};

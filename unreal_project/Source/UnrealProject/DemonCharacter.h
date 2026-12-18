@@ -1,0 +1,123 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "DemonTypes.h"
+#include "DemonProceduralPose.h"
+#include "DemonCharacter.generated.h"
+
+class USpringArmComponent;
+class UCameraComponent;
+class UStaticMeshComponent;
+class UPoseableMeshComponent;
+
+/** Player character: third-person camera, WASD movement, LMB pistol (hitscan,
+ *  ammo + reload on R), Q melee, E to enter/exit a nearby car, health/armor
+ *  and respawn at PlayerStart. */
+UCLASS()
+class UNREALPROJECT_API ADemonCharacter : public ACharacter
+{
+    GENERATED_BODY()
+
+public:
+    ADemonCharacter();
+
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+
+    /** Called by ADemonCar when a police unit catches the player on foot. */
+    void TriggerBusted();
+
+    /** Called by a car when the player steps out; blocks the exit key from
+     *  immediately re-entering the same vehicle on the next frame. */
+    void NotifyLeftVehicle() { EnterCooldown = 0.6f; }
+
+    /** Current weapon slot name ("PISTOL" / "SMG") and per-shot damage. */
+    FString GetWeaponName() const { return WeaponIndex == 1 ? TEXT("SMG") : TEXT("PISTOL"); }
+    float GetWeaponDamage() const { return WeaponIndex == 1 ? 18.0f : 35.0f; }
+
+    /** True while RMB aim (shoulder camera + strafe facing) is held. */
+    bool IsAiming() const { return bAimingState; }
+
+    /** Apply incoming damage (armor absorbs 60%); respawns at 0 health. */
+    void TakeHit(float Damage);
+
+    UPROPERTY(VisibleAnywhere, Category = "Demons")
+    TObjectPtr<USpringArmComponent> CameraBoom;
+
+    UPROPERTY(VisibleAnywhere, Category = "Demons")
+    TObjectPtr<UCameraComponent> Camera;
+
+    /** Visible humanoid mesh (imported player_character, cylinder fallback). */
+    UPROPERTY(VisibleAnywhere, Category = "Demons")
+    TObjectPtr<UStaticMeshComponent> BodyMesh;
+
+    /** Real GLB human avatar driven by the procedural Bip01 pose. */
+    UPROPERTY(VisibleAnywhere, Category = "Demons")
+    TObjectPtr<UPoseableMeshComponent> RealMesh;
+
+    /** Pistol prop attached to the right-hand bone once the rig is loaded. */
+    UPROPERTY(VisibleAnywhere, Category = "Demons")
+    TObjectPtr<UStaticMeshComponent> PistolMesh;
+
+    /** Last car the player entered (highlighted on the radar when on foot). */
+    TWeakObjectPtr<class ADemonCar> PersonalCar;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Demons")
+    float Health = 100.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Demons")
+    float Armor = 50.0f;
+
+    FDemonWeaponState Weapon;
+
+private:
+    float AttackCooldown = 0.0f;
+    float EnterCooldown = 0.0f;
+    float FootstepTimer = 0.0f;
+    bool bDown = false;          // WASTED / BUSTED sequence running
+    bool bDownBusted = false;
+    float DownTimer = 0.0f;
+    int32 WeaponIndex = 0;       // 0 = pistol, 1 = SMG
+    FDemonWeaponState WeaponSlots[2];
+    void SwitchWeapon(int32 NewIndex);
+    bool bInputReady = false;
+    bool bLoggedLook = false;
+    bool bLoggedMoveKey = false;
+    bool bWasAiming = false;
+    bool bAimingState = false;
+    bool bWasSprinting = false;
+    float MoveLogTimer = 0.0f;
+    float LookIdleTime = 0.0f;
+    float CamArm = 600.0f;
+    FVector LastMoveLogPos = FVector::ZeroVector;
+
+    /** Rigged skeletal mesh + single-node locomotion animations. */
+    UPROPERTY()
+    TObjectPtr<class UAnimSequence> IdleAnim;
+
+    UPROPERTY()
+    TObjectPtr<class UAnimSequence> WalkAnim;
+
+    UPROPERTY()
+    TObjectPtr<class UAnimSequence> RunAnim;
+
+    UPROPERTY()
+    TObjectPtr<class UAnimSequence> AimAnim;
+
+    UPROPERTY()
+    TObjectPtr<class UAnimSequence> CurrentAnim;
+
+    bool bUsingSkeletal = false;
+    bool bRealAvatar = false;
+    FRealAvatarPose RealPose;
+    void SetupRealAvatar(class USkeletalMesh* InMesh);
+    void UpdateRealAvatarPose(float Dt);
+
+    void SetupSkeletalMesh();
+    void UpdateLocomotionAnim();
+    void TryEnterVehicle(float MaxDistCm);
+    void TryAttack();
+    void TryShoot();
+    void Respawn();
+};

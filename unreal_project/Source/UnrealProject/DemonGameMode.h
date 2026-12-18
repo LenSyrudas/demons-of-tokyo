@@ -1,0 +1,134 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "DemonTypes.h"
+#include "DemonGameMode.generated.h"
+
+/** Game mode: binds the chapter/mission campaign to the actors placed by
+ *  build_unreal.py, spawns runtime cars/NPCs (with the imported meshes),
+ *  drives the active mission tracker, combat kills, wanted level and NPC
+ *  respawns, and completes missions as their objectives are met. */
+UCLASS()
+class UNREALPROJECT_API ADemonGameMode : public AGameModeBase
+{
+    GENERATED_BODY()
+
+public:
+    ADemonGameMode();
+
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+
+    /** Called by ADemonNPC::TakeHit on a kill. */
+    void NotifyNPCKilled(int32 ChapterId, const FString& Archetype, const FVector2D& HomePos);
+
+    /** Called by ADemonCharacter::Respawn. */
+    void NotifyPlayerDied();
+
+    bool IsNavReady() const { return bNavReady; }
+    bool FindNavPath(const FVector2D& From, const FVector2D& To, TArray<FVector2D>& OutPath) const;
+    int32 NavBlockedCells() const { return NavGrid.BlockedCount; }
+    int32 GetActiveZones() const { return ActiveZones; }
+
+    UPROPERTY(BlueprintReadOnly, Category = "Demons")
+    int32 SpawnedNpcs = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Demons")
+    int32 SpawnedCars = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Demons")
+    int32 ActiveChapter = 0;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Demons")
+    int32 ActiveMission = 0;
+
+protected:
+    struct FPendingRespawn
+    {
+        int32 Chapter = 1;
+        FString Archetype;
+        FVector Loc = FVector::ZeroVector;
+        float TimeLeft = 12.0f;
+    };
+
+    TMap<FString, FVector> MissionMarkers;
+    TSet<FString> VisitedMarkers;
+    FDemonMissionTracker Tracker;
+    FDemonNavGrid NavGrid;
+    bool bNavReady = false;
+    FVector2D ActiveMarker = FVector2D(0.0f, 0.0f);
+    bool bHasActiveMission = false;
+    int32 KillsThisTick = 0;
+    float WantedDecayTimer = 0.0f;
+    TArray<FPendingRespawn> PendingRespawns;
+    UPROPERTY()
+    TObjectPtr<class ADemonCar> FirstCar;
+
+    UPROPERTY()
+    TObjectPtr<class ADemonCar> DriveTestCar;
+    int32 DriveTestPhase = 0;
+    float DriveTestTimer = 0.0f;
+    float DriveTestLogTimer = 0.0f;
+    FVector DriveTestStart = FVector::ZeroVector;
+    int32 StreamTestPhase = 0;
+    float StreamTestTimer = 0.0f;
+
+    /** Wanted-level police response. */
+    UPROPERTY()
+    TObjectPtr<class UStaticMesh> PoliceMesh;
+    UPROPERTY()
+    TArray<TObjectPtr<class ADemonCar>> PoliceCars;
+    FVector FirstPoliceSpawn = FVector::ZeroVector;
+    int32 PoliceTestPhase = 0;
+    float PoliceTestTimer = 0.0f;
+    float BustTimer = 0.0f;
+    int32 BustedCount = 0;
+    int32 CarBombTestPhase = 0;
+    float CarBombTestTimer = 0.0f;
+    int32 CarAudioTestPhase = 0;
+    float CarAudioTestTimer = 0.0f;
+
+    /** Audio: looping city ambience + mission progress blips. */
+    UPROPERTY()
+    TObjectPtr<class UAudioComponent> AmbienceAudio;
+    int32 PrevMissionProgress = 0;
+
+    /** Enemies spawned for the active defeat_enemies / defeat_boss mission. */
+    UPROPERTY()
+    TArray<TObjectPtr<class ADemonNPC>> MissionSpawnedNpcs;
+    UPROPERTY()
+    TObjectPtr<class ADemonNPC> ActiveBoss;
+    UPROPERTY()
+    TObjectPtr<class UStaticMesh> DefaultNpcMesh;
+    UPROPERTY()
+    TObjectPtr<class UStaticMesh> FinalBossMesh;
+    UPROPERTY()
+    TMap<FString, TObjectPtr<class UStaticMesh>> ArchetypeMesh;
+    TMap<int32, FString> ChapterArchetype;
+
+    /** Headless campaign audit (env DEMON_CAMPAIGN_TEST): auto-plays all 32
+     *  missions through the real mission tracker / kill / visit flow. */
+    int32 CampaignTestPhase = 0;
+    float CampaignTestTimer = 0.0f;
+    FString CampaignTestKey;
+    void PrepareMissionContent(int32 ChapterId, const FDemonMission& Mission);
+    void CleanupMissionContent();
+    void DriveCampaignTest(APawn* Player, APlayerController* PC, float Dt);
+
+    /** Runtime zone streaming: building actors and zone centres per chapter. */
+    TMap<int32, TArray<AActor*>> ZoneBuildings;
+    TMap<int32, TArray<AActor*>> ZoneRuntimeActors;
+    TMap<int32, FVector> ZoneCenters;
+    TMap<int32, bool> ZoneActiveCache;
+    float StreamTimer = 0.0f;
+    int32 ActiveZones = 0;
+
+    void SpawnRuntimeActors();
+    void BuildNavGrid();
+    void PrepareActiveMission();
+    void UpdateWanted(float Dt);
+    void UpdatePolice(APawn* Player, float Dt);
+    void UpdateRespawns(float Dt);
+    void UpdateZoneStreaming(float Dt, const FVector& PlayerPos);
+};

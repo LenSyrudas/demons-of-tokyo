@@ -1,0 +1,593 @@
+{
+  "map_size_km": 20.97152,
+  "chapters": [
+    {
+      "id": 1,
+      "name": "Neo-Kyoto",
+      "zone": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "missions": [
+        {
+          "id": 1,
+          "title": "Arrival in Neo-Kyoto",
+          "type": "reach_location",
+          "target": {
+            "x": 0.0,
+            "y": 0.0
+          },
+          "count": 1,
+          "rewards": {
+            "money": 5000,
+            "xp": 100
+          }
+        },
+        {
+          "id": 2,
+          "title": "Street Racer",
+          "type": "race",
+          "target": {
+            "x": 0.4,
+            "y": 0.2
+          },
+          "count": 3,
+          "rewards": {
+            "money": 10000,
+            "xp": 200
+          },
+          "checkpoints": [
+            {
+              "x": 0.4,
+              "y": 0.2
+            },
+            {
+              "x": 0.75,
+              "y": 0.2
+            },
+            {
+              "x": 0.75,
+              "y": 0.55
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "Yakuza Welcome",
+          "type": "defeat_enemies",
+          "target": {
+            "x": 0.3,
+            "y": -0.3
+          },
+          "count": 5,
+          "rewards": {
+            "money": 15000,
+            "xp": 300
+          }
+        },
+        {
+          "id": 4,
+          "title": "First Payday",
+          "type": "pickup_item",
+          "target": {
+            "x": -0.4,
+            "y": 0.1
+          },
+          "count": 1,
+          "rewards": {
+            "money": 20000,
+            "xp": 400
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Yakuza_Territory",
+      "zone": {
+        "x": -2.5,
+        "y": 1.5
+      },
+      "missions": [
+        {
+          "id": 1,
+          "title": "Territory Dispute",
+          "type": "defeat_enemies",
+          "target": {
+            "x": -2.5,
+            "y": 1.5
+          },
+          "count": 10,
+          "rewards": {
+            "money": 25000,
+            "xp": 500
+          }
+        },
+        {
+          "id": 2,
+          "title": "The Underboss",
+          "type": "defeat_boss",
+          "target": {
+            "x": -2.25,
+            "y": 1.75
+          },
+          "count": 1,
+          "rewards": {
+            "money": 30000,
+            "xp": 600
+          }
+        },
+        {
+          "id": 3,
+          "title": "Ritual of Blood",
+          "type": "defeat_enemies",
+          "target": {
+            "x": -2.0,
+            "y": 1.25
+          },
+          "count": 20,
+          "rewards": {
+            "money": 50000,
+            "xp": 1000
+          }
+        },
+        {
+          "id": 4,
+          "title": "Betrayal",
+          "type": "escape_timer",
+          "target": {
+            "x": -2.75,
+            "y": 1.75
+          },
+          "count": 1,
+          "rewards": {
+            "money": 75000,
+            "xp": 1500
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Underground_Racing",
+      "zone": {
+        "x": 2.5,
+        "y": 1.5
+      },
+      "missions": [
+        {
+          "id": 1,
+          "title": "Rookie Race",
+          "type": "race",
+          "target": {
+            "x": 2.5,
+            "y": 1.5
+          },
+          "count": 2,
+          "rewards": {
+            "money": 20000,
+            "xp": 400
+          },
+          "checkpoints": [
+            {
+              "x": 2.5,
+              "y": 1.5
+            },
+            {
+              "x": 2.85,
+              "y": 1.5
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Midnight Circuit",
+          "type": "race",
+          "target": {
+            "x": 2.75,
+            "y": 1.75
+          },
+          "count": 3,
+          "rewards": {
+            "money": 35000,
+            "xp": 700
+          },
+          "checkpoints": [
+            {
+              "x": 2.75,
+              "y": 1.75
+            },
+            {
+              "x": 3.1,
+              "y": 1.75
+            },
+            {
+              "x": 3.1,
+              "y": 2.1
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "The King of the Road",
+          "type": "race",
+          "target": {
+            "x": 2.25,
+            "y": 1.75
+          },
+          "count": 5,
+          "rewards": {
+            "money": 60000,
+            "xp": 1200
+          },
+          "checkpoints": [
+            {
+              "x": 2.25,
+              "y": 1.75
+            },
+            {
+              "x": 2.6,
+              "y": 1.75
+            },
+            {
+              "x": 2.6,
+              "y": 2.1
+            },
+            {
+              "x": 2.25,
+              "y": 2.1
+            },
+            {
+              "x": 1.9,
+              "y": 1.95
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "title": "Racing Empire",
+          "type": "defeat_boss",
+          "target": {
+            "x": 2.75,
+            "y": 1.25
+          },
+          "count": 1,
+          "rewards": {
+            "money": 100000,
+            "xp": 2000
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Corporate_Espionage",
+      "zone": {
+        "x": -2.5,
+        "y": -1.5
+      },
+      "missions": [
+        {
+          "id": 1,
+          "title": "Infiltration",
+          "type": "hack_terminal",
+          "target": {
+            "x": -2.5,
+            "y": -1.5
+          },
+          "count": 1,
+          "rewards": {
+            "money": 40000,
+            "xp": 800
+          }
+        },
+        {
+          "id": 2,
+          "title": "Data Heist",
+          "type": "hack_terminal",
+          "target": {
+            "x": -2.25,
+            "y": -1.75
+          },
+          "count": 3,
+          "rewards": {
+            "money": 55000,
+            "xp": 1100
+          }
+        },
+        {
+          "id": 3,
+          "title": "Boardroom Showdown",
+          "type": "defeat_boss",
+          "target": {
+            "x": -2.75,
+            "y": -1.75
+          },
+          "count": 1,
+          "rewards": {
+            "money": 80000,
+            "xp": 1600
+          }
+        },
+        {
+          "id": 4,
+          "title": "Corporate Collapse",
+          "type": "escape_timer",
+          "target": {
+            "x": -2.25,
+            "y": -1.25
+          },
+          "count": 1,
+          "rewards": {
+            "money": 120000,
+            "xp": 2500
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Coastal_Heist",
+      "zone": {
+        "x": 2.5,
+        "y": -1.5
+      },
+      "missions": [
+        {
+          "id": 1,
+          "title": "The Plan",
+          "type": "reach_location",
+          "target": {
+            "x": 2.5,
+            "y": -1.5
+          },
+          "count": 1,
+          "rewards": {
+            "money": 30000,
+            "xp": 600
+          }
+        },
+        {
+          "id": 2,
+          "title": "The Approach",
+          "type": "reach_location",
+          "target": {
+            "x": 2.75,
+            "y": -1.75
+          },
+          "count": 1,
+          "rewards": {
+            "money": 45000,
+            "xp": 900
+          }
+        },
+        {
+          "id": 3,
+          "title": "The Heist",
+          "type": "pickup_item",
+          "target": {
+            "x": 2.25,
+            "y": -1.75
+          },
+          "count": 1,
+          "rewards": {
+            "money": 150000,
+            "xp": 3000
+          }
+        },
+        {
+          "id": 4,
+          "title": "The Escape",
+          "type": "escape_timer",
+          "target": {
+            "x": 2.75,
+            "y": -1.25
+          },
+          "count": 1,
+          "rewards": {
+            "money": 200000,
+            "xp": 4000
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Mountain_Retreat",
+      "zone": {
+        "x": 0.0,
+        "y": 3.5
+      },
+      "missions": [
+        {
+          "id": 1,
+          "title": "The Summit",
+          "type": "reach_location",
+          "target": {
+            "x": 0.0,
+            "y": 3.5
+          },
+          "count": 1,
+          "rewards": {
+            "money": 20000,
+            "xp": 500
+          }
+        },
+        {
+          "id": 2,
+          "title": "The Temple",
+          "type": "hack_terminal",
+          "target": {
+            "x": 0.3,
+            "y": 3.5
+          },
+          "count": 3,
+          "rewards": {
+            "money": 35000,
+            "xp": 800
+          }
+        },
+        {
+          "id": 3,
+          "title": "The Dragon",
+          "type": "defeat_boss",
+          "target": {
+            "x": -0.3,
+            "y": 3.5
+          },
+          "count": 1,
+          "rewards": {
+            "money": 80000,
+            "xp": 2000
+          }
+        },
+        {
+          "id": 4,
+          "title": "The Blessing",
+          "type": "pickup_item",
+          "target": {
+            "x": 0.0,
+            "y": 3.8
+          },
+          "count": 1,
+          "rewards": {
+            "money": 100000,
+            "xp": 2500
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Cyber_District",
+      "zone": {
+        "x": -3.5,
+        "y": 0.0
+      },
+      "missions": [
+        {
+          "id": 1,
+          "title": "Neon Nights",
+          "type": "hack_terminal",
+          "target": {
+            "x": -3.5,
+            "y": 0.0
+          },
+          "count": 1,
+          "rewards": {
+            "money": 40000,
+            "xp": 900
+          }
+        },
+        {
+          "id": 2,
+          "title": "The Mainframe",
+          "type": "hack_terminal",
+          "target": {
+            "x": -3.3,
+            "y": 0.3
+          },
+          "count": 1,
+          "rewards": {
+            "money": 80000,
+            "xp": 1800
+          }
+        },
+        {
+          "id": 3,
+          "title": "Defeat the AI",
+          "type": "defeat_boss",
+          "target": {
+            "x": -3.3,
+            "y": -0.3
+          },
+          "count": 1,
+          "rewards": {
+            "money": 100000,
+            "xp": 2500
+          }
+        },
+        {
+          "id": 4,
+          "title": "Cyber Uprising",
+          "type": "defend_area",
+          "target": {
+            "x": -3.7,
+            "y": 0.2
+          },
+          "count": 10,
+          "rewards": {
+            "money": 150000,
+            "xp": 4000
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Final_Confrontation",
+      "zone": {
+        "x": 3.5,
+        "y": 0.0
+      },
+      "missions": [
+        {
+          "id": 1,
+          "title": "The Gathering Storm",
+          "type": "reach_location",
+          "target": {
+            "x": 3.5,
+            "y": 0.0
+          },
+          "count": 1,
+          "rewards": {
+            "money": 100000,
+            "xp": 3000
+          }
+        },
+        {
+          "id": 2,
+          "title": "The Siege",
+          "type": "defeat_enemies",
+          "target": {
+            "x": 3.7,
+            "y": 0.2
+          },
+          "count": 15,
+          "rewards": {
+            "money": 200000,
+            "xp": 5000
+          }
+        },
+        {
+          "id": 3,
+          "title": "The Final Boss",
+          "type": "defeat_boss",
+          "target": {
+            "x": 3.5,
+            "y": -0.2
+          },
+          "count": 1,
+          "rewards": {
+            "money": 500000,
+            "xp": 10000
+          }
+        },
+        {
+          "id": 4,
+          "title": "Neo-Kyoto Reborn",
+          "type": "reach_location",
+          "target": {
+            "x": 3.3,
+            "y": 0.2
+          },
+          "count": 1,
+          "rewards": {
+            "money": 1000000,
+            "xp": 20000
+          }
+        }
+      ]
+    }
+  ]
+}
