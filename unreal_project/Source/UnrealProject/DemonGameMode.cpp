@@ -3148,7 +3148,8 @@ void ADemonGameMode::DriveSettingsTest(APawn* Player, APlayerController* PC, flo
         Check(Ch && Ch->Camera && FMath::IsNearlyEqual(Ch->Camera->FieldOfView, 110.0f, 2.0f),
               TEXT("camera FOV follows display setting"));
         Check(Ch && Ch->Camera && Ch->Camera->PostProcessSettings.bOverride_AutoExposureBias &&
-              FMath::IsNearlyEqual(Ch->Camera->PostProcessSettings.AutoExposureBias, 0.75f, 0.15f),
+              FMath::IsNearlyEqual(Ch->Camera->PostProcessSettings.AutoExposureBias,
+                                   DemonDisplay::BaseExposureBias + 0.75f, 0.15f),
               TEXT("camera brightness follows setting"));
         const bool bPass = Fail.IsEmpty();
         const FDemonCampaign* C = GS ? &GS->Campaign : nullptr;

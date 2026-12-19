@@ -542,8 +542,16 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         const float AimFOV = FMath::Max(55.0f, BaseFOV - 12.0f);
         Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bAiming ? AimFOV : BaseFOV, DeltaSeconds, 8.0f));
         const float Brightness = InputOpt ? InputOpt->Brightness : 1.0f;
-        Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
-        Camera->PostProcessSettings.AutoExposureBias = (Brightness - 1.0f) * 2.5f;
+        if (!FMath::IsNearlyEqual(Brightness, 1.0f, 0.001f))
+        {
+            Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
+            Camera->PostProcessSettings.AutoExposureBias =
+                DemonDisplay::BaseExposureBias + (Brightness - 1.0f) * 2.5f;
+        }
+        else
+        {
+            Camera->PostProcessSettings.bOverride_AutoExposureBias = false;
+        }
         Camera->PostProcessBlendWeight = 1.0f;
     }
     if (Move)

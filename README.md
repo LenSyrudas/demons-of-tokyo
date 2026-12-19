@@ -16,11 +16,12 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Pause menu & settings** — Resume, Settings, Controls, Save Game and Quit to Desktop. Gameplay options: mouse sensitivity, invert Y, toggle aim, difficulty, master/music/SFX volume, HUD hints and subtitles. Display options: windowed/borderless/fullscreen, five resolutions (1280×720 to 3840×2160), VSync, graphics quality (Low/Medium/High/Epic), field of view (75–110°), brightness, colorblind modes (Deuteranopia/Protanopia/Tritanopia) and UI scale (80–130%). The Controls screen has Keyboard/Mouse and Gamepad binding pages for all 21 gameplay actions, swaps conflicting inputs, resets a binding with Delete or the current page to defaults, and persists everything across reloads.
 - **Gamepad support** — controller detection switches HUD prompts; left/right sticks drive movement and camera, triggers aim/fire, A jumps/handbrakes, B melees, X interacts, Y reloads, LB sprints, RB cycles weapons, D-pad opens shop/jobs/map, Start pauses; gamepad menu navigation uses D-pad/stick, A confirm, B back. Every action is remappable on the Gamepad binding page.
 - **Real assets** — CC0/CC-BY models, mocap animation library, Poly Haven HDRI sky, ambientCG-based world materials and Kenney particles. See [ASSET_CREDITS.md](ASSET_CREDITS.md).
-- **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path and hidden volumetric-fog cost. Packaged Shipping build measures ~349–425 fps (zone 1) and ~433–539 fps (zone 5) at 1600×900 on the reference machine.
+- **Realism pass** — golden-hour lighting with low warm sun, long dynamic shadows (4 cascades / 650 m), HDRI skylight, volumetric height fog, filmic color grading (warm highlights / cool shadows, bloom, AO, vignette, film grain, subtle lens effects), tone-mapped cloud sky dome, damp reflective asphalt/sidewalk, 18 rain puddles, 38 warm/neon local point lights along street lamps, kiosks, neon arches and torii gates, dusk-lit facade variants, and real headlight spotlights on the player's car.
+- **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.5.0 (realism pass) measures ~208 fps (zone 1) and ~234 fps (zone 5) at 1600×900 on the reference machine (pre-realism build measured ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.4.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.4.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.5.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.5.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -97,7 +98,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.4.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.5.0.zip` for distribution.
 
 ## Verification
 

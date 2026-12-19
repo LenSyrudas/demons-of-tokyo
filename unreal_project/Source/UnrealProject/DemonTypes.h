@@ -720,6 +720,9 @@ namespace DemonDisplay
     constexpr int32 QualityCount = 4;
     constexpr float MinFOV = 75.0f;
     constexpr float MaxFOV = 110.0f;
+    /** World PPV exposure bias (build_unreal.py); brightness 100% keeps it,
+     *  while the in-game Brightness slider offsets it on the active camera. */
+    constexpr float BaseExposureBias = -0.90f;
 
     inline FIntPoint ResolutionAt(int32 Index)
     {

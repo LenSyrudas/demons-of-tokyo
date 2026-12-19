@@ -7,6 +7,7 @@
 #include "Components/AudioComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "PhysicsEngine/BodyInstance.h"
@@ -313,6 +314,43 @@ void ADemonCar::UpdateAudio()
     }
 }
 
+void ADemonCar::UpdateHeadlights()
+{
+    const bool bWant = Driver && !bWrecked && !bExploded;
+    if (bWant && !HeadlightLeft && Body)
+    {
+        auto MakeHeadlight = [this](const FVector& Loc, const TCHAR* Name) -> USpotLightComponent*
+        {
+            USpotLightComponent* L = NewObject<USpotLightComponent>(this, Name);
+            if (!L)
+            {
+                return nullptr;
+            }
+            L->SetupAttachment(Body);
+            L->RegisterComponent();
+            L->SetRelativeLocation(Loc);
+            L->SetRelativeRotation(FRotator(-6.0f, 0.0f, 0.0f));
+            L->SetIntensity(5200.0f);
+            L->SetAttenuationRadius(3400.0f);
+            L->SetInnerConeAngle(17.0f);
+            L->SetOuterConeAngle(36.0f);
+            L->SetLightColor(FLinearColor(1.0f, 0.88f, 0.68f));
+            L->SetCastShadows(false);
+            L->SetVolumetricScatteringIntensity(1.6f);
+            L->SetVisibility(false);
+            return L;
+        };
+        HeadlightLeft = MakeHeadlight(FVector(215.0f, -62.0f, 56.0f), TEXT("HeadlightL"));
+        HeadlightRight = MakeHeadlight(FVector(215.0f, 62.0f, 56.0f), TEXT("HeadlightR"));
+    }
+    if (bWant != bHeadlightsOn)
+    {
+        bHeadlightsOn = bWant;
+        if (HeadlightLeft) { HeadlightLeft->SetVisibility(bWant); }
+        if (HeadlightRight) { HeadlightRight->SetVisibility(bWant); }
+    }
+}
+
 void ADemonCar::ApplyPhysicsDrive(float Throttle, float Steer, float Brake, float Handbrake, float Dt)
 {
     if (!Body || Dt <= 0.0f)
@@ -428,6 +466,7 @@ void ADemonCar::Tick(float DeltaSeconds)
     }
 
     UpdateAudio();
+    UpdateHeadlights();
     if (Driver && !bWrecked && !bExploded)
     {
         Driver->TickDriveBy(DeltaSeconds);
@@ -617,8 +656,16 @@ void ADemonCar::Tick(float DeltaSeconds)
             const float AimFOV = FMath::Max(55.0f, BaseFOV - 18.0f);
             Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bDriveAiming ? AimFOV : DriveFOV, DeltaSeconds, 8.0f));
             const float Brightness = InputOpt ? InputOpt->Brightness : 1.0f;
-            Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
-            Camera->PostProcessSettings.AutoExposureBias = (Brightness - 1.0f) * 2.5f;
+            if (!FMath::IsNearlyEqual(Brightness, 1.0f, 0.001f))
+            {
+                Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
+                Camera->PostProcessSettings.AutoExposureBias =
+                    DemonDisplay::BaseExposureBias + (Brightness - 1.0f) * 2.5f;
+            }
+            else
+            {
+                Camera->PostProcessSettings.bOverride_AutoExposureBias = false;
+            }
             Camera->PostProcessBlendWeight = 1.0f;
         }
     }

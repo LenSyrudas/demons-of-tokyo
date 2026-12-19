@@ -105,4 +105,12 @@ private:
     bool bSirenAudioOn = false;
     bool bRadioAudioOn = false;
     void UpdateAudio();
+
+    /** Real headlight spotlights for the player's car (created lazily). */
+    UPROPERTY()
+    TObjectPtr<class USpotLightComponent> HeadlightLeft;
+    UPROPERTY()
+    TObjectPtr<class USpotLightComponent> HeadlightRight;
+    bool bHeadlightsOn = false;
+    void UpdateHeadlights();
 };

@@ -5,7 +5,7 @@
 **Demons of Tokyo** — a GTA-style open-world action game built with **Unreal Engine 5.8** and a Blender → Unreal pipeline. The map is **20.97152 × 20.97152 km** (Unreal's per-level maximum) with 8 chapters / 32 missions:
 Neo-Kyoto, Yakuza_Territory, Underground_Racing, Corporate_Espionage, Coastal_Heist, Mountain_Retreat, Cyber_District, Final_Confrontation.
 
-Status: **playable and packaged (v1.4.0)**. Shipping build succeeds; campaign automation passes 32/32 across 10 objective types; live input paths (title/save slots, pause/settings/controls/display/audio/accessibility, gamepad, weapons, vehicles, drive-by, Black Market progression/economy, Side Jobs, City Map/waypoints/fast travel, save recovery, quit) are verified.
+Status: **playable and packaged (v1.5.0)**. Shipping build succeeds; campaign automation passes 32/32 across 10 objective types; live input paths (title/save slots, pause/settings/controls/display/audio/accessibility, gamepad, weapons, vehicles, drive-by, Black Market progression/economy, Side Jobs, City Map/waypoints/fast travel, save recovery, quit) are verified.
 
 ## Architecture
 
@@ -26,7 +26,9 @@ Status: **playable and packaged (v1.4.0)**. Shipping build succeeds; campaign au
   - `DemonAudio` — one-shot SFX scaling plus separate master/music/SFX volume multipliers; ambience/radio follow music, engines/sirens/UI/weapons follow SFX.
   - `DemonTypes.h` — shared specs/math/campaign logic, `DemonShop`/`DemonSideJob` catalogs, `DemonInput` keyboard + gamepad action catalogs/rebind/sanitize logic, `DemonDisplay` resolution/mode/quality presets, `DemonAccessibility` colorblind palette correction, `ResetDemonCampaignToDefaults`, extended `FDemonMissionTracker` (deliver_vehicle, gather_intel), and **hardened save/load** (atomic `.tmp` write + verify, `.bak` rotation, corrupt-primary fallback, value clamping/mission-key validation, `save_version=6`, v2→v3 full-arsenal migration, v3→v4 side-job default, v4→v5 display options + key bindings, v5→v6 audio/accessibility + gamepad bindings).
   - `DemonGameplayTests.cpp` — automation tests `Demons.Campaign`, `Demons.Map`, `Demons.Sim`, `Demons.Persistence`.
-- Streaming/perf: buildings + storefront/blade signs + torii are keyed to districts (`ZoneBuildings`); central promenade art (`CentralWorldActors`) hides beyond 1.6 km; passive pedestrians use 20–30 Hz tick and 10–20 Hz pose LOD; TAA + `r.VolumetricFog=0` default render path.
+- Streaming/perf: buildings + storefront/blade signs + torii are keyed to districts (`ZoneBuildings`); central promenade art (`CentralWorldActors`) hides beyond 1.6 km; passive pedestrians use 20–30 Hz tick and 10–20 Hz pose LOD; TAA + volumetric fog (`r.VolumetricFog=1`) render path.
+- Realism pass (`build_unreal.py` + `DemonCar.cpp`): low warm directional sun (-14° pitch / 52° yaw, 3.8 intensity) with 650 m dynamic shadow distance, 4 cascades, soft 1.25° source angle and 1.6 volumetric scattering; HDRI SkyLight 0.82; volumetric height fog density 0.0028; unbound PPV exposure bias -0.90, contrast 1.24, saturation 1.12, teal shadows/warm highlights, bloom 0.32/threshold 0.5, AO 1.0/110 cm, vignette 0.42, grain 0.22, fringe 0.20, lens flare 0.15, Lumen GI/reflection quality 2.0; tone-mapped `M_SkyDomeTone` sky dome rotated 140°; damp world materials `M_AsphaltWorldWet`/`M_SidewalkWorldWet` (roughness maps scaled 0.55/0.72, darker tints), 18 reflective puddle planes, 38 movable non-shadow point lights (street lamps 1600, kiosks 650, neon arches 1100, torii 1500), dusk-lit facade variants `M_FacadeLitWarmDusk2`/`M_FacadeLitCoolDusk2`, and two lazily-created non-shadow spot headlights (5200 intensity, 34 m radius) on the player's car.
+- Camera brightness option uses `DemonDisplay::BaseExposureBias` (-0.90, matching the world PPV) so 100% brightness leaves the PPV bias untouched and the Brightness slider offsets it on the active on-foot/driving camera.
 - Packaging: `RunUAT BuildCookRun -platform=Win64 -clientconfig=Shipping -cook -build -stage -pak -archive`; force-cook `/Game/{Audio,Characters,Materials,Models,NPCs,Particles}`, stage `Anim` and `Data` as Non-UFS. Actor identity persists in Shipping via `DemonLabel:<label>` tags because editor labels are stripped.
 
 ## Controls
@@ -91,9 +93,9 @@ Status: **playable and packaged (v1.4.0)**. Shipping build succeeds; campaign au
 - World traversal: `DEMON_TEST_FRESH_SAVE=1 DEMON_SAVE_PATH=<scratch>.json DEMON_TRAVEL_TEST=1` → `DEMON TRAVEL TEST: PASS checks=31 money=4700 unlocked=8 vehicle=1 saved_money=4700 waypoint_cleared=1` (on-foot + in-vehicle fast travel each cost $150; all denial paths free).
 - Controls/display/audio/accessibility settings: `DEMON_TEST_FRESH_SAVE=1 DEMON_SAVE_PATH=<scratch>.json DEMON_SETTINGS_TEST=1` → `DEMON SETTINGS TEST: PASS checks=44 mode=2 res=2 vsync=1 quality=2 fov=110 bright=1.30 cb=1 ui=1.00 fire=G pad=21 bindings=21 cam_fov=109.9` (all settings rows, keyboard + gamepad rebind swap/reject/reset, save/reload, live camera FOV/brightness).
 - Title/save slots: `DEMON_TEST_FRESH_SAVE=1 DEMON_SAVE_PATH=<scratch>.json DEMON_TITLE_TEST=1` → `DEMON TITLE TEST: PASS checks=19 slot=3 money=555` (title open/pause, Save Slots screen, slot summary, slot load, New Game wipe/reset, fresh slot reload).
-- Perf: `DEMON_PERF_TEST=1` + optional `DEMON_PERF_OUT`; packaged Shipping measured ~349–425 fps zone1 / ~433–539 fps zone5 at 1600×900.
+- Perf: `DEMON_PERF_TEST=1` + optional `DEMON_PERF_OUT`; packaged Shipping v1.5.0 (realism pass) measured ~208 fps zone1 / ~234 fps zone5 at 1600×900 (pre-realism build: ~349–425 / ~433–539 fps).
 - Gate: `verify_gta_workspace.py` → `PASS: all checks satisfied`.
-- Packaged: `Dist/Windows/UnrealProject.exe` + zip `Dist/DemonsOfTokyo-Windows-Ship-v1.4.0.zip`; packaged campaign save verified 32/32 unlocked=8 wanted=5; packaged settings/title self-tests verified.
+- Packaged: `Dist/Windows/UnrealProject.exe` + zip `Dist/DemonsOfTokyo-Windows-Ship-v1.5.0.zip`; packaged campaign save verified 32/32 unlocked=8 wanted=5; packaged settings/title self-tests verified; realism-pass packaged perf measured (see Perf line above).
 
 ## Gotchas
 

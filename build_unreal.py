@@ -570,10 +570,23 @@ def create_sprite_material(name, default_texture=None, additive=True, sky=False,
             ts = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample)
             if sky_texture is not None:
                 ts.set_editor_property('texture', sky_texture)
-            mel.connect_material_property(ts, 'RGB', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+            # Tone-map the real Poly Haven equirect: the raw HDRI clips to pure
+            # white around the sun, so darken + slightly cool the sky dome and
+            # let the directional sun/fog/PPV carry the golden-hour contrast.
+            boost = mel.create_material_expression(mat, unreal.MaterialExpressionConstant)
+            boost.set_editor_property('r', 0.45)
+            mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+            mel.connect_material_expressions(ts, 'RGB', mul, 'A')
+            mel.connect_material_expressions(boost, '', mul, 'B')
+            tint = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector)
+            tint.set_editor_property('constant', unreal.LinearColor(0.82, 0.90, 1.12, 1.0))
+            mul2 = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+            mel.connect_material_expressions(mul, '', mul2, 'A')
+            mel.connect_material_expressions(tint, '', mul2, 'B')
+            mel.connect_material_property(mul2, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
             mel.recompile_material(mat)
             unreal.EditorAssetLibrary.save_asset(full_path)
-            unreal.log(f'Created sky material: {full_path} (direct equirect TextureSample, is_sky)')
+            unreal.log(f'Created sky material: {full_path} (tonemapped equirect, is_sky)')
             return mat
         tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D)
         tex.set_editor_property('parameter_name', 'SpriteTex')
@@ -621,10 +634,16 @@ def create_sprite_material(name, default_texture=None, additive=True, sky=False,
 # key -> (material name, diffuse texture, tile size cm, roughness)
 WORLD_MATERIALS_SPEC = {
     'm_grass_world': ('M_GrassWorld', 'T_Grass', 400.0, 0.9),
-    'm_asphalt_world': ('M_AsphaltWorld', 'T_Asphalt', 500.0, 0.9),
-    'm_sidewalk_world': ('M_SidewalkWorld', 'T_Sidewalk', 400.0, 0.85),
+    'm_asphalt_world': ('M_AsphaltWorldWet', 'T_Asphalt', 500.0, 0.9),
+    'm_sidewalk_world': ('M_SidewalkWorldWet', 'T_Sidewalk', 400.0, 0.85),
     'm_water_world': ('M_WaterWorld', 'T_Water', 1000.0, 0.1),
     'm_rock_world': ('M_RockWorld', 'T_Rock', 1200.0, 0.9),
+}
+# Damp golden-hour look: multiply the real roughness scans so wet asphalt and
+# stone pick up sky/neon/sun reflections instead of reading as matte grey.
+WORLD_ROUGHNESS_SCALE = {
+    'm_asphalt_world': 0.55,
+    'm_sidewalk_world': 0.72,
 }
 WORLD_SLOT_KEYS = ('m_grass', 'm_asphalt', 'm_sidewalk', 'm_water', 'm_rock')
 
@@ -633,9 +652,16 @@ WORLD_SLOT_KEYS = ('m_grass', 'm_asphalt', 'm_sidewalk', 'm_water', 'm_rock')
 # desert; tinting turns the grass green, the plaza stone cool grey and the
 # asphalt a darker blue-grey without touching the real textures on disk.
 WORLD_TINTS = {
-    'm_grass_world': (0.28, 0.62, 0.20),
-    'm_asphalt_world': (0.78, 0.84, 0.95),
-    'm_sidewalk_world': (0.46, 0.50, 0.58),
+    'm_grass_world': (0.26, 0.58, 0.19),
+    'm_asphalt_world': (0.60, 0.66, 0.80),
+    'm_sidewalk_world': (0.42, 0.46, 0.55),
+}
+
+# Lit facade variants for dusk: glass curtain-wall texture multiplied into
+# emissive so a subset of buildings read as occupied at golden hour.
+LIT_FACADE_SPEC = {
+    'm_glass_lit_warm': ('M_FacadeLitWarmDusk2', 'T_FacadeGlass', (1.0, 0.68, 0.38), 0.46, (1.0, 0.1)),
+    'm_glass_lit_cool': ('M_FacadeLitCoolDusk2', 'T_FacadeTeal', (0.50, 0.74, 1.0), 0.36, (0.5, 0.125)),
 }
 
 # Emissive neon/sign materials for the city-art pass.
@@ -1247,9 +1273,51 @@ def create_material(name: str, path: str, r: int, g: int, b: int, a: int = 255, 
     return mat
 
 
+def create_lit_facade_material(name: str, path: str, texture, normal_texture,
+                               tiling, roughness, metallic, specular,
+                               emissive_rgb, emissive_strength):
+    """Facade material whose window texture also drives emissive glow (lit
+    rooms at dusk) while keeping the real PBR base colour/normal/roughness."""
+    full_path = f'{path}/{name}'
+    if unreal.EditorAssetLibrary.does_asset_exist(full_path):
+        return unreal.EditorAssetLibrary.load_asset(full_path)
+    mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, path, unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        raise RuntimeError(f'Failed to create material {name}')
+    mel = unreal.MaterialEditingLibrary
+    uv_u, uv_v = _uv_tiling(tiling)
+    tc = mel.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate)
+    tc.set_editor_property('u_tiling', uv_u)
+    tc.set_editor_property('v_tiling', uv_v)
+    tex_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample)
+    tex_node.set_editor_property('texture', texture)
+    mel.connect_material_expressions(tc, '', tex_node, 'UVs')
+    mel.connect_material_property(tex_node, 'RGB', unreal.MaterialProperty.MP_BASE_COLOR)
+    if normal_texture is not None:
+        nn = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample)
+        nn.set_editor_property('texture', normal_texture)
+        mel.connect_material_expressions(tc, '', nn, 'UVs')
+        mel.connect_material_property(nn, 'RGB', unreal.MaterialProperty.MP_NORMAL)
+    em_col = unreal.LinearColor(_srgb_to_linear(emissive_rgb[0]) * float(emissive_strength),
+                                _srgb_to_linear(emissive_rgb[1]) * float(emissive_strength),
+                                _srgb_to_linear(emissive_rgb[2]) * float(emissive_strength), 1.0)
+    em_const = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector)
+    em_const.set_editor_property('constant', em_col)
+    em_mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+    mel.connect_material_expressions(tex_node, 'RGB', em_mul, 'A')
+    mel.connect_material_expressions(em_const, '', em_mul, 'B')
+    mel.connect_material_property(em_mul, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    apply_pbr_parameters(mat, roughness, metallic, specular)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(full_path)
+    unreal.log(f'Created lit facade material: {full_path}')
+    return mat
+
+
 def create_world_material(name: str, path: str, texture, normal_texture,
                           tile_cm: float, roughness: float, roughness_texture=None,
-                          metallic=None, specular=None, tint=None):
+                          metallic=None, specular=None, tint=None, roughness_scale=None):
     """Texture material whose UVs are world XY / tile_cm (no UV stretching)."""
     full_path = f'{path}/{name}'
     if unreal.EditorAssetLibrary.does_asset_exist(full_path):
@@ -1347,7 +1415,17 @@ def create_world_material(name: str, path: str, texture, normal_texture,
             mat, unreal.MaterialExpressionTextureSample)
         rough_node.set_editor_property('texture', roughness_texture)
         unreal.MaterialEditingLibrary.connect_material_expressions(mul, '', rough_node, 'UVs')
-        if not unreal.MaterialEditingLibrary.connect_material_property(rough_node, 'R', unreal.MaterialProperty.MP_ROUGHNESS):
+        if roughness_scale is not None:
+            rs = unreal.MaterialEditingLibrary.create_material_expression(
+                mat, unreal.MaterialExpressionConstant)
+            rs.set_editor_property('r', float(roughness_scale))
+            rmul = unreal.MaterialEditingLibrary.create_material_expression(
+                mat, unreal.MaterialExpressionMultiply)
+            if not unreal.MaterialEditingLibrary.connect_material_expressions(rough_node, 'R', rmul, 'A'):
+                unreal.MaterialEditingLibrary.connect_material_expressions(rough_node, 'RGB', rmul, 'A')
+            unreal.MaterialEditingLibrary.connect_material_expressions(rs, '', rmul, 'B')
+            unreal.MaterialEditingLibrary.connect_material_property(rmul, '', unreal.MaterialProperty.MP_ROUGHNESS)
+        elif not unreal.MaterialEditingLibrary.connect_material_property(rough_node, 'R', unreal.MaterialProperty.MP_ROUGHNESS):
             unreal.MaterialEditingLibrary.connect_material_property(rough_node, 'RGB', unreal.MaterialProperty.MP_ROUGHNESS)
 
     apply_pbr_parameters(mat, None if roughness_texture is not None else roughness, metallic, specular)
@@ -1380,7 +1458,17 @@ def build_kit_materials():
         if tex is not None:
             out[key] = create_world_material(name, '/Game/Materials', tex, ntex, tile_cm,
                                              pbr.pop('roughness', roughness), roughness_texture=rtex,
-                                             tint=WORLD_TINTS.get(key), **pbr)
+                                             tint=WORLD_TINTS.get(key),
+                                             roughness_scale=WORLD_ROUGHNESS_SCALE.get(key), **pbr)
+    # Lit facade variants for dusk (some towers have warm/cool lit windows).
+    for key, (name, tex_name, em_rgb, strength, tiling) in LIT_FACADE_SPEC.items():
+        pair = textures.get(tex_name)
+        tex = pair[0] if pair else None
+        ntex = pair[1] if pair else None
+        if tex is not None:
+            out[key] = create_lit_facade_material(
+                name, '/Game/Materials', tex, ntex, tiling,
+                0.32, 0.15, 0.75, em_rgb, strength)
     # Emissive neon sign materials for the world art pass.
     for key, (name, rgb, strength) in NEON_MATERIALS_SPEC.items():
         out[key] = create_material(name, '/Game/Materials', rgb[0], rgb[1], rgb[2],
@@ -1389,6 +1477,9 @@ def build_kit_materials():
                                    specular=0.5,
                                    emissive=rgb if strength > 0.0 else None,
                                    emissive_strength=strength)
+    # Dark wet puddle material for promenade puddles (reflects sky/neon).
+    out['m_puddle'] = create_material('M_Puddle', '/Game/Materials', 8, 10, 16,
+                                      roughness=0.05, metallic=0.0, specular=0.9)
     ensure_audio()
     # Sweep every material in /Game/Materials for the SkeletalMesh usage flag:
     # character slots reference some legacy flat assets (e.g. M_Metal) that are
@@ -1674,7 +1765,7 @@ def spawn_static_mesh_actor(x, y, z, mesh, scale_x=1.0, scale_y=1.0, scale_z=1.0
     return actor
 
 
-def spawn_directional_light(rotation_x=-33.0, rotation_y=0.0, rotation_z=40.0):
+def spawn_directional_light(rotation_x=-14.0, rotation_y=0.0, rotation_z=52.0):
     actor = unreal.EditorLevelLibrary.spawn_actor_from_class(
         unreal.DirectionalLight, unreal.Vector(0, 0, 100000)
     )
@@ -1683,15 +1774,27 @@ def spawn_directional_light(rotation_x=-33.0, rotation_y=0.0, rotation_z=40.0):
     component = actor.get_component_by_class(unreal.DirectionalLightComponent)
     if component is None:
         raise RuntimeError("DirectionalLight has no DirectionalLightComponent")
-    # Late-afternoon golden hour: warm slanted sun, slightly lower intensity
-    # so the neon signs and lit shop windows read against the facades.
-    component.set_editor_property('light_color', unreal.Color(r=255, g=234, b=212, a=255))
+    # Golden hour: low warm sun for long shadows, soft penumbra and light
+    # shafts through the fog; neon signs + street lamps read against dusk.
+    component.set_editor_property('light_color', unreal.Color(r=255, g=186, b=126, a=255))
     try:
         component.set_editor_property('mobility', unreal.ComponentMobility.MOVABLE)
     except Exception as exc:
         unreal.log_warning(f'DirectionalLight mobility failed: {exc}')
-    for prop, val in (('intensity', 6.2), ('atmosphere_sun_light', True),
-                      ('enable_light_shaft_occlusion', True)):
+    for prop, val in (
+        ('intensity', 3.8),
+        ('atmosphere_sun_light', True),
+        ('enable_light_shaft_occlusion', True),
+        ('cast_shadows', True),
+        ('dynamic_shadow_distance_movable_light', 65000.0),
+        ('dynamic_shadow_cascades', 4),
+        ('cascade_distribution_exponent', 2.2),
+        ('shadow_amount', 1.0),
+        ('shadow_bias', 0.35),
+        ('shadow_slope_bias', 0.35),
+        ('light_source_angle', 1.25),
+        ('volumetric_scattering_intensity', 1.6),
+    ):
         try:
             component.set_editor_property(prop, val)
         except Exception as exc:
@@ -1729,8 +1832,8 @@ def spawn_environment():
                             comp.set_editor_property('source_type', unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
                             comp.set_editor_property('cubemap', hdri_cube)
                             comp.set_editor_property('real_time_capture', False)
-                            comp.set_editor_property('intensity', 0.95)
-                            comp.set_editor_property('indirect_lighting_intensity', 1.0)
+                            comp.set_editor_property('intensity', 0.82)
+                            comp.set_editor_property('indirect_lighting_intensity', 0.95)
                             unreal.log('SkyLight using real HDRI cubemap /Game/Sky/SkyHDRI')
                         else:
                             comp.set_editor_property('real_time_capture', True)
@@ -1741,14 +1844,16 @@ def spawn_environment():
                     try:
                         comp = actor.get_component_by_class(unreal.ExponentialHeightFogComponent)
                         comp.set_editor_property('mobility', unreal.ComponentMobility.MOVABLE)
-                        # Thin volumetric haze: softens distant towers + sun shafts.
+                        # Golden-hour haze: softens distant towers + catches sun shafts.
                         for prop, val in (
-                            ('fog_density', 0.003),
-                            ('fog_height_falloff', 0.5),
+                            ('fog_density', 0.0028),
+                            ('fog_height_falloff', 0.4),
+                            ('fog_max_opacity', 0.70),
                             ('enable_volumetric_fog', True),
-                            ('volumetric_fog_scattering_distribution', 0.25),
-                            ('volumetric_fog_distance', 20000.0),
-                            ('start_distance', 1500.0),
+                            ('volumetric_fog_scattering_distribution', 0.35),
+                            ('volumetric_fog_distance', 16000.0),
+                            ('volumetric_fog_albedo', unreal.Color(r=240, g=222, b=208, a=255)),
+                            ('start_distance', 1200.0),
                         ):
                             try:
                                 comp.set_editor_property(prop, val)
@@ -1778,21 +1883,26 @@ def spawn_environment():
             try:
                 settings = ppv.get_editor_property('settings')
                 overrides = (
-                    ('motion_blur_amount', 0.0),
-                    ('auto_exposure_bias', -0.85),
-                    ('bloom_intensity', 0.60),
-                    ('bloom_threshold', -1.0),
-                    ('ambient_occlusion_intensity', 0.55),
-                    ('ambient_occlusion_radius', 90.0),
-                    ('color_saturation', unreal.Vector4(1.08, 1.08, 1.08, 1.0)),
-                    ('color_contrast', unreal.Vector4(1.07, 1.07, 1.07, 1.0)),
-                    ('color_gain', unreal.Vector4(1.0, 1.0, 1.0, 1.0)),
-                    ('white_temp', 6500.0),
-                    ('vignette_intensity', 0.22),
-                    ('film_grain_intensity', 0.1),
-                    ('lumen_scene_lighting_quality', 1.5),
-                    ('lumen_final_gather_quality', 1.5),
-                    ('lumen_reflection_quality', 1.5),
+                    ('motion_blur_amount', 0.18),
+                    ('auto_exposure_bias', -0.90),
+                    ('bloom_intensity', 0.32),
+                    ('bloom_threshold', 0.50),
+                    ('ambient_occlusion_intensity', 1.0),
+                    ('ambient_occlusion_radius', 110.0),
+                    ('color_saturation', unreal.Vector4(1.12, 1.12, 1.12, 1.0)),
+                    ('color_contrast', unreal.Vector4(1.24, 1.24, 1.24, 1.0)),
+                    ('color_gain', unreal.Vector4(1.03, 0.98, 0.92, 1.0)),
+                    ('color_gain_shadows', unreal.Vector4(0.82, 0.92, 1.18, 1.0)),
+                    ('color_gain_highlights', unreal.Vector4(1.14, 1.02, 0.86, 1.0)),
+                    ('white_temp', 5900.0),
+                    ('vignette_intensity', 0.42),
+                    ('film_grain_intensity', 0.22),
+                    ('scene_fringe_intensity', 0.20),
+                    ('lens_flare_intensity', 0.15),
+                    ('lens_flare_bokeh_size', 4.0),
+                    ('lumen_scene_lighting_quality', 2.0),
+                    ('lumen_final_gather_quality', 2.0),
+                    ('lumen_reflection_quality', 2.0),
                 )
                 for prop, val in overrides:
                     try:
@@ -1930,7 +2040,11 @@ def apply_building_variation(actor, mesh, kit, placement) -> None:
             return
         seed = int(placement.get('index', 0)) * 7 + int(placement.get('zone', 1)) * 13
         glass_choice = None
-        if seed % 5 in (1, 3):
+        if seed % 6 == 0:
+            glass_choice = kit.get('m_glass_lit_warm')
+        elif seed % 6 == 3:
+            glass_choice = kit.get('m_glass_lit_cool')
+        elif seed % 5 in (1, 3):
             glass_choice = kit.get('m_glass_teal')
         elif seed % 7 == 2:
             glass_choice = kit.get('m_glass_bronze')
@@ -2475,6 +2589,103 @@ def spawn_city_storefronts(building_actors, kit) -> dict:
     return counts
 
 
+def _spawn_point_light(x, y, z, rgb, intensity, radius, label, source_radius=12.0):
+    """Spawn a movable, non-shadow-casting point light for local street glow."""
+    try:
+        actor = unreal.EditorLevelLibrary.spawn_actor_from_class(
+            unreal.PointLight, unreal.Vector(float(x), float(y), float(z)))
+        if actor is None:
+            return None
+        set_actor_identity(actor, label)
+        comp = actor.get_component_by_class(unreal.PointLightComponent)
+        if comp is None:
+            return actor
+        try:
+            comp.set_editor_property('mobility', unreal.ComponentMobility.MOVABLE)
+        except Exception:
+            pass
+        for prop, val in (
+            ('intensity', float(intensity)),
+            ('light_color', unreal.Color(r=int(rgb[0]), g=int(rgb[1]), b=int(rgb[2]), a=255)),
+            ('attenuation_radius', float(radius)),
+            ('source_radius', float(source_radius)),
+            ('cast_shadows', False),
+            ('volumetric_scattering_intensity', 1.2),
+            ('specular_scale', 0.85),
+            ('indirect_lighting_intensity', 1.0),
+        ):
+            try:
+                comp.set_editor_property(prop, val)
+            except Exception:
+                pass
+        return actor
+    except Exception as exc:
+        unreal.log_warning(f'realism light {label} failed: {exc}')
+        return None
+
+
+def spawn_realism_details(kit) -> dict:
+    """Golden-hour realism pass: wet-road puddles plus warm street-lamp,
+    kiosk, neon-arch and torii-lantern local lights along the promenade."""
+    counts = {'puddles': 0, 'lights': 0}
+    # 1. Reflective rain puddles on the promenade asphalt (thin planes just
+    # above the road, no collision).
+    plane = unreal.EditorAssetLibrary.load_asset('/Engine/BasicShapes/Plane.Plane')
+    puddle_mat = kit.get('m_puddle') if kit else None
+    if plane is not None and puddle_mat is not None:
+        puddle_specs = (
+            (-33200.0, -150.0, 3.6, 1.5, 12.0), (-29500.0, 165.0, 2.6, 1.2, -18.0),
+            (-25400.0, -210.0, 4.2, 1.7, 24.0), (-21800.0, 80.0, 2.8, 1.1, -8.0),
+            (-17600.0, -120.0, 3.4, 1.4, 32.0), (-13900.0, 205.0, 2.9, 1.2, -22.0),
+            (-9800.0, -190.0, 3.8, 1.5, 8.0), (-6100.0, 130.0, 2.4, 1.0, -14.0),
+            (-2600.0, -230.0, 3.2, 1.3, 18.0), (2100.0, 180.0, 3.0, 1.2, -26.0),
+            (6400.0, -140.0, 4.0, 1.6, 15.0), (10400.0, 225.0, 2.8, 1.1, -10.0),
+            (14300.0, -185.0, 3.5, 1.4, 28.0), (18400.0, 120.0, 2.6, 1.1, -20.0),
+            (22300.0, -215.0, 3.9, 1.5, 10.0), (26200.0, 155.0, 2.7, 1.2, -16.0),
+            (30100.0, -160.0, 3.3, 1.3, 22.0), (34000.0, 190.0, 3.6, 1.4, -12.0),
+        )
+        for i, (px, py, sx, sy, yaw) in enumerate(puddle_specs):
+            a = spawn_static_mesh_actor(px, py, 15.6, plane, scale_x=sx, scale_y=sy, scale_z=1.0,
+                                        material=puddle_mat, label=f'World_Puddle_{i:02d}', yaw=yaw)
+            if a is not None:
+                set_actor_collision_profile(a, 'NoCollision')
+                counts['puddles'] += 1
+
+    # 2. Warm street-lamp pools (every other lamp, both sides).
+    for k in range(-9, 9, 2):
+        lx = 1500.0 + k * 4500.0
+        for side in (-1.0, 1.0):
+            if _spawn_point_light(lx, side * 520.0, 560.0, (255, 192, 122), 1600.0, 2200.0,
+                                  f'World_LampLight_{k}_{"N" if side > 0 else "S"}') is not None:
+                counts['lights'] += 1
+
+    # 3. Warm kiosk glow.
+    for k, kx in enumerate((-12000.0, -4800.0, 4800.0, 12000.0)):
+        for side in (-1.0, 1.0):
+            if _spawn_point_light(kx, side * 1450.0, 230.0, (255, 186, 118), 650.0, 750.0,
+                                  f'World_KioskLight_{k}_{"N" if side > 0 else "S"}') is not None:
+                counts['lights'] += 1
+
+    # 4. Coloured neon arch spill.
+    for ai, ax in enumerate((-19200.0, -4800.0, 4800.0, 19200.0)):
+        neon_key = WORLD_ART_NEON_KEYS[(ai * 2) % len(WORLD_ART_NEON_KEYS)]
+        rgb = NEON_MATERIALS_SPEC[neon_key][1]
+        if _spawn_point_light(ax, 0.0, 650.0, rgb, 1100.0, 1600.0,
+                              f'World_ArchLight_{ai}') is not None:
+            counts['lights'] += 1
+
+    # 5. Torii shrine lantern glow at each district centre.
+    for ch in CHAPTER_ZONES:
+        cx = ch['x'] * CM_PER_KM + 2200.0
+        cy = ch['y'] * CM_PER_KM
+        if _spawn_point_light(cx, cy, 540.0, (255, 172, 98), 1500.0, 1800.0,
+                              f'World_ToriiLight_{ch["id"]}') is not None:
+            counts['lights'] += 1
+
+    unreal.log(f'Spawned realism details: puddles={counts["puddles"]} lights={counts["lights"]}')
+    return counts
+
+
 def spawn_gameplay_content(assets, manifest):
     """Spawn world, environment, buildings and all gameplay markers."""
     kit = assets['materials']
@@ -2502,7 +2713,7 @@ def spawn_gameplay_content(assets, manifest):
     if sky_mat is not None and sky_sphere is not None:
         dome = spawn_static_mesh_actor(0.0, 0.0, 0.0, sky_sphere, label='SkyDome',
                                        scale_x=0.5, scale_y=0.5, scale_z=0.5,
-                                       material=sky_mat)
+                                       material=sky_mat, yaw=140.0)
         if dome is not None:
             set_actor_collision_profile(dome, 'NoCollision')
             try:
@@ -2528,6 +2739,7 @@ def spawn_gameplay_content(assets, manifest):
     spawn_park_lawns(assets.get('materials', {}), assets.get('real_trees', {}), assets.get('real_props', {}))
     spawn_promenade_art(assets.get('materials', {}))
     spawn_landmark_gates(assets.get('materials', {}))
+    spawn_realism_details(assets.get('materials', {}))
 
     # UI widget blueprint (the UIManager contract asset)
     ensure_directory('/Game/UI')
@@ -2666,7 +2878,7 @@ def build_level() -> None:
     particle_tex = ensure_particle_textures()
     fire_mat = create_sprite_material('M_FireSprite', particle_tex.get('fire_01'), additive=True)
     smoke_mat = create_sprite_material('M_SmokeSprite', particle_tex.get('smoke_01'), additive=False)
-    sky_mat = create_sprite_material('M_SkyDome', None, sky=True, sky_texture=sky_equirect)
+    sky_mat = create_sprite_material('M_SkyDomeTone', None, sky=True, sky_texture=sky_equirect)
     unreal.log(f'Sky & particle materials ready: fire={fire_mat is not None} smoke={smoke_mat is not None} '
                f'sky={sky_mat is not None} particles={len(particle_tex)}')
 
