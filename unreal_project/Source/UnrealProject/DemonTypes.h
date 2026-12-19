@@ -7,6 +7,7 @@
 #include "Serialization/JsonWriter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 
 namespace DemonWorld
 {
@@ -1051,9 +1052,62 @@ inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, floa
 }
 
 /** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
+inline constexpr int32 DemonSaveVersion = 2;
+
+inline FString DemonSaveBackupPath(const FString& Path)
+{
+    return Path + TEXT(".bak");
+}
+
+/** Clamp/clean values loaded from disk or passed to save so a corrupt or
+ *  hand-edited save can never poison money, unlocks, settings or mission keys. */
+inline void SanitizeDemonCampaign(FDemonCampaign& C)
+{
+    const int32 ChapterCount = FMath::Max(1, C.Chapters.Num() > 0 ? C.Chapters.Num() : 8);
+    C.Money = FMath::Clamp(C.Money, 0, 999999999);
+    C.XP = FMath::Clamp(C.XP, 0, 999999999);
+    C.WantedLevel = FMath::Clamp(C.WantedLevel, 0, 5);
+    C.UnlockedChapter = FMath::Clamp(C.UnlockedChapter, 1, ChapterCount);
+    C.CurrentChapter = FMath::Clamp(C.CurrentChapter, 1, C.UnlockedChapter);
+    C.MouseSensitivity = FMath::Clamp(C.MouseSensitivity, 0.4f, 2.0f);
+    C.MasterVolume = FMath::Clamp(C.MasterVolume, 0.0f, 1.0f);
+    C.Difficulty = FMath::Clamp(C.Difficulty, 0, 2);
+
+    TSet<FString> ValidKeys;
+    for (const FDemonChapter& Ch : C.Chapters)
+    {
+        for (const FDemonMission& M : Ch.Missions)
+        {
+            ValidKeys.Add(FString::Printf(TEXT("%d.%d"), Ch.Id, M.Id));
+        }
+    }
+    TArray<FString> Clean;
+    TSet<FString> Seen;
+    for (FString Key : C.CompletedMissions)
+    {
+        Key.TrimStartAndEndInline();
+        if (Key.IsEmpty() || Key.Len() > 16 || Seen.Contains(Key))
+        {
+            continue;
+        }
+        if (ValidKeys.Num() > 0 && !ValidKeys.Contains(Key))
+        {
+            continue;
+        }
+        Seen.Add(Key);
+        Clean.Add(Key);
+        if (Clean.Num() >= 64)
+        {
+            break;
+        }
+    }
+    C.CompletedMissions = MoveTemp(Clean);
+}
+
 inline FString SerializeDemonSave(const FDemonCampaign& C)
 {
     TSharedRef<FJsonObject> Obj = MakeShared<FJsonObject>();
+    Obj->SetNumberField(TEXT("save_version"), DemonSaveVersion);
     Obj->SetNumberField(TEXT("money"), C.Money);
     Obj->SetNumberField(TEXT("xp"), C.XP);
     Obj->SetNumberField(TEXT("wanted"), C.WantedLevel);
@@ -1084,15 +1138,30 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     {
         return false;
     }
-    double Num = 0.0;
-    if (Obj->TryGetNumberField(TEXT("money"), Num)) { C.Money = (int32)Num; }
-    if (Obj->TryGetNumberField(TEXT("xp"), Num)) { C.XP = (int32)Num; }
-    if (Obj->TryGetNumberField(TEXT("wanted"), Num)) { C.WantedLevel = (int32)Num; }
-    if (Obj->TryGetNumberField(TEXT("unlocked_chapter"), Num)) { C.UnlockedChapter = FMath::Max(1, (int32)Num); }
-    if (Obj->TryGetNumberField(TEXT("current_chapter"), Num)) { C.CurrentChapter = FMath::Max(1, (int32)Num); }
-    if (Obj->TryGetNumberField(TEXT("mouse_sensitivity"), Num)) { C.MouseSensitivity = FMath::Clamp((float)Num, 0.4f, 2.0f); }
-    if (Obj->TryGetNumberField(TEXT("master_volume"), Num)) { C.MasterVolume = FMath::Clamp((float)Num, 0.0f, 1.0f); }
-    if (Obj->TryGetNumberField(TEXT("difficulty"), Num)) { C.Difficulty = FMath::Clamp((int32)Num, 0, 2); }
+    const int32 ChapterCount = FMath::Max(1, C.Chapters.Num() > 0 ? C.Chapters.Num() : 8);
+    auto ReadClampedInt = [&Obj](const TCHAR* Field, int32& Out, int32 Lo, int32 Hi)
+    {
+        double Num = 0.0;
+        if (Obj->TryGetNumberField(Field, Num) && FMath::IsFinite(Num))
+        {
+            Out = (int32)FMath::Clamp(Num, (double)Lo, (double)Hi);
+        }
+    };
+    ReadClampedInt(TEXT("money"), C.Money, 0, 999999999);
+    ReadClampedInt(TEXT("xp"), C.XP, 0, 999999999);
+    ReadClampedInt(TEXT("wanted"), C.WantedLevel, 0, 5);
+    ReadClampedInt(TEXT("unlocked_chapter"), C.UnlockedChapter, 1, ChapterCount);
+    ReadClampedInt(TEXT("current_chapter"), C.CurrentChapter, 1, ChapterCount);
+    double FNum = 0.0;
+    if (Obj->TryGetNumberField(TEXT("mouse_sensitivity"), FNum) && FMath::IsFinite(FNum))
+    {
+        C.MouseSensitivity = FMath::Clamp((float)FNum, 0.4f, 2.0f);
+    }
+    if (Obj->TryGetNumberField(TEXT("master_volume"), FNum) && FMath::IsFinite(FNum))
+    {
+        C.MasterVolume = FMath::Clamp((float)FNum, 0.0f, 1.0f);
+    }
+    ReadClampedInt(TEXT("difficulty"), C.Difficulty, 0, 2);
     bool bFlag = false;
     if (Obj->TryGetBoolField(TEXT("invert_y"), bFlag)) { C.bInvertY = bFlag; }
     if (Obj->TryGetBoolField(TEXT("show_hints"), bFlag)) { C.bShowHints = bFlag; }
@@ -1100,30 +1169,121 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     if (Obj->TryGetArrayField(TEXT("completed_missions"), Arr) && Arr)
     {
         C.CompletedMissions.Reset();
+        int32 Added = 0;
         for (const TSharedPtr<FJsonValue>& V : *Arr)
         {
             FString Key;
-            if (V->TryGetString(Key))
+            if (V.IsValid() && V->TryGetString(Key))
             {
                 C.CompletedMissions.Add(Key);
+                if (++Added >= 256)
+                {
+                    break;
+                }
             }
         }
+    }
+    SanitizeDemonCampaign(C);
+    return true;
+}
+
+/** Atomic save: serialize -> write + verify .tmp -> rotate a valid previous
+ *  primary to .bak -> atomically replace primary. A crash or disk error can
+ *  never leave a half-written primary or destroy the last valid backup. */
+inline bool SaveDemonToFile(const FString& Path, const FDemonCampaign& C)
+{
+    if (Path.IsEmpty())
+    {
+        return false;
+    }
+    IFileManager& FM = IFileManager::Get();
+    const FString Dir = FPaths::GetPath(Path);
+    if (!Dir.IsEmpty())
+    {
+        FM.MakeDirectory(*Dir, true);
+    }
+    FDemonCampaign Safe = C;
+    SanitizeDemonCampaign(Safe);
+    const FString Text = SerializeDemonSave(Safe);
+    const FString Temp = Path + TEXT(".tmp");
+    if (!FFileHelper::SaveStringToFile(Text, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+    {
+        FM.Delete(*Temp, false, true, true);
+        return false;
+    }
+    // Verify the temp file loads before touching the existing save.
+    {
+        FString Verify;
+        FDemonCampaign Check;
+        if (!FFileHelper::LoadFileToString(Verify, *Temp) || !ApplyDemonSave(Verify, Check))
+        {
+            FM.Delete(*Temp, false, true, true);
+            return false;
+        }
+    }
+    const FString Bak = DemonSaveBackupPath(Path);
+    if (FM.FileExists(*Path))
+    {
+        FString Existing;
+        FDemonCampaign Prev;
+        if (FFileHelper::LoadFileToString(Existing, *Path) && ApplyDemonSave(Existing, Prev))
+        {
+            const FString BakTemp = Bak + TEXT(".tmp");
+            if (FFileHelper::SaveStringToFile(Existing, *BakTemp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+            {
+                if (!FM.Move(*Bak, *BakTemp, true, true))
+                {
+                    FM.Delete(*BakTemp, false, true, true);
+                }
+            }
+        }
+    }
+    if (!FM.Move(*Path, *Temp, true, true))
+    {
+        FM.Delete(*Temp, false, true, true);
+        return false;
     }
     return true;
 }
 
-inline bool SaveDemonToFile(const FString& Path, const FDemonCampaign& C)
+/** Load primary; if it is missing/corrupt, fall back to the .bak snapshot.
+ *  bOutUsedBackup / bOutPrimaryCorrupt let callers log recovery and self-heal. */
+inline bool LoadDemonFromFile(const FString& Path, FDemonCampaign& C,
+                              bool* bOutUsedBackup = nullptr, bool* bOutPrimaryCorrupt = nullptr)
 {
-    return FFileHelper::SaveStringToFile(SerializeDemonSave(C), *Path,
-                                         FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-}
-
-inline bool LoadDemonFromFile(const FString& Path, FDemonCampaign& C)
-{
-    FString Text;
-    if (!FFileHelper::LoadFileToString(Text, *Path))
+    if (bOutUsedBackup)
     {
-        return false;
+        *bOutUsedBackup = false;
     }
-    return ApplyDemonSave(Text, C);
+    if (bOutPrimaryCorrupt)
+    {
+        *bOutPrimaryCorrupt = false;
+    }
+    IFileManager& FM = IFileManager::Get();
+    if (FM.FileExists(*Path))
+    {
+        FString Text;
+        if (FFileHelper::LoadFileToString(Text, *Path) && ApplyDemonSave(Text, C))
+        {
+            return true;
+        }
+        if (bOutPrimaryCorrupt)
+        {
+            *bOutPrimaryCorrupt = true;
+        }
+    }
+    const FString Bak = DemonSaveBackupPath(Path);
+    if (FM.FileExists(*Bak))
+    {
+        FString BText;
+        if (FFileHelper::LoadFileToString(BText, *Bak) && ApplyDemonSave(BText, C))
+        {
+            if (bOutUsedBackup)
+            {
+                *bOutUsedBackup = true;
+            }
+            return true;
+        }
+    }
+    return false;
 }

@@ -1,0 +1,126 @@
+# Demons of Tokyo
+
+A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blender → Unreal asset pipeline. The world is built at Unreal's per-level maximum scale — **20.97152 × 20.97152 km** — with 8 chapters, 32 missions, 24 spawnable vehicles, 24 NPC markers + ambient crowds, and a fully playable campaign from first mission to final confrontation.
+
+## Features
+
+- **Open world campaign** — 8 chapters / 32 missions across Neo-Kyoto, Yakuza_Territory, Underground_Racing, Corporate_Espionage, Coastal_Heist, Mountain_Retreat, Cyber_District and Final_Confrontation.
+- **On-foot combat** — Pistol, SMG, Shotgun and Rifle with distinct damage, spread, pellets, range and audio; melee; aiming, hit markers, hurt vignette, health regeneration and armor.
+- **Vehicles & drive-by combat** — drive, handbrake, carjack/enter/exit, vehicle damage, explosions and wrecks; while driving use `RMB` to aim, `LMB` to fire from the driver window with soft auto-aim, `1–4`/`Tab` to switch weapons and `R` to reload.
+- **Enemy archetypes & bosses** — civilians, yakuza, racers, corporate spies and the final boss with LOS/standoff/strafe/accuracy AI, 50% boss enrage, guard summons and defend-area waves.
+- **Police, panic & loot** — wanted levels and police pursuit/BUSTED, gunfire panic for pedestrians, kill cash/XP/ammo drops and mission resupply.
+- **Pause menu & settings** — Resume, Settings (mouse sensitivity, invert Y, difficulty, master volume, hints), Controls, Save Game and Quit to Desktop; settings persist across reloads.
+- **Real assets** — CC0/CC-BY models, mocap animation library, Poly Haven HDRI sky, ambientCG-based world materials and Kenney particles. See [ASSET_CREDITS.md](ASSET_CREDITS.md).
+- **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path and hidden volumetric-fog cost. Packaged Shipping build measures ~351 fps (zone 1) and ~539 fps (zone 5) at 1600×900 on the reference machine.
+
+## Play (Windows Shipping build)
+
+1. Download `DemonsOfTokyo-Windows-Ship-v1.0.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.0.0.zip` locally).
+2. Extract the archive and run `UnrealProject.exe`.
+
+The save file is written to:
+
+```
+%LOCALAPPDATA%\UnrealProject\Saved\DemonsSave.json
+```
+
+Saves are written atomically with a previous-good `.bak` copy; if the primary is corrupted, the game falls back to the backup, repairs the primary and logs the recovery.
+
+### Controls
+
+| Action | Key / input |
+|---|---|
+| Move / drive | `W A S D` |
+| Sprint | `Shift` |
+| Jump / handbrake | `Space` |
+| Aim | `RMB` |
+| Shoot / punch | `LMB` |
+| Melee | `Q` |
+| Switch weapon | `1–4`, `Tab` |
+| Reload | `R` |
+| Zoom (on foot) / orbit camera (driving) | Mouse wheel / mouse |
+| Enter / carjack | `F` |
+| Exit vehicle | `E` |
+| Pause menu | `P` or `Esc` |
+| Menu navigation | `W/S` or arrow keys, `Enter`/`Space`, mouse |
+
+## Save & settings hardening
+
+- Atomic save: serialize → write + verify `.tmp` → rotate a valid primary to `.bak` → replace primary.
+- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/volume/difficulty and validates/dedupes completed mission keys.
+- If the primary is corrupt, the game loads `.bak`, logs the recovery and rebuilds the primary; if no valid backup exists it starts a fresh campaign with a warning.
+- Quit to Desktop saves first; if the save cannot be written the quit is cancelled and a `SAVE FAILED - QUIT CANCELLED` notice is shown.
+
+## Build from source
+
+Requirements: Unreal Engine **5.8** on Windows with the Visual Studio 2022 C++ toolchain. Python 3 is only needed if you re-run the Blender/project scripts.
+
+Compile the C++ module:
+
+```bash
+"/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.exe" \
+  UnrealProjectEditor Win64 Development \
+  -Project="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/unreal_project/UnrealProject.uproject" \
+  -WaitMutex -NoHotReload
+```
+
+Rebuild the level (`MainMap`) with the seven engine entrypoints only — in particular `build_unreal.py`:
+
+```bash
+SWARM_WORKSPACE_ROOT="D:/Local Projects/Demons of Tokyo 32 Updated Pressure" \
+"/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" \
+  "D:/Local Projects/Demons of Tokyo 32 Updated Pressure/unreal_project/UnrealProject.uproject" \
+  -run=pythonscript "-script=D:/Local Projects/Demons of Tokyo 32 Updated Pressure/build_unreal.py" \
+  -unattended -nopause -nullrhi -stdout -FullStdOutLogOutput
+```
+
+Package Shipping:
+
+```bash
+RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/unreal_project/UnrealProject.uproject" \
+  -noP4 -platform=Win64 -clientconfig=Shipping -cook -build -stage -pak -archive \
+  -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
+```
+
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.0.0.zip` for distribution.
+
+## Verification
+
+Automation tests (4):
+
+```bash
+UnrealEditor-Cmd.exe .../UnrealProject.uproject \
+  -ExecCmds="Automation RunTests Demons;Quit" -unattended -nopause -nullrhi -stdout -FullStdOutLogOutput
+```
+
+Covers `Demons.Campaign` (8 chapters/32 missions/data-driven race checkpoints), `Demons.Map` (MainMap actor counts + collision floor), `Demons.Sim` (vehicles, NPC behavior, mission tracker types, combat damage, weapons, nav A*) and `Demons.Persistence` (corrupt rejection, clamping, atomic save, backup rotation, corrupt-primary fallback, non-clobber).
+
+Headless gameplay / perf modes (env vars; use `DEMON_TEST_FRESH_SAVE=1` and `DEMON_SAVE_PATH=<scratch>.json` for isolated saves):
+
+- `DEMON_CAMPAIGN_TEST=1` — full 32-mission campaign + reload audit.
+- `DEMON_COMBAT_TEST=1` — archetype squad, boss enrage + guards; logs `PASS/FAIL` and exits.
+- `DEMON_DRIVEBY_TEST=1` — enters the car, spawns two yakuza ahead, fires the rifle through the real drive-by path; logs `PASS/FAIL` and exits.
+- `DEMON_PERF_TEST=1` — 2 s warmup, 6 s zone1, teleports to zone5 for 5 s, logs frame/FPS and visible actor counts; `DEMON_PERF_OUT=<path>` also appends the summary to a file (works in Shipping).
+
+Additional live checks performed during hardening: real-input pause/settings, drive-by SMG/shotgun fire, corrupt-primary recovery from backup, corrupt-with-no-backup fresh start, Quit saves progress, and a forced save failure cancels Quit while the process remains alive.
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `build_unreal.py` | Main Unreal Editor Python world builder / entrypoint |
+| `blender/` | Blender base-assets builder and FBX exporter entrypoints |
+| `unreal/` | NPC, chapter, car and UIManager contract entrypoints |
+| `unreal_project/` | Unreal Engine 5.8 C++ project (`Source/UnrealProject`, `Content`, `Config`) |
+| `unreal_project/Source/UnrealProject/DemonGameMode.*` | Gameplay loop, missions, streaming, pause menu, tests/telemetry hooks |
+| `unreal_project/Source/UnrealProject/DemonGameState.*` | Campaign state, persistence, menu/banner overlays |
+| `unreal_project/Source/UnrealProject/DemonTypes.h` | Shared data structures, campaign/save logic, combat/nav math |
+| `unreal_project/Source/UnrealProject/DemonCharacter.*` / `DemonCar.*` / `DemonNPC.*` | Player, vehicles and NPCs |
+| `unreal_project/Source/UnrealProject/DemonGameplayTests.cpp` | Automation tests (`Demons.Campaign/Map/Sim/Persistence`) |
+| `models/`, `audio/`, `textures/` | Real asset sources and license/attribution files |
+| `ASSET_CREDITS.md` | Full third-party asset credits |
+| `PROJECT.md` | Current engineering state, architecture and gotchas |
+
+## Credits
+
+All third-party assets are documented in [ASSET_CREDITS.md](ASSET_CREDITS.md); per-library license/attribution files live under `models/real/licenses/`.

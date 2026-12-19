@@ -25,12 +25,37 @@ void ADemonGameState::EnsureLoaded()
         }
         // Resume a previous session when a save exists.
         const FString SavePath = DefaultSavePath();
-        if (LoadDemonFromFile(SavePath, Campaign))
+        bool bUsedBackup = false;
+        bool bPrimaryCorrupt = false;
+        if (LoadDemonFromFile(SavePath, Campaign, &bUsedBackup, &bPrimaryCorrupt))
         {
-            UE_LOG(LogTemp, Display,
-                   TEXT("DEMON SAVE loaded: money=%d xp=%d completed=%d unlocked_chapter=%d"),
-                   Campaign.Money, Campaign.XP, Campaign.CompletedMissions.Num(),
-                   Campaign.UnlockedChapter);
+            if (bUsedBackup)
+            {
+                UE_LOG(LogTemp, Warning,
+                       TEXT("DEMON SAVE recovery: primary corrupt/unreadable; loaded backup %s (money=%d completed=%d unlocked_chapter=%d)"),
+                       *DemonSaveBackupPath(SavePath), Campaign.Money, Campaign.CompletedMissions.Num(),
+                       Campaign.UnlockedChapter);
+                if (SaveDemonToFile(SavePath, Campaign))
+                {
+                    UE_LOG(LogTemp, Display, TEXT("DEMON SAVE recovery: rebuilt primary %s from backup"), *SavePath);
+                }
+                else
+                {
+                    UE_LOG(LogTemp, Warning, TEXT("DEMON SAVE recovery: could not rebuild primary %s"), *SavePath);
+                }
+            }
+            else
+            {
+                UE_LOG(LogTemp, Display,
+                       TEXT("DEMON SAVE loaded: money=%d xp=%d completed=%d unlocked_chapter=%d"),
+                       Campaign.Money, Campaign.XP, Campaign.CompletedMissions.Num(),
+                       Campaign.UnlockedChapter);
+            }
+        }
+        else if (bPrimaryCorrupt)
+        {
+            UE_LOG(LogTemp, Warning,
+                   TEXT("DEMON SAVE corrupt and no valid backup at %s; starting fresh campaign"), *SavePath);
         }
     }
 }

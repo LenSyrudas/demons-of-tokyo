@@ -1609,10 +1609,15 @@ void ADemonGameMode::DriveCombatTest(APawn* Player, float Dt)
                     ++Alive;
                 }
             }
+            const int32 MissionNpcs = MissionSpawnedNpcs.Num();
+            const bool bEnraged = CombatTestBoss && CombatTestBoss->bEnraged;
+            const bool bPass = NpcShots > 0 && NpcHits > 0 && Alive >= 1 && bEnraged &&
+                               MissionNpcs >= 2 && Ch && Ch->Health > 0.0f;
             UE_LOG(LogTemp, Display,
-                   TEXT("DEMON COMBAT TEST: done shots=%d hits=%d alive=%d player_health=%.0f armor=%.0f boss_enraged=%d mission_npcs=%d"),
+                   TEXT("DEMON COMBAT TEST: %s shots=%d hits=%d alive=%d player_health=%.0f armor=%.0f boss_enraged=%d mission_npcs=%d"),
+                   bPass ? TEXT("PASS") : TEXT("FAIL"),
                    NpcShots, NpcHits, Alive, Ch ? Ch->Health : 0.0f, Ch ? Ch->Armor : 0.0f,
-                   (CombatTestBoss && CombatTestBoss->bEnraged) ? 1 : 0, MissionSpawnedNpcs.Num());
+                   bEnraged ? 1 : 0, MissionNpcs);
             for (ADemonNPC* Npc : CombatTestNpcs)
             {
                 if (Npc && !Npc->bDead)
@@ -1638,6 +1643,7 @@ void ADemonGameMode::DriveCombatTest(APawn* Player, float Dt)
                        GS ? GS->Campaign.Money : 0, GS ? GS->Campaign.XP : 0);
             }
             CombatTestPhase = 0;
+            FPlatformMisc::RequestExit(false);
         }
     }
 }
@@ -1778,21 +1784,31 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
             SetMenuScreen(PC, DemonMenu::Controls);
             break;
         case 3:
-            if (GS->SaveCampaign())
             {
-                GS->ShowMenuNotice(TEXT("GAME SAVED"), NowReal);
+                const bool bSaved = GS->SaveCampaign();
+                GS->ShowMenuNotice(bSaved ? TEXT("GAME SAVED") : TEXT("SAVE FAILED"), NowReal);
+                UE_LOG(LogTemp, Display, TEXT("DEMON MENU: save requested ok=%d"), bSaved ? 1 : 0);
+                DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.2f);
             }
-            else
-            {
-                GS->ShowMenuNotice(TEXT("SAVE FAILED"), NowReal);
-            }
-            UE_LOG(LogTemp, Display, TEXT("DEMON MENU: save requested ok"));
-            DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.2f);
             break;
         case 4:
-            UE_LOG(LogTemp, Display, TEXT("DEMON MENU: quit requested"));
-            ClosePauseMenu(PC);
-            FPlatformMisc::RequestExit(false);
+            {
+                // Production hardening: persist free-roam progress before exit and
+                // refuse to quit if the save cannot be written, so quitting never
+                // silently destroys progress.
+                const bool bSaved = GS->SaveCampaign();
+                if (!bSaved)
+                {
+                    GS->ShowMenuNotice(TEXT("SAVE FAILED - QUIT CANCELLED"), NowReal);
+                    UE_LOG(LogTemp, Warning, TEXT("DEMON MENU: quit cancelled because save failed"));
+                    DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 0.6f);
+                    break;
+                }
+                UE_LOG(LogTemp, Display, TEXT("DEMON MENU: quit requested saved=1"));
+                GS->bSettingsDirty = false;
+                ClosePauseMenu(PC);
+                FPlatformMisc::RequestExit(false);
+            }
             break;
         default:
             break;

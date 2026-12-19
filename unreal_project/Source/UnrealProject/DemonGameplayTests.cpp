@@ -91,6 +91,111 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDemonPersistenceTest, "Demons.Persistence",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FDemonPersistenceTest::RunTest(const FString& Parameters)
+{
+    // Corrupt text is rejected without mutating the in-memory campaign.
+    {
+        FDemonCampaign C;
+        C.LoadChapters();
+        C.Money = 321;
+        C.CompletedMissions.Add(TEXT("1.1"));
+        TestFalse(TEXT("corrupt json rejected"), ApplyDemonSave(TEXT("{broken"), C));
+        TestEqual(TEXT("corrupt json leaves campaign untouched"), C.Money, 321);
+        TestEqual(TEXT("corrupt json leaves missions untouched"), C.CompletedMissions.Num(), 1);
+    }
+    // Hand-edited / out-of-range values are clamped and mission keys cleaned.
+    {
+        FDemonCampaign C;
+        C.LoadChapters();
+        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"difficulty\":9,\"invert_y\":true,\"show_hints\":false,\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
+        TestTrue(TEXT("dirty save still parses"), ApplyDemonSave(Dirty, C));
+        TestEqual(TEXT("dirty: negative money clamped"), C.Money, 0);
+        TestEqual(TEXT("dirty: negative xp clamped"), C.XP, 0);
+        TestEqual(TEXT("dirty: wanted clamped to 5"), C.WantedLevel, 5);
+        TestEqual(TEXT("dirty: unlocked chapter clamped to chapter count"), C.UnlockedChapter, 8);
+        TestEqual(TEXT("dirty: current chapter clamped"), C.CurrentChapter, 8);
+        TestTrue(TEXT("dirty: sensitivity clamped"), FMath::IsNearlyEqual(C.MouseSensitivity, 2.0f, 0.001f));
+        TestTrue(TEXT("dirty: volume clamped"), FMath::IsNearlyEqual(C.MasterVolume, 0.0f, 0.001f));
+        TestEqual(TEXT("dirty: difficulty clamped"), C.Difficulty, 2);
+        TestTrue(TEXT("dirty: flags parsed"), C.bInvertY && !C.bShowHints);
+        TestEqual(TEXT("dirty: only valid unique mission keys kept"), C.CompletedMissions.Num(), 2);
+        TestTrue(TEXT("dirty: mission keys sanitized"), C.CompletedMissions.Contains(TEXT("1.1")) && C.CompletedMissions.Contains(TEXT("1.2")));
+    }
+    // Atomic save, backup rotation, corrupt-primary fallback and non-clobber.
+    {
+        const FString Dir = FPaths::ProjectSavedDir() / TEXT("DemonsPersistenceTest");
+        IFileManager& FM = IFileManager::Get();
+        FM.DeleteDirectory(*Dir, false, true);
+        FM.MakeDirectory(*Dir, true);
+        const FString Path = Dir / TEXT("DemonsSave.json");
+        const FString Bak = Path + TEXT(".bak");
+        const FString Tmp = Path + TEXT(".tmp");
+
+        FDemonCampaign Missing;
+        Missing.LoadChapters();
+        bool bUsed = false, bCorrupt = false;
+        TestFalse(TEXT("missing save returns false"), LoadDemonFromFile(Path, Missing, &bUsed, &bCorrupt));
+        TestFalse(TEXT("missing save is not corrupt"), bCorrupt);
+
+        FDemonCampaign A;
+        A.LoadChapters();
+        A.Money = 111; A.XP = 11; A.UnlockedChapter = 2; A.CurrentChapter = 1;
+        A.CompletedMissions.Add(TEXT("1.1"));
+        TestTrue(TEXT("atomic save A"), SaveDemonToFile(Path, A));
+        TestFalse(TEXT("no temp file left after save"), FM.FileExists(*Tmp));
+        TestFalse(TEXT("no backup on first save"), FM.FileExists(*Bak));
+
+        FDemonCampaign B;
+        B.LoadChapters();
+        B.Money = 222; B.XP = 22; B.UnlockedChapter = 3; B.CurrentChapter = 2;
+        B.CompletedMissions.Add(TEXT("1.1")); B.CompletedMissions.Add(TEXT("2.1"));
+        TestTrue(TEXT("atomic save B"), SaveDemonToFile(Path, B));
+        TestTrue(TEXT("backup created on second save"), FM.FileExists(*Bak));
+
+        FDemonCampaign LoadB;
+        LoadB.LoadChapters();
+        TestTrue(TEXT("primary loads after second save"), LoadDemonFromFile(Path, LoadB));
+        TestEqual(TEXT("primary holds B money"), LoadB.Money, 222);
+        TestEqual(TEXT("primary holds B unlocks"), LoadB.UnlockedChapter, 3);
+        FDemonCampaign LoadBak;
+        LoadBak.LoadChapters();
+        TestTrue(TEXT("backup loads"), LoadDemonFromFile(Bak, LoadBak));
+        TestEqual(TEXT("backup holds previous A money"), LoadBak.Money, 111);
+        TestEqual(TEXT("backup holds previous A unlocks"), LoadBak.UnlockedChapter, 2);
+
+        TestTrue(TEXT("truncated primary written"),
+                 FFileHelper::SaveStringToFile(TEXT("{\"money\": 999"), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+        FDemonCampaign Recovered;
+        Recovered.LoadChapters();
+        bUsed = false; bCorrupt = false;
+        TestTrue(TEXT("corrupt primary falls back to backup"), LoadDemonFromFile(Path, Recovered, &bUsed, &bCorrupt));
+        TestTrue(TEXT("recovery reports backup used"), bUsed);
+        TestTrue(TEXT("recovery reports corrupt primary"), bCorrupt);
+        TestEqual(TEXT("recovered money comes from backup A"), Recovered.Money, 111);
+        TestTrue(TEXT("recovered missions come from backup"), Recovered.CompletedMissions.Num() == 1 && Recovered.CompletedMissions.Contains(TEXT("1.1")));
+
+        FDemonCampaign C;
+        C.LoadChapters();
+        C.Money = 333; C.XP = 33; C.UnlockedChapter = 4; C.CurrentChapter = 3;
+        C.CompletedMissions.Add(TEXT("1.1")); C.CompletedMissions.Add(TEXT("2.1")); C.CompletedMissions.Add(TEXT("3.1"));
+        TestTrue(TEXT("save after corrupt primary succeeds"), SaveDemonToFile(Path, C));
+        FDemonCampaign CheckC;
+        CheckC.LoadChapters();
+        TestTrue(TEXT("repaired primary loads"), LoadDemonFromFile(Path, CheckC));
+        TestEqual(TEXT("repaired primary holds C money"), CheckC.Money, 333);
+        FDemonCampaign CheckBak;
+        CheckBak.LoadChapters();
+        TestTrue(TEXT("backup still loads"), LoadDemonFromFile(Bak, CheckBak));
+        TestEqual(TEXT("backup not overwritten by save over corrupt primary"), CheckBak.Money, 111);
+
+        FM.DeleteDirectory(*Dir, false, true);
+    }
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDemonSimTest, "Demons.Sim",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
