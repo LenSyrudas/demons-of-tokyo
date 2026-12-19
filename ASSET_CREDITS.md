@@ -186,3 +186,33 @@ materials `/Game/Materials/M_FireSprite` (additive) and `M_SmokeSprite`
 (translucent, MID params `SpriteTex`/`Opacity`/`Tint`/`Boost`) for car
 explosions (flash/fireballs/smoke/sparks/ground scorch), wreck smoke and
 player muzzle flashes.
+
+### Real mocap animations — Quaternius Universal Animation Library 1 & 2 (CC0 1.0)
+
+Created by Quaternius (https://quaternius.com), Standard tiers downloaded from
+OpenGameArt — https://opengameart.org/content/universal-animation-library and
+https://opengameart.org/content/universal-animation-library-2 — CC0 1.0.
+Source files in `harpreetsahota/grand-theft-gpu-assets/quaternius-animations/`:
+`universal-animation-library-1.glb` (46 clips, 53-bone DEF rig) and
+`universal-animation-library-2.glb` (43 clips, 65-bone rig). The raw GLBs are
+not redistributed here; only the retargeted animation data is shipped.
+
+Retargeted clips (30 fps) in `unreal_project/Content/Anim/demon_real_anims.bin`:
+UAL1 — `Idle_Loop`, `Idle_Talking_Loop`, `Walk_Loop`, `Walk_Formal_Loop`,
+`Jog_Fwd_Loop`, `Sprint_Loop`, `Pistol_Idle_Loop`, `Pistol_Aim_Neutral`,
+`Pistol_Shoot`, `Pistol_Reload`, `Punch_Jab`, `Punch_Cross`, `Hit_Chest`,
+`Hit_Head`, `Death01`, `Interact`, `Crouch_Idle_Loop`;
+UAL2 — `Idle_FoldArms_Loop`, `Idle_TalkingPhone_Loop`, `Idle_No_Loop`,
+`Zombie_Idle_Loop`.
+
+Changes: imported the UAL GLBs into Blender 5.1, mapped the two UAL rigs onto the
+80-bone Rocketbox `Bip01` avatar skeleton (spine, neck, head, clavicles, arms,
+hands, fingers, legs, feet, toes), aligned facing via foot direction, transferred
+world-space rotation deltas and normalised pelvis displacement frame by frame,
+converted Blender (x, y, z) m to Unreal component space (x, -y, z) cm, baked
+per-bone delta quaternions for all 80 bones, and wrote the compact binary
+library. At runtime `FRealAvatarPose` (`DemonProceduralPose.cpp`) applies the
+deltas to each avatar's own rest skeleton through `UPoseableMeshComponent`;
+the old procedural gait remains only as a fallback when the binary is absent.
+Upstream attribution/licences: `models/real/licenses/anim-ATTRIBUTION.md`,
+`anim-LICENSE-UAL1.txt`, `anim-LICENSE-UAL2.txt`.

@@ -302,7 +302,7 @@ void ADemonCharacter::SetupRealAvatar(USkeletalMesh* InMesh)
     }
     bUsingSkeletal = true;
     bRealAvatar = true;
-    UE_LOG(LogTemp, Display, TEXT("DEMON PLAYER real avatar mesh=%s pose=procedural/Bip01 pistol_bone=%d mats=%s"),
+    UE_LOG(LogTemp, Display, TEXT("DEMON PLAYER real avatar mesh=%s pose=mocap/UAL pistol_bone=%d mats=%s"),
            *InMesh->GetName(), bAttached ? 1 : 0, *MatNames);
 }
 
@@ -579,6 +579,7 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         if (Weapon.StartReload())
         {
             DemonAudio::Play(this, TEXT("SW_Reload"), 0.65f);
+            RealPose.PlayOneShot(TEXT("Pistol_Reload"), 1.35f);
         }
     }
     // Weapon slots: 1 = pistol, 2 = SMG, Tab cycles.
@@ -614,6 +615,7 @@ void ADemonCharacter::TryAttack()
     }
     AttackCooldown = 0.35f;
     DemonAudio::Play(this, TEXT("SW_Punch"), 0.65f, FMath::FRandRange(0.92f, 1.06f));
+    RealPose.PlayOneShot(TEXT("Punch_Jab"), 0.55f);
 
     ADemonNPC* Best = nullptr;
     float BestDistSq = 260.0f * 260.0f;
@@ -648,6 +650,7 @@ void ADemonCharacter::TryShoot()
             if (Weapon.StartReload())
             {
                 DemonAudio::Play(this, TEXT("SW_Reload"), 0.65f);
+                RealPose.PlayOneShot(TEXT("Pistol_Reload"), 1.35f);
             }
         }
         return;
@@ -655,6 +658,7 @@ void ADemonCharacter::TryShoot()
     DemonAudio::Play(this, WeaponIndex == 1 ? TEXT("SW_ShotSmg") : TEXT("SW_ShotPistol"),
                      0.9f, FMath::FRandRange(0.94f, 1.05f));
     UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON shot ammo=%d/%d"), Weapon.Ammo, Weapon.Reserve);
+    RealPose.PlayOneShot(TEXT("Pistol_Shoot"), 0.32f);
     if (Camera && GetWorld())
     {
         const FVector AimDir = Camera->GetForwardVector();

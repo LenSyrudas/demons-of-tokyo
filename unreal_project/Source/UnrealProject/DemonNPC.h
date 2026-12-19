@@ -73,6 +73,7 @@ private:
 
     bool bUsingSkeletal = false;
     bool bUsingReal = false;
+    float DeathTimer = 0.0f;
     FRealAvatarPose RealPose;
 
     void SetupSkeletalMesh();

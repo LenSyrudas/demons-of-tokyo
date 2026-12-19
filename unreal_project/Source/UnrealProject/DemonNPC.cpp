@@ -180,6 +180,27 @@ void ADemonNPC::SetupSkeletalMesh()
         if (USkeletalMesh* RealSkel = LoadObject<USkeletalMesh>(nullptr, *RealPath))
         {
             RealPose.Reset();
+            const TCHAR* IdleChoice = TEXT("Idle_Loop");
+            if (Archetype == TEXT("yakuza") || Archetype == TEXT("boss") || Archetype == TEXT("final_boss"))
+            {
+                IdleChoice = TEXT("Idle_FoldArms_Loop");
+            }
+            else if (Archetype == TEXT("civilian") || Archetype == TEXT("monk") ||
+                     Archetype == TEXT("dock_worker") || Archetype == TEXT("cyber_punk"))
+            {
+                switch (FMath::RandRange(0, 3))
+                {
+                case 0: IdleChoice = TEXT("Idle_Loop"); break;
+                case 1: IdleChoice = TEXT("Idle_Talking_Loop"); break;
+                case 2: IdleChoice = TEXT("Idle_TalkingPhone_Loop"); break;
+                default: IdleChoice = TEXT("Idle_FoldArms_Loop"); break;
+                }
+            }
+            else if (Archetype == TEXT("racer"))
+            {
+                IdleChoice = TEXT("Idle_No_Loop");
+            }
+            RealPose.SetIdleClip(IdleChoice);
             RealMesh->SetSkinnedAssetAndUpdate(RealSkel, true);
             RealMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));
             RealMesh->SetRelativeRotation(FRotator(0.0f, 0.0f, 0.0f));
@@ -200,8 +221,8 @@ void ADemonNPC::SetupSkeletalMesh()
             if (!bLoggedRealOnce)
             {
                 bLoggedRealOnce = true;
-                UE_LOG(LogTemp, Display, TEXT("DEMON NPC real avatar mesh=%s archetype=%s pose=procedural/Bip01"),
-                       *RealSkel->GetName(), *Archetype);
+                UE_LOG(LogTemp, Display, TEXT("DEMON NPC real avatar mesh=%s archetype=%s pose=mocap/UAL idle=%s"),
+                       *RealSkel->GetName(), *Archetype, IdleChoice);
             }
             return;
         }
@@ -305,8 +326,16 @@ void ADemonNPC::TakeHit(float Damage)
     if (Health <= 0.0f)
     {
         bDead = true;
-        SetActorHiddenInGame(true);
-        SetActorTickEnabled(false);
+        if (bUsingReal && RealMesh)
+        {
+            DeathTimer = 2.7f;
+            RealPose.PlayOneShot(TEXT("Death01"), DeathTimer);
+        }
+        else
+        {
+            SetActorHiddenInGame(true);
+            SetActorTickEnabled(false);
+        }
         if (GetWorld())
         {
             if (ADemonGameMode* GM = GetWorld()->GetAuthGameMode<ADemonGameMode>())
@@ -318,6 +347,10 @@ void ADemonNPC::TakeHit(float Damage)
     }
     else
     {
+        if (bUsingReal)
+        {
+            RealPose.PlayOneShot(TEXT("Hit_Chest"), 0.35f);
+        }
         // GTA-style crowd: ordinary citizens panic and run when hit, hostile
         // archetypes turn on the player.
         const bool bPassive = Archetype == TEXT("civilian") || Archetype == TEXT("monk") ||
@@ -331,6 +364,16 @@ void ADemonNPC::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     if (bDead)
     {
+        if (bUsingReal && RealMesh)
+        {
+            RealPose.Apply(RealMesh, this, DeltaSeconds, 0.0f, false);
+            DeathTimer -= DeltaSeconds;
+            if (DeathTimer <= 0.0f)
+            {
+                SetActorHiddenInGame(true);
+                SetActorTickEnabled(false);
+            }
+        }
         return;
     }
 
@@ -369,6 +412,7 @@ void ADemonNPC::Tick(float DeltaSeconds)
         if (Dist < 220.0f)
         {
             AttackTimer = 1.0f;
+            RealPose.PlayOneShot(TEXT("Punch_Jab"), 0.5f);
             if (ADemonCharacter* Character = Cast<ADemonCharacter>(Player))
             {
                 Character->TakeHit(8.0f);
@@ -376,6 +420,7 @@ void ADemonNPC::Tick(float DeltaSeconds)
         }
         else if (bRanged && Dist < 1800.0f && GetWorld())
         {
+            RealPose.PlayOneShot(TEXT("Pistol_Shoot"), 0.32f);
             FHitResult Hit;
             FCollisionQueryParams Params(FName(TEXT("DemonNpcShot")), false, this);
             const FVector Muzzle = MyLoc + FVector(0.0f, 0.0f, 60.0f);
