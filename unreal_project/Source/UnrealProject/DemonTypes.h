@@ -353,6 +353,147 @@ namespace DemonInput
         return EKeys::GetKeyDetails(Key).IsValid();
     }
 
+    /** Gamepad buttons and button-axes (triggers, stick directions) are
+     *  bindable; analog axes (LeftX/RightY/trigger axes) are not. */
+    inline bool IsBindableGamepadKey(const FKey& Key)
+    {
+        if (!Key.IsValid() || Key == EKeys::Invalid)
+        {
+            return false;
+        }
+        if (!Key.IsGamepadKey() || Key.IsTouch() || Key.IsGesture() || Key.IsVirtual() || Key.IsDeprecated())
+        {
+            return false;
+        }
+        if (Key.IsAxis1D() || Key.IsAxis2D() || Key.IsAxis3D())
+        {
+            return false;
+        }
+        return EKeys::GetKeyDetails(Key).IsValid();
+    }
+
+    inline TArray<FKey> DefaultGamepadBindings()
+    {
+        TArray<FKey> Out;
+        Out.SetNum(ActionCount);
+        auto Set = [&Out](EAction A, const FKey& K) { Out[(int32)A] = K; };
+        Set(Forward, EKeys::Gamepad_LeftStick_Up);
+        Set(Back, EKeys::Gamepad_LeftStick_Down);
+        Set(Left, EKeys::Gamepad_LeftStick_Left);
+        Set(Right, EKeys::Gamepad_LeftStick_Right);
+        Set(Sprint, EKeys::Gamepad_LeftShoulder);
+        Set(Jump, EKeys::Gamepad_FaceButton_Bottom);
+        Set(Aim, EKeys::Gamepad_LeftTrigger);
+        Set(Fire, EKeys::Gamepad_RightTrigger);
+        Set(Melee, EKeys::Gamepad_FaceButton_Right);
+        Set(Reload, EKeys::Gamepad_FaceButton_Top);
+        Set(NextWeapon, EKeys::Gamepad_RightShoulder);
+        Set(Interact, EKeys::Gamepad_FaceButton_Left);
+        Set(ExitVehicle, EKeys::Gamepad_RightThumbstick);
+        Set(Shop, EKeys::Gamepad_DPad_Left);
+        Set(SideJobs, EKeys::Gamepad_DPad_Right);
+        Set(CityMap, EKeys::Gamepad_DPad_Up);
+        Set(Pause, EKeys::Gamepad_Special_Right);
+        Set(Weapon1, EKeys::Gamepad_DPad_Down);
+        Set(Weapon2, EKeys::Gamepad_LeftThumbstick);
+        Set(Weapon3, EKeys::Gamepad_Special_Left);
+        Set(Weapon4, EKeys::Gamepad_RightStick_Up);
+        return Out;
+    }
+
+    inline FKey GamepadKeyFor(const TArray<FKey>& Bindings, int32 Action)
+    {
+        if (Bindings.IsValidIndex(Action) && IsBindableGamepadKey(Bindings[Action]))
+        {
+            return Bindings[Action];
+        }
+        const TArray<FKey> Defaults = DefaultGamepadBindings();
+        return Defaults.IsValidIndex(Action) ? Defaults[Action] : FKey();
+    }
+
+    inline int32 FindActionForGamepadKey(const TArray<FKey>& Bindings, const FKey& Key)
+    {
+        for (int32 i = 0; i < ActionCount; ++i)
+        {
+            if (Bindings.IsValidIndex(i) && Bindings[i] == Key)
+            {
+                return i;
+            }
+        }
+        return INDEX_NONE;
+    }
+
+    inline void ResetGamepadBindings(TArray<FKey>& Bindings)
+    {
+        Bindings = DefaultGamepadBindings();
+    }
+
+    inline bool RebindGamepadAction(TArray<FKey>& Bindings, int32 Action, const FKey& NewKey, int32& OutSwappedWith)
+    {
+        OutSwappedWith = INDEX_NONE;
+        if (Action < 0 || Action >= ActionCount || !IsBindableGamepadKey(NewKey))
+        {
+            return false;
+        }
+        if (Bindings.Num() != ActionCount)
+        {
+            ResetGamepadBindings(Bindings);
+        }
+        const FKey OldKey = Bindings[Action];
+        if (OldKey == NewKey)
+        {
+            return true;
+        }
+        const int32 Conflict = FindActionForGamepadKey(Bindings, NewKey);
+        if (Conflict != INDEX_NONE && Conflict != Action)
+        {
+            Bindings[Conflict] = OldKey;
+            OutSwappedWith = Conflict;
+        }
+        Bindings[Action] = NewKey;
+        return true;
+    }
+
+    inline void SanitizeGamepadBindings(TArray<FKey>& Bindings)
+    {
+        const TArray<FKey> Defaults = DefaultGamepadBindings();
+        if (Bindings.Num() != ActionCount)
+        {
+            Bindings.SetNum(ActionCount);
+        }
+        for (int32 i = 0; i < ActionCount; ++i)
+        {
+            if (!IsBindableGamepadKey(Bindings[i]))
+            {
+                Bindings[i] = Defaults[i];
+            }
+        }
+        TSet<FKey> Used;
+        for (int32 i = 0; i < ActionCount; ++i)
+        {
+            if (Used.Contains(Bindings[i]))
+            {
+                const FKey Default = Defaults[i];
+                if (!Used.Contains(Default))
+                {
+                    Bindings[i] = Default;
+                }
+                else
+                {
+                    for (const FKey& Candidate : Defaults)
+                    {
+                        if (IsBindableGamepadKey(Candidate) && !Used.Contains(Candidate))
+                        {
+                            Bindings[i] = Candidate;
+                            break;
+                        }
+                    }
+                }
+            }
+            Used.Add(Bindings[i]);
+        }
+    }
+
     inline FString KeyLabel(const FKey& Key)
     {
         if (!Key.IsValid() || Key == EKeys::Invalid)
@@ -380,6 +521,30 @@ namespace DemonInput
         if (Key == EKeys::Down) { return TEXT("DOWN"); }
         if (Key == EKeys::Left) { return TEXT("LEFT"); }
         if (Key == EKeys::Right) { return TEXT("RIGHT"); }
+        if (Key == EKeys::Gamepad_FaceButton_Bottom) { return TEXT("PAD A"); }
+        if (Key == EKeys::Gamepad_FaceButton_Right) { return TEXT("PAD B"); }
+        if (Key == EKeys::Gamepad_FaceButton_Left) { return TEXT("PAD X"); }
+        if (Key == EKeys::Gamepad_FaceButton_Top) { return TEXT("PAD Y"); }
+        if (Key == EKeys::Gamepad_LeftShoulder) { return TEXT("LB"); }
+        if (Key == EKeys::Gamepad_RightShoulder) { return TEXT("RB"); }
+        if (Key == EKeys::Gamepad_LeftTrigger) { return TEXT("LT"); }
+        if (Key == EKeys::Gamepad_RightTrigger) { return TEXT("RT"); }
+        if (Key == EKeys::Gamepad_LeftThumbstick) { return TEXT("L3"); }
+        if (Key == EKeys::Gamepad_RightThumbstick) { return TEXT("R3"); }
+        if (Key == EKeys::Gamepad_Special_Left) { return TEXT("VIEW"); }
+        if (Key == EKeys::Gamepad_Special_Right) { return TEXT("START"); }
+        if (Key == EKeys::Gamepad_DPad_Up) { return TEXT("D-UP"); }
+        if (Key == EKeys::Gamepad_DPad_Down) { return TEXT("D-DOWN"); }
+        if (Key == EKeys::Gamepad_DPad_Left) { return TEXT("D-LEFT"); }
+        if (Key == EKeys::Gamepad_DPad_Right) { return TEXT("D-RIGHT"); }
+        if (Key == EKeys::Gamepad_LeftStick_Up) { return TEXT("LS UP"); }
+        if (Key == EKeys::Gamepad_LeftStick_Down) { return TEXT("LS DOWN"); }
+        if (Key == EKeys::Gamepad_LeftStick_Left) { return TEXT("LS LEFT"); }
+        if (Key == EKeys::Gamepad_LeftStick_Right) { return TEXT("LS RIGHT"); }
+        if (Key == EKeys::Gamepad_RightStick_Up) { return TEXT("RS UP"); }
+        if (Key == EKeys::Gamepad_RightStick_Down) { return TEXT("RS DOWN"); }
+        if (Key == EKeys::Gamepad_RightStick_Left) { return TEXT("RS LEFT"); }
+        if (Key == EKeys::Gamepad_RightStick_Right) { return TEXT("RS RIGHT"); }
         FString Name = Key.GetDisplayName(false).ToString().ToUpper();
         if (Name.IsEmpty())
         {
@@ -485,6 +650,68 @@ namespace DemonInput
     }
 }
 
+/** Accessibility color correction applied to HUD text/colors. */
+namespace DemonAccessibility
+{
+    constexpr int32 ColorblindModeCount = 4;
+
+    inline const TCHAR* ColorblindLabel(int32 Mode)
+    {
+        switch (FMath::Clamp(Mode, 0, ColorblindModeCount - 1))
+        {
+        case 1: return TEXT("DEUTERANOPIA");
+        case 2: return TEXT("PROTANOPIA");
+        case 3: return TEXT("TRITANOPIA");
+        default: return TEXT("OFF");
+        }
+    }
+
+    inline FLinearColor AdjustColor(const FLinearColor& In, int32 Mode)
+    {
+        if (Mode <= 0)
+        {
+            return In;
+        }
+        const float R = In.R, G = In.G, B = In.B;
+        float SimR = R, SimG = G, SimB = B;
+        if (Mode == 3)
+        {
+            SimR = 0.95f * R + 0.05f * G;
+            SimG = 0.433f * G + 0.567f * B;
+            SimB = 0.475f * G + 0.525f * B;
+        }
+        else if (Mode == 2)
+        {
+            SimR = 0.567f * R + 0.433f * G;
+            SimG = 0.558f * R + 0.442f * G;
+            SimB = 0.242f * G + 0.758f * B;
+        }
+        else
+        {
+            SimR = 0.625f * R + 0.375f * G;
+            SimG = 0.700f * R + 0.300f * G;
+            SimB = 0.300f * G + 0.700f * B;
+        }
+        const float ErrR = R - SimR;
+        const float ErrG = G - SimG;
+        const float ErrB = B - SimB;
+        float OutR = SimR, OutG = SimG, OutB = SimB;
+        if (Mode == 3)
+        {
+            OutR = SimR + ErrB * 0.85f;
+            OutG = SimG + ErrB * 0.50f;
+        }
+        else
+        {
+            OutR = SimR + ErrR * 0.55f;
+            OutG = SimG + ErrG * 0.55f + ErrR * 0.45f;
+            OutB = SimB + (ErrR + ErrG) * 0.85f;
+        }
+        return FLinearColor(FMath::Clamp(OutR, 0.0f, 1.0f), FMath::Clamp(OutG, 0.0f, 1.0f),
+                            FMath::Clamp(OutB, 0.0f, 1.0f), In.A);
+    }
+}
+
 /** Display options (persisted alongside the campaign). */
 namespace DemonDisplay
 {
@@ -552,17 +779,25 @@ struct FDemonCampaign
     // Player options (persisted alongside the campaign save).
     float MouseSensitivity = 1.0f;
     float MasterVolume = 1.0f;
+    float MusicVolume = 1.0f;
+    float SfxVolume = 1.0f;
     int32 Difficulty = 1;        // 0 easy, 1 normal, 2 hard
     bool bInvertY = false;
+    bool bToggleAim = false;
     bool bShowHints = true;
+    bool bSubtitles = true;
     // Display options (persisted).
     int32 WindowMode = 1;        // 0 windowed, 1 borderless, 2 fullscreen
     int32 ResolutionIndex = 1;   // index into DemonDisplay::ResolutionAt (1600x900 default)
     bool bVSync = false;
     int32 GraphicsQuality = 3;   // 0 low, 1 medium, 2 high, 3 epic
     float FieldOfView = 90.0f;   // 75..110 degrees
+    float Brightness = 1.0f;     // 0.6..1.4
+    int32 ColorblindMode = 0;    // DemonAccessibility::ColorblindModeCount
+    float UIScale = 1.0f;        // 0.8..1.3
     // Remappable gameplay keys (one unique key per DemonInput::EAction).
     TArray<FKey> KeyBindings = DemonInput::DefaultBindings();
+    TArray<FKey> GamepadBindings = DemonInput::DefaultGamepadBindings();
 
     // --- Progression & economy (persisted) ---
     int32 OwnedWeaponMask = 1;                 // bit 0 pistol; bits 1-3 SMG/shotgun/rifle
@@ -814,6 +1049,46 @@ struct FDemonCampaign
         return FString::Printf(TEXT("Chapter %d complete - unlocked chapter %d"), CurrentChapter, UnlockedChapter);
     }
 };
+
+/** Reset a campaign to fresh New Game defaults (loads chapters if needed). */
+inline void ResetDemonCampaignToDefaults(FDemonCampaign& C)
+{
+    C.LoadChapters();
+    C.Money = 0;
+    C.XP = 0;
+    C.WantedLevel = 0;
+    C.UnlockedChapter = 1;
+    C.CurrentChapter = 1;
+    C.CompletedMissions.Reset();
+    C.MouseSensitivity = 1.0f;
+    C.MasterVolume = 1.0f;
+    C.MusicVolume = 1.0f;
+    C.SfxVolume = 1.0f;
+    C.Difficulty = 1;
+    C.bInvertY = false;
+    C.bToggleAim = false;
+    C.bShowHints = true;
+    C.bSubtitles = true;
+    C.WindowMode = 1;
+    C.ResolutionIndex = 1;
+    C.bVSync = false;
+    C.GraphicsQuality = 3;
+    C.FieldOfView = 90.0f;
+    C.Brightness = 1.0f;
+    C.ColorblindMode = 0;
+    C.UIScale = 1.0f;
+    C.KeyBindings = DemonInput::DefaultBindings();
+    C.GamepadBindings = DemonInput::DefaultGamepadBindings();
+    C.OwnedWeaponMask = 1;
+    C.EquippedWeapon = 0;
+    C.WeaponAmmo = {12, 0, 0, 0};
+    C.WeaponReserve = {60, 0, 0, 0};
+    C.VitalLevel = 0;
+    C.bOwnsGarage = false;
+    C.SavedArmor = 50.0f;
+    C.SideJobsCompleted = 0;
+    C.bLoaded = true;
+}
 
 /** Black Market catalog shared by the shop menu, purchase logic and tests. */
 namespace DemonShop
@@ -1559,7 +1834,7 @@ inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, floa
 }
 
 /** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
-inline constexpr int32 DemonSaveVersion = 5;
+inline constexpr int32 DemonSaveVersion = 6;
 
 inline FString DemonSaveBackupPath(const FString& Path)
 {
@@ -1578,6 +1853,8 @@ inline void SanitizeDemonCampaign(FDemonCampaign& C)
     C.CurrentChapter = FMath::Clamp(C.CurrentChapter, 1, C.UnlockedChapter);
     C.MouseSensitivity = FMath::Clamp(C.MouseSensitivity, 0.4f, 2.0f);
     C.MasterVolume = FMath::Clamp(C.MasterVolume, 0.0f, 1.0f);
+    C.MusicVolume = FMath::Clamp(C.MusicVolume, 0.0f, 1.0f);
+    C.SfxVolume = FMath::Clamp(C.SfxVolume, 0.0f, 1.0f);
     C.Difficulty = FMath::Clamp(C.Difficulty, 0, 2);
     C.WindowMode = FMath::Clamp(C.WindowMode, 0, DemonDisplay::WindowModeCount - 1);
     C.ResolutionIndex = FMath::Clamp(C.ResolutionIndex, 0, DemonDisplay::ResolutionCount - 1);
@@ -1587,7 +1864,19 @@ inline void SanitizeDemonCampaign(FDemonCampaign& C)
         C.FieldOfView = 90.0f;
     }
     C.FieldOfView = FMath::Clamp(C.FieldOfView, DemonDisplay::MinFOV, DemonDisplay::MaxFOV);
+    if (!FMath::IsFinite(C.Brightness))
+    {
+        C.Brightness = 1.0f;
+    }
+    C.Brightness = FMath::Clamp(C.Brightness, 0.6f, 1.4f);
+    C.ColorblindMode = FMath::Clamp(C.ColorblindMode, 0, DemonAccessibility::ColorblindModeCount - 1);
+    if (!FMath::IsFinite(C.UIScale))
+    {
+        C.UIScale = 1.0f;
+    }
+    C.UIScale = FMath::Clamp(C.UIScale, 0.8f, 1.3f);
     DemonInput::SanitizeBindings(C.KeyBindings);
+    DemonInput::SanitizeGamepadBindings(C.GamepadBindings);
 
     // Progression/economy fields.
     C.OwnedWeaponMask = (C.OwnedWeaponMask | 1) & 0xF;
@@ -1666,14 +1955,21 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
     Obj->SetNumberField(TEXT("current_chapter"), C.CurrentChapter);
     Obj->SetNumberField(TEXT("mouse_sensitivity"), C.MouseSensitivity);
     Obj->SetNumberField(TEXT("master_volume"), C.MasterVolume);
+    Obj->SetNumberField(TEXT("music_volume"), C.MusicVolume);
+    Obj->SetNumberField(TEXT("sfx_volume"), C.SfxVolume);
     Obj->SetNumberField(TEXT("difficulty"), C.Difficulty);
     Obj->SetBoolField(TEXT("invert_y"), C.bInvertY);
+    Obj->SetBoolField(TEXT("toggle_aim"), C.bToggleAim);
     Obj->SetBoolField(TEXT("show_hints"), C.bShowHints);
+    Obj->SetBoolField(TEXT("subtitles"), C.bSubtitles);
     Obj->SetNumberField(TEXT("window_mode"), C.WindowMode);
     Obj->SetNumberField(TEXT("resolution_index"), C.ResolutionIndex);
     Obj->SetBoolField(TEXT("vsync"), C.bVSync);
     Obj->SetNumberField(TEXT("graphics_quality"), C.GraphicsQuality);
     Obj->SetNumberField(TEXT("field_of_view"), C.FieldOfView);
+    Obj->SetNumberField(TEXT("brightness"), C.Brightness);
+    Obj->SetNumberField(TEXT("colorblind_mode"), C.ColorblindMode);
+    Obj->SetNumberField(TEXT("ui_scale"), C.UIScale);
     TArray<TSharedPtr<FJsonValue>> BindingsArr;
     for (int32 i = 0; i < DemonInput::ActionCount; ++i)
     {
@@ -1681,6 +1977,13 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
         BindingsArr.Add(MakeShared<FJsonValueString>(K.GetFName().ToString()));
     }
     Obj->SetArrayField(TEXT("key_bindings"), BindingsArr);
+    TArray<TSharedPtr<FJsonValue>> GamepadArr;
+    for (int32 i = 0; i < DemonInput::ActionCount; ++i)
+    {
+        const FKey K = DemonInput::GamepadKeyFor(C.GamepadBindings, i);
+        GamepadArr.Add(MakeShared<FJsonValueString>(K.GetFName().ToString()));
+    }
+    Obj->SetArrayField(TEXT("gamepad_bindings"), GamepadArr);
     TArray<TSharedPtr<FJsonValue>> OwnedArr;
     for (int32 i = 0; i < 4; ++i)
     {
@@ -1752,10 +2055,20 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     {
         C.MasterVolume = FMath::Clamp((float)FNum, 0.0f, 1.0f);
     }
+    if (Obj->TryGetNumberField(TEXT("music_volume"), FNum) && FMath::IsFinite(FNum))
+    {
+        C.MusicVolume = FMath::Clamp((float)FNum, 0.0f, 1.0f);
+    }
+    if (Obj->TryGetNumberField(TEXT("sfx_volume"), FNum) && FMath::IsFinite(FNum))
+    {
+        C.SfxVolume = FMath::Clamp((float)FNum, 0.0f, 1.0f);
+    }
     ReadClampedInt(TEXT("difficulty"), C.Difficulty, 0, 2);
     bool bFlag = false;
     if (Obj->TryGetBoolField(TEXT("invert_y"), bFlag)) { C.bInvertY = bFlag; }
+    if (Obj->TryGetBoolField(TEXT("toggle_aim"), bFlag)) { C.bToggleAim = bFlag; }
     if (Obj->TryGetBoolField(TEXT("show_hints"), bFlag)) { C.bShowHints = bFlag; }
+    if (Obj->TryGetBoolField(TEXT("subtitles"), bFlag)) { C.bSubtitles = bFlag; }
     ReadClampedInt(TEXT("window_mode"), C.WindowMode, 0, DemonDisplay::WindowModeCount - 1);
     ReadClampedInt(TEXT("resolution_index"), C.ResolutionIndex, 0, DemonDisplay::ResolutionCount - 1);
     if (Obj->TryGetBoolField(TEXT("vsync"), bFlag)) { C.bVSync = bFlag; }
@@ -1763,6 +2076,15 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     if (Obj->TryGetNumberField(TEXT("field_of_view"), FNum) && FMath::IsFinite(FNum))
     {
         C.FieldOfView = FMath::Clamp((float)FNum, DemonDisplay::MinFOV, DemonDisplay::MaxFOV);
+    }
+    if (Obj->TryGetNumberField(TEXT("brightness"), FNum) && FMath::IsFinite(FNum))
+    {
+        C.Brightness = FMath::Clamp((float)FNum, 0.6f, 1.4f);
+    }
+    ReadClampedInt(TEXT("colorblind_mode"), C.ColorblindMode, 0, DemonAccessibility::ColorblindModeCount - 1);
+    if (Obj->TryGetNumberField(TEXT("ui_scale"), FNum) && FMath::IsFinite(FNum))
+    {
+        C.UIScale = FMath::Clamp((float)FNum, 0.8f, 1.3f);
     }
     const TArray<TSharedPtr<FJsonValue>>* BindingsArr = nullptr;
     if (Obj->TryGetArrayField(TEXT("key_bindings"), BindingsArr) && BindingsArr)
@@ -1779,6 +2101,24 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
             else
             {
                 C.KeyBindings.Add(FKey());
+            }
+        }
+    }
+    const TArray<TSharedPtr<FJsonValue>>* GamepadArr = nullptr;
+    if (Obj->TryGetArrayField(TEXT("gamepad_bindings"), GamepadArr) && GamepadArr)
+    {
+        C.GamepadBindings.Reset();
+        C.GamepadBindings.Reserve(DemonInput::ActionCount);
+        for (int32 i = 0; i < DemonInput::ActionCount; ++i)
+        {
+            FString KeyName;
+            if (i < GamepadArr->Num() && (*GamepadArr)[i].IsValid() && (*GamepadArr)[i]->TryGetString(KeyName) && !KeyName.IsEmpty())
+            {
+                C.GamepadBindings.Add(FKey(FName(*KeyName)));
+            }
+            else
+            {
+                C.GamepadBindings.Add(FKey());
             }
         }
     }

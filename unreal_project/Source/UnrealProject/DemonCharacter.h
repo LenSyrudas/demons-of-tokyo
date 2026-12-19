@@ -30,7 +30,7 @@ public:
 
     /** Called by a car when the player steps out; blocks the exit key from
      *  immediately re-entering the same vehicle on the next frame. */
-    void NotifyLeftVehicle() { EnterCooldown = 0.6f; }
+    void NotifyLeftVehicle() { EnterCooldown = 0.6f; bToggleAiming = false; }
 
     /** Current weapon slot name (PISTOL / SMG / SHOTGUN / RIFLE). */
     FString GetWeaponName() const { return FString(GetDemonWeaponSpec(WeaponIndex).Name); }
@@ -140,6 +140,7 @@ private:
     bool bLoggedMoveKey = false;
     bool bWasAiming = false;
     bool bAimingState = false;
+    bool bToggleAiming = false;
     bool bWasSprinting = false;
     bool bWasInAir = false;
     float MoveLogTimer = 0.0f;

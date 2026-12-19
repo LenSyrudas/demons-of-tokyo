@@ -271,7 +271,7 @@ void ADemonCar::UpdateAudio()
         {
             const float Norm = FMath::Clamp(FMath::Abs(State.Speed) / 2600.0f, 0.0f, 1.0f);
             EngineAudio->SetPitchMultiplier(0.7f + Norm * 1.25f);
-            EngineAudio->SetVolumeMultiplier(Driver ? 0.5f : 0.26f);
+            EngineAudio->SetVolumeMultiplier((Driver ? 0.5f : 0.26f) * DemonAudio::GetSfxVolume());
         }
     }
     if (SirenAudio)
@@ -288,6 +288,10 @@ void ADemonCar::UpdateAudio()
             SirenAudio->Stop();
             bSirenAudioOn = false;
         }
+        if (bSirenAudioOn)
+        {
+            SirenAudio->SetVolumeMultiplier(0.95f * DemonAudio::GetSfxVolume());
+        }
     }
     if (RadioAudio)
     {
@@ -301,6 +305,10 @@ void ADemonCar::UpdateAudio()
         {
             RadioAudio->Stop();
             bRadioAudioOn = false;
+        }
+        if (bRadioAudioOn)
+        {
+            RadioAudio->SetVolumeMultiplier(0.22f * DemonAudio::GetMusicVolume());
         }
     }
 }
@@ -435,9 +443,28 @@ void ADemonCar::Tick(float DeltaSeconds)
         const FDemonCampaign* InputOpt = DriveGS ? &DriveGS->Campaign : nullptr;
         const bool bW = DemonActionDown(PC, InputOpt, DemonInput::Forward);
         const bool bS = DemonActionDown(PC, InputOpt, DemonInput::Back);
-        Throttle = (bW ? 1.0f : 0.0f) - (bS ? 1.0f : 0.0f);
-        Steer = (DemonActionDown(PC, InputOpt, DemonInput::Right) ? 1.0f : 0.0f) -
-                (DemonActionDown(PC, InputOpt, DemonInput::Left) ? 1.0f : 0.0f);
+        auto Dead = [](float V)
+        {
+            const float D = 0.22f;
+            return FMath::Abs(V) < D ? 0.0f : FMath::Clamp((V - FMath::Sign(V) * D) / (1.0f - D), -1.0f, 1.0f);
+        };
+        const float PadMoveX = Dead(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX));
+        const float PadMoveY = Dead(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY));
+        Throttle = FMath::Clamp((bW ? 1.0f : 0.0f) - (bS ? 1.0f : 0.0f) + PadMoveY, -1.0f, 1.0f);
+        Steer = FMath::Clamp((DemonActionDown(PC, InputOpt, DemonInput::Right) ? 1.0f : 0.0f) -
+                             (DemonActionDown(PC, InputOpt, DemonInput::Left) ? 1.0f : 0.0f) + PadMoveX, -1.0f, 1.0f);
+        if (DriveGS)
+        {
+            if (!FMath::IsNearlyZero(PadMoveX) || !FMath::IsNearlyZero(PadMoveY))
+            {
+                DriveGS->bUsingGamepad = true;
+            }
+            else if (bW || bS || PC->IsInputKeyDown(DemonActionKey(InputOpt, DemonInput::Right)) ||
+                     PC->IsInputKeyDown(DemonActionKey(InputOpt, DemonInput::Left)))
+            {
+                DriveGS->bUsingGamepad = false;
+            }
+        }
         // GTA-style: jump/handbrake key (and sprint) is the handbrake; back
         // brakes hard while rolling forward and reverses once nearly stopped.
         Handbrake = (DemonActionDown(PC, InputOpt, DemonInput::Jump) ||
@@ -476,7 +503,20 @@ void ADemonCar::Tick(float DeltaSeconds)
             {
                 Driver->ReloadCurrentWeapon();
             }
-            const bool bAimNow = DemonActionDown(PC, InputOpt, DemonInput::Aim);
+            bool bAimNow = false;
+            if (InputOpt && InputOpt->bToggleAim)
+            {
+                if (DemonActionPressed(PC, InputOpt, DemonInput::Aim))
+                {
+                    bToggleDriveAiming = !bToggleDriveAiming;
+                }
+                bAimNow = bToggleDriveAiming;
+            }
+            else
+            {
+                bToggleDriveAiming = false;
+                bAimNow = DemonActionDown(PC, InputOpt, DemonInput::Aim);
+            }
             if (bAimNow != bDriveAiming)
             {
                 bDriveAiming = bAimNow;
@@ -499,6 +539,7 @@ void ADemonCar::Tick(float DeltaSeconds)
              DemonActionPressed(PC, InputOpt, DemonInput::ExitVehicle)) && ToggleCooldown <= 0.0f && Driver)
         {
             bDriveAiming = false;
+            bToggleDriveAiming = false;
             // Step out beside the car (driver's side) instead of teleporting
             // back to where the player got in.
             const FVector CarLoc = GetActorLocation();
@@ -532,6 +573,23 @@ void ADemonCar::Tick(float DeltaSeconds)
         {
             LookIdleTimer += DeltaSeconds;
         }
+        // Gamepad right stick orbits the chase camera.
+        const float PadRX = PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX);
+        const float PadRY = PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY);
+        const float PadMag = FMath::Sqrt(PadRX * PadRX + PadRY * PadRY);
+        if (PadMag > 0.22f)
+        {
+            const float Norm = FMath::Clamp((PadMag - 0.22f) / 0.78f, 0.0f, 1.0f) / PadMag;
+            const float DriveSens = DriveGS ? DriveGS->Campaign.MouseSensitivity : 1.0f;
+            const float DriveInvertY = (DriveGS && DriveGS->Campaign.bInvertY) ? -1.0f : 1.0f;
+            OrbitYaw = FMath::Clamp(OrbitYaw - PadRX * Norm * 120.0f * DeltaSeconds * DriveSens, -150.0f, 150.0f);
+            OrbitPitch = FMath::Clamp(OrbitPitch + PadRY * Norm * 90.0f * DeltaSeconds * DriveSens * DriveInvertY, -18.0f, 30.0f);
+            LookIdleTimer = 0.0f;
+            if (DriveGS)
+            {
+                DriveGS->bUsingGamepad = true;
+            }
+        }
         const float Wheel = PC->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
         if (FMath::Abs(Wheel) > 0.01f)
         {
@@ -558,6 +616,10 @@ void ADemonCar::Tick(float DeltaSeconds)
             const float DriveFOV = FMath::Max(55.0f, BaseFOV - 4.0f);
             const float AimFOV = FMath::Max(55.0f, BaseFOV - 18.0f);
             Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bDriveAiming ? AimFOV : DriveFOV, DeltaSeconds, 8.0f));
+            const float Brightness = InputOpt ? InputOpt->Brightness : 1.0f;
+            Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
+            Camera->PostProcessSettings.AutoExposureBias = (Brightness - 1.0f) * 2.5f;
+            Camera->PostProcessBlendWeight = 1.0f;
         }
     }
     if (AutoDriveTime > 0.0f)

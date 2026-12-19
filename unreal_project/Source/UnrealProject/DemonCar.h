@@ -92,6 +92,7 @@ private:
     bool bWrecked = false;
     bool bExploded = false;
     bool bDriveAiming = false;
+    bool bToggleDriveAiming = false;
 
     /** Looping engine / siren / radio audio components (created lazily). */
     UPROPERTY()

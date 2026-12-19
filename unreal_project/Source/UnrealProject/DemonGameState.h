@@ -42,11 +42,29 @@ public:
     /** Pause/settings menu state (0 = gameplay, 1 = pause, 2 = settings, 3 = controls). */
     int32 MenuScreen = 0;
     int32 MenuIndex = 0;
+    int32 MenuParent = 1;        // screen to return to from Settings/Controls (Pause=1, Title=7)
+    int32 ControlsPage = 0;      // 0 keyboard/mouse, 1 gamepad
     bool bSettingsDirty = false;
     bool bRebinding = false;
     int32 RebindAction = -1;
     FString MenuNotice;
     float MenuNoticeUntil = 0.0f;
+
+    /** Save slots: 1 = DemonsSave.json (legacy), 2/3 = DemonsSave_SlotN.json. */
+    int32 ActiveSaveSlot = 1;
+    FString SaveSlotSummaries[3];
+    void RefreshSaveSlotSummaries();
+
+    /** Runtime input/accessibility helpers (not persisted). */
+    bool bUsingGamepad = false;
+    FString SubtitleText;
+    float SubtitleUntil = 0.0f;
+
+    void ShowSubtitle(const FString& InText, float NowSeconds, float Seconds = 4.0f)
+    {
+        SubtitleText = InText;
+        SubtitleUntil = NowSeconds + Seconds;
+    }
 
     bool IsMenuOpen() const { return MenuScreen != 0; }
 
@@ -74,16 +92,31 @@ public:
         Campaign.WantedLevel = FMath::Clamp(Campaign.WantedLevel + Amount, 0, 5);
     }
 
-    /** Save file path: <Project>/Saved/DemonsSave.json (DEMON_SAVE_PATH env
-     *  overrides it for isolated test runs). */
-    static FString DefaultSavePath()
+    /** Save file path for a slot (1..3). Slot 1 keeps the legacy
+     *  DemonsSave.json name; DEMON_SAVE_PATH overrides every slot for tests. */
+    static FString SavePathForSlot(int32 Slot)
     {
         const FString Override = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_SAVE_PATH"));
         if (!Override.IsEmpty())
         {
             return Override;
         }
-        return FPaths::ProjectSavedDir() / TEXT("DemonsSave.json");
+        const int32 Clamped = FMath::Clamp(Slot, 1, 3);
+        if (Clamped == 1)
+        {
+            return FPaths::ProjectSavedDir() / TEXT("DemonsSave.json");
+        }
+        return FPaths::ProjectSavedDir() / FString::Printf(TEXT("DemonsSave_Slot%d.json"), Clamped);
+    }
+
+    static FString DefaultSavePath()
+    {
+        return SavePathForSlot(1);
+    }
+
+    FString CurrentSavePath() const
+    {
+        return SavePathForSlot(ActiveSaveSlot);
     }
 
     UFUNCTION(BlueprintCallable, Category = "Demons")

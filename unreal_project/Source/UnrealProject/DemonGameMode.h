@@ -248,12 +248,29 @@ protected:
     /** Apply persisted display options (window mode/resolution/vsync/quality)
      *  through UGameUserSettings; skipped for nullrhi/unattended test runs. */
     void ApplyDisplaySettings(const FDemonCampaign& Campaign, bool bWindowChanged);
+    /** Apply master/music/sfx volumes and update live ambience volume. */
+    void ApplyAudioSettings(const FDemonCampaign& Campaign);
     /** Persist settings/progression when leaving settings or closing pause. */
     void SaveSettingsIfDirty(class APlayerController* PC, class ADemonGameState* GS);
     /** Rebind one action to NewKey (swapping on conflict), update notices + save flag. */
     bool TryRebindAction(class APlayerController* PC, class ADemonGameState* GS, int32 Action, const FKey& NewKey);
+    bool TryRebindGamepadAction(class APlayerController* PC, class ADemonGameState* GS, int32 Action, const FKey& NewKey);
     void PrimeMenuKeyStates(class APlayerController* PC);
     void HandleRebindInput(class APlayerController* PC, class ADemonGameState* GS);
+
+    /** Title screen + save slots. */
+    bool bTitlePending = false;
+    void OpenTitleMenu(class APlayerController* PC);
+    void OpenSaveSlots(class APlayerController* PC);
+    void LoadSlotAndStart(int32 Slot, class APawn* Player, class APlayerController* PC);
+    void StartNewGameInSlot(int32 Slot, class APawn* Player, class APlayerController* PC);
+    bool SaveSlotExists(int32 Slot) const;
+    FString DescribeSaveSlot(int32 Slot) const;
+    int32 TitleTestPhase = 0;
+    float TitleTestTimer = 0.0f;
+    int32 TitleTestChecks = 0;
+    FString TitleTestFail;
+    void DriveTitleTest(class APawn* Player, class APlayerController* PC, float Dt);
     /** Edge-detected key polling (works while the world is paused, unlike
      *  PlayerController::WasInputKeyJustPressed which can stick during pause). */
     bool MenuKeyJustPressed(class APlayerController* PC, const FKey& Key);

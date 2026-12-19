@@ -408,7 +408,8 @@ void ADemonCharacter::Tick(float DeltaSeconds)
     }
     UCharacterMovementComponent* Move = GetCharacterMovement();
     const FDemonCampaign* InputOpt = nullptr;
-    if (ADemonGameState* InputGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr)
+    ADemonGameState* InputGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr;
+    if (InputGS)
     {
         InputOpt = &InputGS->Campaign;
     }
@@ -469,6 +470,31 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         LookIdleTime += DeltaSeconds;
     }
 
+    // Gamepad right stick camera look (with radial deadzone).
+    {
+        const float PadRX = PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX);
+        const float PadRY = PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY);
+        const float PadMag = FMath::Sqrt(PadRX * PadRX + PadRY * PadRY);
+        if (PadMag > 0.22f)
+        {
+            const float Norm = FMath::Clamp((PadMag - 0.22f) / 0.78f, 0.0f, 1.0f) / PadMag;
+            const float LX = PadRX * Norm;
+            const float LY = PadRY * Norm;
+            float LookSens = InputOpt ? InputOpt->MouseSensitivity : 1.0f;
+            const float InvertY = (InputOpt && InputOpt->bInvertY) ? -1.0f : 1.0f;
+            FRotator CR = PC->GetControlRotation();
+            CR.Yaw += LX * 150.0f * DeltaSeconds * LookSens;
+            CR.Pitch = FMath::Clamp(CR.Pitch + LY * 110.0f * DeltaSeconds * LookSens * InvertY, -68.0f, 28.0f);
+            CR.Roll = 0.0f;
+            PC->SetControlRotation(CR);
+            LookIdleTime = 0.0f;
+            if (InputGS)
+            {
+                InputGS->bUsingGamepad = true;
+            }
+        }
+    }
+
     // Mouse wheel zooms the third-person camera in/out.
     const float Wheel = PC->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
     if (FMath::Abs(Wheel) > 0.01f)
@@ -478,8 +504,21 @@ void ADemonCharacter::Tick(float DeltaSeconds)
     }
 
     // Aim: shoulder-camera zoom, character turns to face the camera and
-    // strafes. Sprint and jump use the remappable bindings.
-    const bool bAiming = DemonActionDown(PC, InputOpt, DemonInput::Aim);
+    // strafes. Toggle-aim option latches on press instead of hold.
+    bool bAiming = false;
+    if (InputOpt && InputOpt->bToggleAim)
+    {
+        if (DemonActionPressed(PC, InputOpt, DemonInput::Aim))
+        {
+            bToggleAiming = !bToggleAiming;
+        }
+        bAiming = bToggleAiming;
+    }
+    else
+    {
+        bToggleAiming = false;
+        bAiming = DemonActionDown(PC, InputOpt, DemonInput::Aim);
+    }
     bAimingState = bAiming;
     if (bAiming != bWasAiming)
     {
@@ -502,6 +541,10 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         const float BaseFOV = InputOpt ? InputOpt->FieldOfView : 90.0f;
         const float AimFOV = FMath::Max(55.0f, BaseFOV - 12.0f);
         Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bAiming ? AimFOV : BaseFOV, DeltaSeconds, 8.0f));
+        const float Brightness = InputOpt ? InputOpt->Brightness : 1.0f;
+        Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
+        Camera->PostProcessSettings.AutoExposureBias = (Brightness - 1.0f) * 2.5f;
+        Camera->PostProcessBlendWeight = 1.0f;
     }
     if (Move)
     {
@@ -509,11 +552,33 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         Move->bOrientRotationToMovement = !bAiming;
     }
 
-    // ---- Movement: camera-relative move keys; character turns to travel (or faces camera while aiming) ----
-    const float Forward = (DemonActionDown(PC, InputOpt, DemonInput::Forward) ? 1.0f : 0.0f) -
-                          (DemonActionDown(PC, InputOpt, DemonInput::Back) ? 1.0f : 0.0f);
-    const float Right = (DemonActionDown(PC, InputOpt, DemonInput::Right) ? 1.0f : 0.0f) -
-                        (DemonActionDown(PC, InputOpt, DemonInput::Left) ? 1.0f : 0.0f);
+    // ---- Movement: camera-relative move keys + gamepad left stick ----
+    auto Dead = [](float V)
+    {
+        const float D = 0.22f;
+        return FMath::Abs(V) < D ? 0.0f : FMath::Clamp((V - FMath::Sign(V) * D) / (1.0f - D), -1.0f, 1.0f);
+    };
+    const float PadMoveX = Dead(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX));
+    const float PadMoveY = Dead(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY));
+    const float Forward = FMath::Clamp((DemonActionDown(PC, InputOpt, DemonInput::Forward) ? 1.0f : 0.0f) -
+                                       (DemonActionDown(PC, InputOpt, DemonInput::Back) ? 1.0f : 0.0f) + PadMoveY, -1.0f, 1.0f);
+    const float Right = FMath::Clamp((DemonActionDown(PC, InputOpt, DemonInput::Right) ? 1.0f : 0.0f) -
+                                     (DemonActionDown(PC, InputOpt, DemonInput::Left) ? 1.0f : 0.0f) + PadMoveX, -1.0f, 1.0f);
+    if (InputGS)
+    {
+        if (!FMath::IsNearlyZero(PadMoveX) || !FMath::IsNearlyZero(PadMoveY))
+        {
+            InputGS->bUsingGamepad = true;
+        }
+        else if (!FMath::IsNearlyZero(MouseX) || !FMath::IsNearlyZero(MouseY) ||
+                 PC->IsInputKeyDown(DemonActionKey(InputOpt, DemonInput::Forward)) ||
+                 PC->IsInputKeyDown(DemonActionKey(InputOpt, DemonInput::Back)) ||
+                 PC->IsInputKeyDown(DemonActionKey(InputOpt, DemonInput::Left)) ||
+                 PC->IsInputKeyDown(DemonActionKey(InputOpt, DemonInput::Right)))
+        {
+            InputGS->bUsingGamepad = false;
+        }
+    }
     if (FMath::Abs(Forward) > 0.0f || FMath::Abs(Right) > 0.0f)
     {
         const FRotator ControlYaw(0.0f, PC->GetControlRotation().Yaw, 0.0f);

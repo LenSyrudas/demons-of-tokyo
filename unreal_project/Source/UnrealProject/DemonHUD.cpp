@@ -61,12 +61,21 @@ void ADemonHUD::DrawHUD()
         return;
     }
 
-    const float W = (float)Canvas->SizeX;
-    const float H = (float)Canvas->SizeY;
     const FDemonCampaign& C = GS->Campaign;
+    const float UIScale = FMath::Clamp(C.UIScale, 0.8f, 1.3f);
+    const bool bScaled = !FMath::IsNearlyEqual(UIScale, 1.0f, 0.001f);
+    if (bScaled && Canvas->Canvas)
+    {
+        FMatrix ScaleM = FMatrix::Identity;
+        ScaleM.M[0][0] = UIScale;
+        ScaleM.M[1][1] = UIScale;
+        Canvas->Canvas->PushRelativeTransform(ScaleM);
+    }
+    const float W = (float)Canvas->SizeX / UIScale;
+    const float H = (float)Canvas->SizeY / UIScale;
 
-    auto Text = [this, Font](float X, float Y, const FString& Str, const FLinearColor& Color,
-                             bool bCentered = false, bool bRight = false)
+    auto Text = [this, Font, &C](float X, float Y, const FString& Str, const FLinearColor& Color,
+                                 bool bCentered = false, bool bRight = false)
     {
         float TW = 0.0f, TH = 0.0f;
         Canvas->TextSize(Font, Str, TW, TH);
@@ -79,7 +88,8 @@ void ADemonHUD::DrawHUD()
         {
             PX = X - TW;
         }
-        FCanvasTextItem Item(FVector2D(PX, Y), FText::FromString(Str), Font, Color);
+        FCanvasTextItem Item(FVector2D(PX, Y), FText::FromString(Str), Font,
+                             DemonAccessibility::AdjustColor(Color, C.ColorblindMode));
         if (bCentered || bRight)
         {
             Item.bCentreX = false;
@@ -100,6 +110,9 @@ void ADemonHUD::DrawHUD()
                                    : (GS->ActiveMarkerWorld.IsZero() ? FVector::ZeroVector
                                                                      : FVector(GS->ActiveMarkerWorld.X, GS->ActiveMarkerWorld.Y, 0.0f));
 
+    const bool bTitleScreen = GS->MenuScreen == DemonMenu::Title || GS->MenuScreen == DemonMenu::SaveSlots;
+    if (!bTitleScreen)
+    {
     // ---------------- Damage feedback: red hurt vignette + low-health pulse ----------------
     {
         const float Low = (StatsChar && Health < MaxHp * 0.35f && Health > 0.0f)
@@ -513,15 +526,34 @@ void ADemonHUD::DrawHUD()
     // ---------------- Bottom-centre control hint (dim) ----------------
     if (C.bShowHints && GS->MenuScreen == DemonMenu::None)
     {
-        auto Bound = [&C](int32 Action) { return DemonInput::KeyLabel(DemonInput::KeyFor(C.KeyBindings, Action)); };
-        const FString Hint = FString::Printf(
-            TEXT("%s%s%s%s move/drive  %s jump/handbrake  %s aim  %s shoot/punch  %s melee  %s reload  %s%s enter/exit  %s shop  %s jobs  %s map  %s pause"),
-            *Bound(DemonInput::Forward), *Bound(DemonInput::Back), *Bound(DemonInput::Left), *Bound(DemonInput::Right),
-            *Bound(DemonInput::Jump), *Bound(DemonInput::Aim), *Bound(DemonInput::Fire), *Bound(DemonInput::Melee),
-            *Bound(DemonInput::Reload), *Bound(DemonInput::Interact), *Bound(DemonInput::ExitVehicle),
-            *Bound(DemonInput::Shop), *Bound(DemonInput::SideJobs), *Bound(DemonInput::CityMap), *Bound(DemonInput::Pause));
+        FString Hint;
+        if (GS->bUsingGamepad)
+        {
+            Hint = TEXT("LS move/drive  A jump/handbrake  LT aim  RT fire  B melee  Y reload  X interact  R3 exit  D-LEFT shop  D-RIGHT jobs  D-UP map  START pause");
+        }
+        else
+        {
+            auto Bound = [&C](int32 Action) { return DemonInput::KeyLabel(DemonInput::KeyFor(C.KeyBindings, Action)); };
+            Hint = FString::Printf(
+                TEXT("%s%s%s%s move/drive  %s jump/handbrake  %s aim  %s shoot/punch  %s melee  %s reload  %s%s enter/exit  %s shop  %s jobs  %s map  %s pause"),
+                *Bound(DemonInput::Forward), *Bound(DemonInput::Back), *Bound(DemonInput::Left), *Bound(DemonInput::Right),
+                *Bound(DemonInput::Jump), *Bound(DemonInput::Aim), *Bound(DemonInput::Fire), *Bound(DemonInput::Melee),
+                *Bound(DemonInput::Reload), *Bound(DemonInput::Interact), *Bound(DemonInput::ExitVehicle),
+                *Bound(DemonInput::Shop), *Bound(DemonInput::SideJobs), *Bound(DemonInput::CityMap), *Bound(DemonInput::Pause));
+        }
         Text(W * 0.5f, H - 26.0f, Hint, FLinearColor(0.65f, 0.78f, 0.95f, 0.75f), true);
     }
+
+    // ---------------- Subtitles / radio captions ----------------
+    if (C.bSubtitles && !GS->SubtitleText.IsEmpty() && World->GetRealTimeSeconds() < GS->SubtitleUntil)
+    {
+        const float TW = 0.0f, TH = 24.0f;
+        (void)TW;
+        DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.55f), W * 0.5f - 230.0f, H - 74.0f, 460.0f, 26.0f);
+        Text(W * 0.5f, H - 70.0f, GS->SubtitleText, FLinearColor(0.95f, 0.95f, 0.82f, 0.98f), true);
+        (void)TH;
+    }
+    } // !bTitleScreen
 
     // ---------------- Pause / Settings / Controls overlay ----------------
     if (GS->MenuScreen != DemonMenu::None)
@@ -530,8 +562,8 @@ void ADemonHUD::DrawHUD()
         const int32 Items = DemonMenu::ItemCountFor(Screen);
         const DemonMenu::FRect P = DemonMenu::PanelRect(W, H, Screen);
 
-        auto MText = [this, Font](float X, float Y, const FString& Str, const FLinearColor& Col,
-                                          float Scale = 1.0f, bool bCentered = false, bool bRight = false)
+        auto MText = [this, Font, &C](float X, float Y, const FString& Str, const FLinearColor& Col,
+                                      float Scale = 1.0f, bool bCentered = false, bool bRight = false)
         {
             float TW = 0.0f, TH = 0.0f;
             Canvas->TextSize(Font, Str, TW, TH);
@@ -544,13 +576,15 @@ void ADemonHUD::DrawHUD()
             {
                 PX = X - TW * Scale;
             }
-            FCanvasTextItem Item(FVector2D(PX, Y), FText::FromString(Str), Font, Col);
+            FCanvasTextItem Item(FVector2D(PX, Y), FText::FromString(Str), Font,
+                                 DemonAccessibility::AdjustColor(Col, C.ColorblindMode));
             Item.Scale = FVector2D(Scale, Scale);
             Canvas->DrawItem(Item);
         };
 
         // Dim the world behind the panel; panel with dark fill + gold accents.
-        DrawRect(FLinearColor(0.01f, 0.014f, 0.028f, 0.74f), 0.0f, 0.0f, W, H);
+        const float DimAlpha = (Screen == DemonMenu::Title || Screen == DemonMenu::SaveSlots) ? 0.88f : 0.74f;
+        DrawRect(FLinearColor(0.01f, 0.014f, 0.028f, DimAlpha), 0.0f, 0.0f, W, H);
         DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.55f), P.X + 7.0f, P.Y + 9.0f, P.W, P.H);
         DrawRect(FLinearColor(0.03f, 0.042f, 0.072f, 0.98f), P.X, P.Y, P.W, P.H);
         DrawRect(FLinearColor(1.0f, 0.78f, 0.18f, 0.95f), P.X, P.Y, P.W, 3.0f);
@@ -610,6 +644,16 @@ void ADemonHUD::DrawHUD()
                                        DemonWorld::MapSizeKm, DemonWorld::MapSizeKm, OpenDistricts,
                                        C.Chapters.Num(), DemonWorld::FastTravelCost);
         }
+        else if (Screen == DemonMenu::Title)
+        {
+            Title = TEXT("DEMONS OF TOKYO");
+            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.4.0"), GS->ActiveSaveSlot);
+        }
+        else if (Screen == DemonMenu::SaveSlots)
+        {
+            Title = TEXT("SAVE SLOTS");
+            Subtitle = TEXT("SELECT A SLOT TO LOAD OR START A NEW GAME");
+        }
         MText(W * 0.5f, P.Y + 18.0f, Title, FLinearColor(1.0f, 0.84f, 0.22f, 1.0f), 1.9f, true);
         MText(W * 0.5f, P.Y + 76.0f, Subtitle, FLinearColor(0.72f, 0.80f, 0.92f, 0.95f), 0.88f, true);
         DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.55f), P.X + 36.0f, P.Y + 108.0f, P.W - 72.0f, 1.5f);
@@ -624,35 +668,68 @@ void ADemonHUD::DrawHUD()
         else if (Screen == DemonMenu::Settings)
         {
             const FDemonCampaign& Opt = GS->Campaign;
-            Labels = {TEXT("MOUSE SENSITIVITY"), TEXT("INVERT Y"), TEXT("DIFFICULTY"), TEXT("MASTER VOLUME"),
-                      TEXT("HUD HINTS"), TEXT("DISPLAY MODE"), TEXT("RESOLUTION"), TEXT("VSYNC"),
-                      TEXT("GRAPHICS QUALITY"), TEXT("FIELD OF VIEW"), TEXT("BACK")};
+            Labels = {TEXT("MOUSE SENSITIVITY"), TEXT("INVERT Y"), TEXT("TOGGLE AIM"), TEXT("DIFFICULTY"),
+                      TEXT("MASTER VOLUME"), TEXT("MUSIC VOLUME"), TEXT("SFX VOLUME"), TEXT("HUD HINTS"),
+                      TEXT("SUBTITLES"), TEXT("DISPLAY MODE"), TEXT("RESOLUTION"), TEXT("VSYNC"),
+                      TEXT("GRAPHICS QUALITY"), TEXT("FIELD OF VIEW"), TEXT("BRIGHTNESS"), TEXT("COLORBLIND MODE"),
+                      TEXT("UI SCALE"), TEXT("BACK")};
             Values.Add(FString::Printf(TEXT("< %.1fx >"), Opt.MouseSensitivity));
             Values.Add(Opt.bInvertY ? TEXT("< ON >") : TEXT("< OFF >"));
+            Values.Add(Opt.bToggleAim ? TEXT("< ON >") : TEXT("< OFF >"));
             Values.Add(FString::Printf(TEXT("< %s >"), *DemonMenu::DifficultyLabel(Opt.Difficulty)));
             Values.Add(FString::Printf(TEXT("< %d%% >"), FMath::RoundToInt(Opt.MasterVolume * 100.0f)));
+            Values.Add(FString::Printf(TEXT("< %d%% >"), FMath::RoundToInt(Opt.MusicVolume * 100.0f)));
+            Values.Add(FString::Printf(TEXT("< %d%% >"), FMath::RoundToInt(Opt.SfxVolume * 100.0f)));
             Values.Add(Opt.bShowHints ? TEXT("< ON >") : TEXT("< OFF >"));
+            Values.Add(Opt.bSubtitles ? TEXT("< ON >") : TEXT("< OFF >"));
             Values.Add(FString::Printf(TEXT("< %s >"), DemonDisplay::WindowModeLabel(Opt.WindowMode)));
             Values.Add(FString::Printf(TEXT("< %s >"), *DemonDisplay::ResolutionLabel(Opt.ResolutionIndex)));
             Values.Add(Opt.bVSync ? TEXT("< ON >") : TEXT("< OFF >"));
             Values.Add(FString::Printf(TEXT("< %s >"), DemonDisplay::QualityLabel(Opt.GraphicsQuality)));
             Values.Add(FString::Printf(TEXT("< %.0f DEG >"), Opt.FieldOfView));
+            Values.Add(FString::Printf(TEXT("< %d%% >"), FMath::RoundToInt(Opt.Brightness * 100.0f)));
+            Values.Add(FString::Printf(TEXT("< %s >"), DemonAccessibility::ColorblindLabel(Opt.ColorblindMode)));
+            Values.Add(FString::Printf(TEXT("< %d%% >"), FMath::RoundToInt(Opt.UIScale * 100.0f)));
             Values.Add(TEXT(""));
         }
         else if (Screen == DemonMenu::Controls)
         {
+            const bool bPadPage = GS->ControlsPage == 1;
             Labels.Reserve(DemonMenu::ControlsItemCount);
             Values.Reserve(DemonMenu::ControlsItemCount);
             for (int32 i = 0; i < DemonInput::ActionCount; ++i)
             {
                 Labels.Add(FString(DemonInput::ActionName(i)));
                 const bool bCapturing = GS->bRebinding && GS->RebindAction == i;
-                Values.Add(bCapturing ? FString(TEXT("PRESS KEY..."))
-                                      : DemonInput::KeyLabel(DemonInput::KeyFor(C.KeyBindings, i)));
+                const FKey Key = bPadPage ? DemonInput::GamepadKeyFor(C.GamepadBindings, i)
+                                          : DemonInput::KeyFor(C.KeyBindings, i);
+                Values.Add(bCapturing ? FString(TEXT("PRESS KEY...")) : DemonInput::KeyLabel(Key));
             }
-            Labels.Add(TEXT("RESET TO DEFAULTS"));
+            Labels.Add(TEXT("BINDING PAGE"));
+            Values.Add(bPadPage ? TEXT("< GAMEPAD >") : TEXT("< KEYBOARD / MOUSE >"));
+            Labels.Add(TEXT("RESET DEFAULTS"));
             Values.Add(TEXT(""));
             Labels.Add(TEXT("BACK"));
+            Values.Add(TEXT(""));
+        }
+        else if (Screen == DemonMenu::Title)
+        {
+            const int32 SlotIdx = FMath::Clamp(GS->ActiveSaveSlot, 1, 3) - 1;
+            const bool bHasSave = GS->SaveSlotSummaries[SlotIdx] != TEXT("EMPTY");
+            Labels = {TEXT("CONTINUE"), TEXT("NEW GAME"), TEXT("SAVE SLOTS"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("QUIT TO DESKTOP")};
+            Values.Init(FString(), 6);
+            Values[0] = FString::Printf(TEXT("SLOT %d  %s"), GS->ActiveSaveSlot, bHasSave ? TEXT("SAVED") : TEXT("EMPTY"));
+            Values[1] = FString::Printf(TEXT("SLOT %d"), GS->ActiveSaveSlot);
+            Values[2] = TEXT("3 SLOTS");
+        }
+        else if (Screen == DemonMenu::SaveSlots)
+        {
+            Labels = {TEXT("SLOT 1"), TEXT("SLOT 2"), TEXT("SLOT 3"), TEXT("BACK")};
+            for (int32 i = 0; i < 3; ++i)
+            {
+                const FString Summary = GS->SaveSlotSummaries[i];
+                Values.Add((i + 1) == GS->ActiveSaveSlot ? FString::Printf(TEXT("ACTIVE  %s"), *Summary) : Summary);
+            }
             Values.Add(TEXT(""));
         }
         else if (Screen == DemonMenu::Shop)
@@ -873,17 +950,44 @@ void ADemonHUD::DrawHUD()
         }
         }
 
-        const FString Footer = (Screen == DemonMenu::Pause)
-            ? TEXT("W/S or Mouse: Select    Enter / Click: Confirm    Esc / P: Resume")
-            : (Screen == DemonMenu::Map
-                   ? TEXT("W/S or A/D: Select District    Enter: Set / Clear Waypoint    T: Fast Travel ($150)    M: Close    Esc: Back")
-                   : (Screen == DemonMenu::Shop
-                          ? TEXT("W/S or Mouse: Select    Enter / Click: Buy    Esc or B: Back")
-                          : (Screen == DemonMenu::SideJobs
-                                 ? TEXT("W/S or Mouse: Select    Enter / Click: Start Job    Esc or J: Back")
-                                 : (Screen == DemonMenu::Controls
-                                        ? TEXT("W/S/A/D or Mouse: Select    Enter / Click: Rebind    Delete: Reset Key    Esc: Back")
-                                        : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back")))));
+        FString Footer;
+        if (GS->bUsingGamepad)
+        {
+            if (Screen == DemonMenu::Title || Screen == DemonMenu::SaveSlots)
+            {
+                Footer = TEXT("D-PAD: Select    A: Confirm    B: Back");
+            }
+            else if (Screen == DemonMenu::Controls)
+            {
+                Footer = TEXT("D-PAD: Select    A: Rebind / Change Page    Y: Reset Key    B: Back");
+            }
+            else if (Screen == DemonMenu::Settings)
+            {
+                Footer = TEXT("D-PAD: Select / Adjust    A: Confirm    B: Back");
+            }
+            else
+            {
+                Footer = TEXT("D-PAD: Select    A: Confirm    B: Back / Resume");
+            }
+        }
+        else
+        {
+            Footer = (Screen == DemonMenu::Pause)
+                ? TEXT("W/S or Mouse: Select    Enter / Click: Confirm    Esc / P: Resume")
+                : (Screen == DemonMenu::Map
+                       ? TEXT("W/S or A/D: Select District    Enter: Set / Clear Waypoint    T: Fast Travel ($150)    M: Close    Esc: Back")
+                       : (Screen == DemonMenu::Shop
+                              ? TEXT("W/S or Mouse: Select    Enter / Click: Buy    Esc or B: Back")
+                              : (Screen == DemonMenu::SideJobs
+                                     ? TEXT("W/S or Mouse: Select    Enter / Click: Start Job    Esc or J: Back")
+                                     : (Screen == DemonMenu::Title
+                                            ? TEXT("W/S or Mouse: Select    Enter / Click: Confirm")
+                                            : (Screen == DemonMenu::SaveSlots
+                                                   ? TEXT("W/S or Mouse: Select Slot    Enter / Click: Load / New Game    Esc: Back")
+                                                   : (Screen == DemonMenu::Controls
+                                                          ? TEXT("W/S/A/D or Mouse: Select    Enter / Click: Rebind / Change Page    Delete: Reset Key    Esc: Back")
+                                                          : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back")))))));
+        }
         MText(W * 0.5f, P.Y + P.H - 44.0f, Footer, FLinearColor(0.62f, 0.72f, 0.86f, 0.9f), 0.72f, true);
 
         if (!GS->MenuNotice.IsEmpty() && World->GetRealTimeSeconds() < GS->MenuNoticeUntil)
@@ -900,5 +1004,9 @@ void ADemonHUD::DrawHUD()
                   bFailed ? FLinearColor(1.0f, 0.35f, 0.3f, Alpha) : FLinearColor(0.32f, 1.0f, 0.52f, Alpha),
                   Screen == DemonMenu::Map ? 0.88f : 1.05f, true);
         }
+    }
+    if (bScaled && Canvas->Canvas)
+    {
+        Canvas->Canvas->PopTransform();
     }
 }

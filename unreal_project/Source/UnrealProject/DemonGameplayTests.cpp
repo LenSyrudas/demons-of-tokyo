@@ -111,8 +111,17 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
         C.bVSync = true;
         C.GraphicsQuality = 1;
         C.FieldOfView = 105.0f;
+        C.MusicVolume = 0.7f;
+        C.SfxVolume = 0.4f;
+        C.bToggleAim = true;
+        C.bSubtitles = false;
+        C.Brightness = 1.2f;
+        C.ColorblindMode = 2;
+        C.UIScale = 1.1f;
         int32 SwappedWith = INDEX_NONE;
         TestTrue(TEXT("settings: rebind fire to G"), DemonInput::RebindAction(C.KeyBindings, DemonInput::Fire, EKeys::G, SwappedWith));
+        TestTrue(TEXT("settings: rebind gamepad fire to Y"),
+                 DemonInput::RebindGamepadAction(C.GamepadBindings, DemonInput::Fire, EKeys::Gamepad_FaceButton_Top, SwappedWith));
         const FString Path = FPaths::ProjectSavedDir() / TEXT("DemonsTestSave.json");
         TestTrue(TEXT("save: writes file"), SaveDemonToFile(Path, C));
         FDemonCampaign Loaded;
@@ -134,6 +143,15 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
                  Loaded.KeyBindings.Num() == DemonInput::ActionCount &&
                  Loaded.KeyBindings[DemonInput::Fire] == EKeys::G &&
                  Loaded.KeyBindings[DemonInput::Forward] == EKeys::W);
+        TestTrue(TEXT("save: gamepad bindings restored"),
+                 Loaded.GamepadBindings.Num() == DemonInput::ActionCount &&
+                 Loaded.GamepadBindings[DemonInput::Fire] == EKeys::Gamepad_FaceButton_Top);
+        TestTrue(TEXT("save: audio/accessibility settings restored"),
+                 FMath::IsNearlyEqual(Loaded.MusicVolume, 0.7f, 0.001f) &&
+                 FMath::IsNearlyEqual(Loaded.SfxVolume, 0.4f, 0.001f) &&
+                 Loaded.bToggleAim && !Loaded.bSubtitles &&
+                 FMath::IsNearlyEqual(Loaded.Brightness, 1.2f, 0.001f) &&
+                 Loaded.ColorblindMode == 2 && FMath::IsNearlyEqual(Loaded.UIScale, 1.1f, 0.001f));
         IFileManager::Get().Delete(*Path);
     }
     return true;
@@ -158,7 +176,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
     {
         FDemonCampaign C;
         C.LoadChapters();
-        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"difficulty\":9,\"invert_y\":true,\"show_hints\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
+        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"music_volume\":-2,\"sfx_volume\":9,\"difficulty\":9,\"invert_y\":true,\"toggle_aim\":true,\"show_hints\":false,\"subtitles\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"brightness\":99,\"colorblind_mode\":99,\"ui_scale\":99,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"gamepad_bindings\":[\"Gamepad_FaceButton_Bottom\",\"NotAKey\",\"Gamepad_FaceButton_Bottom\"],\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
         TestTrue(TEXT("dirty save still parses"), ApplyDemonSave(Dirty, C));
         TestEqual(TEXT("dirty: negative money clamped"), C.Money, 0);
         TestEqual(TEXT("dirty: negative xp clamped"), C.XP, 0);
@@ -174,6 +192,12 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("dirty: vsync parsed"), C.bVSync);
         TestEqual(TEXT("dirty: graphics quality clamped"), C.GraphicsQuality, 3);
         TestTrue(TEXT("dirty: field of view clamped"), FMath::IsNearlyEqual(C.FieldOfView, 110.0f, 0.01f));
+        TestTrue(TEXT("dirty: music volume clamped"), FMath::IsNearlyEqual(C.MusicVolume, 0.0f, 0.001f));
+        TestTrue(TEXT("dirty: sfx volume clamped"), FMath::IsNearlyEqual(C.SfxVolume, 1.0f, 0.001f));
+        TestTrue(TEXT("dirty: toggle aim/subtitles parsed"), C.bToggleAim && !C.bSubtitles);
+        TestTrue(TEXT("dirty: brightness clamped"), FMath::IsNearlyEqual(C.Brightness, 1.4f, 0.001f));
+        TestEqual(TEXT("dirty: colorblind mode clamped"), C.ColorblindMode, 3);
+        TestTrue(TEXT("dirty: ui scale clamped"), FMath::IsNearlyEqual(C.UIScale, 1.3f, 0.001f));
         {
             TSet<FKey> UniqueKeys;
             bool bAllBindable = true;
@@ -187,6 +211,18 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
             TestTrue(TEXT("dirty: every binding is bindable"), bAllBindable);
             TestTrue(TEXT("dirty: first binding preserved"), C.KeyBindings.IsValidIndex(0) && C.KeyBindings[0] == EKeys::X);
             TestTrue(TEXT("dirty: invalid binding reset to default"), C.KeyBindings.IsValidIndex(2) && C.KeyBindings[2] == EKeys::A);
+        }
+        {
+            TSet<FKey> UniquePad;
+            bool bAllPadBindable = true;
+            for (const FKey& K : C.GamepadBindings)
+            {
+                UniquePad.Add(K);
+                bAllPadBindable = bAllPadBindable && DemonInput::IsBindableGamepadKey(K);
+            }
+            TestEqual(TEXT("dirty: gamepad bindings repaired to action count"), C.GamepadBindings.Num(), DemonInput::ActionCount);
+            TestEqual(TEXT("dirty: gamepad bindings unique"), UniquePad.Num(), DemonInput::ActionCount);
+            TestTrue(TEXT("dirty: every gamepad binding is bindable"), bAllPadBindable);
         }
         TestEqual(TEXT("dirty: only valid unique mission keys kept"), C.CompletedMissions.Num(), 2);
         TestTrue(TEXT("dirty: mission keys sanitized"), C.CompletedMissions.Contains(TEXT("1.1")) && C.CompletedMissions.Contains(TEXT("1.2")));
@@ -490,6 +526,31 @@ bool FDemonSimTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("display: default resolution is 1600x900"), DemonDisplay::ResolutionAt(1) == FIntPoint(1600, 900));
         TestTrue(TEXT("display: window mode labels"), FString(DemonDisplay::WindowModeLabel(1)) == TEXT("BORDERLESS"));
         TestTrue(TEXT("display: quality labels"), FString(DemonDisplay::QualityLabel(3)) == TEXT("EPIC"));
+        // Gamepad remapping + accessibility helpers.
+        TArray<FKey> Pad = DemonInput::DefaultGamepadBindings();
+        TestEqual(TEXT("gamepad: one binding per action"), Pad.Num(), DemonInput::ActionCount);
+        TestTrue(TEXT("gamepad: default jump is A"), Pad[DemonInput::Jump] == EKeys::Gamepad_FaceButton_Bottom);
+        TestTrue(TEXT("gamepad: rebind fire to Y"),
+                 DemonInput::RebindGamepadAction(Pad, DemonInput::Fire, EKeys::Gamepad_FaceButton_Top, SwappedWith));
+        TestEqual(TEXT("gamepad: reload swapped"), SwappedWith, (int32)DemonInput::Reload);
+        TestTrue(TEXT("gamepad: fire now Y and reload RT"),
+                 Pad[DemonInput::Fire] == EKeys::Gamepad_FaceButton_Top &&
+                 Pad[DemonInput::Reload] == EKeys::Gamepad_RightTrigger);
+        TestFalse(TEXT("gamepad: keyboard key rejected"), DemonInput::RebindGamepadAction(Pad, DemonInput::Aim, EKeys::G, SwappedWith));
+        TestFalse(TEXT("gamepad: analog axis rejected"), DemonInput::IsBindableGamepadKey(EKeys::Gamepad_LeftX));
+        TestTrue(TEXT("gamepad: trigger button accepted"), DemonInput::IsBindableGamepadKey(EKeys::Gamepad_LeftTrigger));
+        TestTrue(TEXT("gamepad: labels short"), DemonInput::KeyLabel(EKeys::Gamepad_FaceButton_Bottom) == TEXT("PAD A"));
+        DemonInput::ResetGamepadBindings(Pad);
+        TestTrue(TEXT("gamepad: reset restores fire RT"), Pad[DemonInput::Fire] == EKeys::Gamepad_RightTrigger);
+        {
+            const FLinearColor Red(1.0f, 0.0f, 0.0f, 1.0f);
+            TestTrue(TEXT("accessibility: colorblind off leaves color"), DemonAccessibility::AdjustColor(Red, 0) == Red);
+            const FLinearColor Fixed = DemonAccessibility::AdjustColor(Red, 1);
+            TestTrue(TEXT("accessibility: colorblind mode remaps color"), !FMath::IsNearlyEqual(Fixed.R, Red.R) ||
+                                                                        !FMath::IsNearlyEqual(Fixed.G, Red.G) ||
+                                                                        !FMath::IsNearlyEqual(Fixed.B, Red.B));
+            TestTrue(TEXT("accessibility: labels populated"), FString(DemonAccessibility::ColorblindLabel(2)) == TEXT("PROTANOPIA"));
+        }
     }
 
     // --- Explicit (data-driven) race checkpoints ---

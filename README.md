@@ -12,19 +12,24 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Vehicles & drive-by combat** — drive, handbrake, carjack/enter/exit, vehicle damage, explosions and wrecks; while driving use `RMB` to aim, `LMB` to fire from the driver window with soft auto-aim, `1–4`/`Tab` to switch weapons and `R` to reload.
 - **Enemy archetypes & bosses** — civilians, yakuza, racers, corporate spies and the final boss with LOS/standoff/strafe/accuracy AI, 50% boss enrage, guard summons and defend-area waves.
 - **Police, panic & loot** — wanted levels and police pursuit/BUSTED, gunfire panic for pedestrians, kill cash/XP/ammo drops and mission resupply.
-- **Pause menu & settings** — Resume, Settings, Controls, Save Game and Quit to Desktop. Gameplay options: mouse sensitivity, invert Y, difficulty, master volume, HUD hints. Display options: windowed/borderless/fullscreen, five resolutions (1280×720 to 3840×2160), VSync, graphics quality (Low/Medium/High/Epic) and field of view (75–110°). The Controls screen rebinds all 21 gameplay actions (movement, combat, weapons, interact/exit, shop/jobs/map/pause), swaps conflicting keys, resets a key with Delete or all keys to defaults, and persists bindings and display options across reloads.
+- **Title screen & save slots** — boots into a title menu with Continue, New Game, Save Slots (3 independent slots with chapter/money/mission summaries), Settings, Controls and Quit. New Game wipes the selected slot; loading a slot restores progress and applies its settings.
+- **Pause menu & settings** — Resume, Settings, Controls, Save Game and Quit to Desktop. Gameplay options: mouse sensitivity, invert Y, toggle aim, difficulty, master/music/SFX volume, HUD hints and subtitles. Display options: windowed/borderless/fullscreen, five resolutions (1280×720 to 3840×2160), VSync, graphics quality (Low/Medium/High/Epic), field of view (75–110°), brightness, colorblind modes (Deuteranopia/Protanopia/Tritanopia) and UI scale (80–130%). The Controls screen has Keyboard/Mouse and Gamepad binding pages for all 21 gameplay actions, swaps conflicting inputs, resets a binding with Delete or the current page to defaults, and persists everything across reloads.
+- **Gamepad support** — controller detection switches HUD prompts; left/right sticks drive movement and camera, triggers aim/fire, A jumps/handbrakes, B melees, X interacts, Y reloads, LB sprints, RB cycles weapons, D-pad opens shop/jobs/map, Start pauses; gamepad menu navigation uses D-pad/stick, A confirm, B back. Every action is remappable on the Gamepad binding page.
 - **Real assets** — CC0/CC-BY models, mocap animation library, Poly Haven HDRI sky, ambientCG-based world materials and Kenney particles. See [ASSET_CREDITS.md](ASSET_CREDITS.md).
 - **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path and hidden volumetric-fog cost. Packaged Shipping build measures ~349–425 fps (zone 1) and ~433–539 fps (zone 5) at 1600×900 on the reference machine.
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.3.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.3.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.4.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.4.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
+3. Pick Continue, New Game or a Save Slot from the title screen.
 
-The save file is written to:
+Save files are written to:
 
 ```
-%LOCALAPPDATA%\UnrealProject\Saved\DemonsSave.json
+%LOCALAPPDATA%\UnrealProject\Saved\DemonsSave.json          (Slot 1)
+%LOCALAPPDATA%\UnrealProject\Saved\DemonsSave_Slot2.json    (Slot 2)
+%LOCALAPPDATA%\UnrealProject\Saved\DemonsSave_Slot3.json    (Slot 3)
 ```
 
 Saves are written atomically with a previous-good `.bak` copy; if the primary is corrupted, the game falls back to the backup, repairs the primary and logs the recovery.
@@ -49,13 +54,14 @@ Saves are written atomically with a previous-good `.bak` copy; if the primary is
 | City map | `M` (or Pause → City Map): W/S/A/D select district, Enter waypoint, T fast travel ($150) |
 | Pause menu | `P` or `Esc` |
 | Menu navigation | `W/S` or arrow keys, `Enter`/`Space`, mouse |
-| Rebind controls | Pause → Controls: select action, `Enter`/click, press new key; `Esc` cancels; `Delete` resets key |
+| Rebind controls | Pause → Controls: choose Binding Page (Keyboard/Mouse or Gamepad), select action, `Enter`/click, press new key/button; `Esc`/View cancels; `Delete` resets key |
+| Gamepad | Left stick move/drive, right stick camera, LT aim, RT fire, A jump/handbrake, B melee, X interact, Y reload, LB sprint, RB next weapon, D-pad shop/jobs/map, Start pause |
 
 ## Save & settings hardening
 
 - Atomic save: serialize → write + verify `.tmp` → rotate a valid primary to `.bak` → replace primary.
-- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/volume/difficulty/display mode/resolution/quality/FOV/armor/vital rank/side-job count, validates/dedupes completed mission keys, sanitizes owned weapons/ammo/loadout and repairs missing/invalid/duplicate key bindings (save_version 5).
-- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo; v3 saves gain side-job counters with default 0; v4 saves gain default display options and key bindings.
+- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/master/music/SFX volume/difficulty/display mode/resolution/quality/FOV/brightness/colorblind/UI scale/armor/vital rank/side-job count, validates/dedupes completed mission keys, sanitizes owned weapons/ammo/loadout and repairs missing/invalid/duplicate keyboard and gamepad bindings (save_version 6).
+- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo; v3 saves gain side-job counters with default 0; v4 saves gain default display options and key bindings; v5 saves gain default audio/accessibility options and gamepad bindings.
 - If the primary is corrupt, the game loads `.bak`, logs the recovery and rebuilds the primary; if no valid backup exists it starts a fresh campaign with a warning.
 - Quit to Desktop saves first; if the save cannot be written the quit is cancelled and a `SAVE FAILED - QUIT CANCELLED` notice is shown.
 - Every successful Black Market purchase deducts cash once, applies immediately, captures the loadout and writes the hardened save.
@@ -91,7 +97,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.3.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.4.0.zip` for distribution.
 
 ## Verification
 
@@ -102,7 +108,7 @@ UnrealEditor-Cmd.exe .../UnrealProject.uproject \
   -ExecCmds="Automation RunTests Demons;Quit" -unattended -nopause -nullrhi -stdout -FullStdOutLogOutput
 ```
 
-Covers `Demons.Campaign` (8 chapters/32 missions/data-driven race checkpoints), `Demons.Map` (MainMap actor counts + collision floor), `Demons.Sim` (vehicles, NPC behavior, mission tracker types, combat damage, weapons, nav A*) and `Demons.Persistence` (corrupt rejection, clamping, Black Market catalog/prices, v2→v3 migration, v3 progression round-trip, atomic save, backup rotation, corrupt-primary fallback, non-clobber).
+Covers `Demons.Campaign` (8 chapters/32 missions/data-driven race checkpoints, settings round-trip), `Demons.Map` (MainMap actor counts + collision floor), `Demons.Sim` (vehicles, NPC behavior, mission tracker types, combat damage, weapons, nav A*, keyboard/gamepad remapping, colorblind helpers) and `Demons.Persistence` (corrupt rejection, clamping, Black Market catalog/prices, v2→v3 migration, v3 progression round-trip, atomic save, backup rotation, corrupt-primary fallback, non-clobber).
 
 Headless gameplay / perf modes (env vars; use `DEMON_TEST_FRESH_SAVE=1` and `DEMON_SAVE_PATH=<scratch>.json` for isolated saves):
 
@@ -113,7 +119,8 @@ Headless gameplay / perf modes (env vars; use `DEMON_TEST_FRESH_SAVE=1` and `DEM
 - `DEMON_SHOP_TEST=1` — verifies locked-weapon rejection, all purchases/denials, prices, ammo/armor/health refills, vital ranks, garage delivery and save reload; logs `PASS/FAIL` with check count and exits.
 - `DEMON_SIDEJOB_TEST=1` — runs Taxi, Courier, Street Race, Hit Contract and Rampage through the real start/update/complete flow in a vehicle, then forces a timeout failure and verifies save reload; logs `PASS/FAIL` with check count and exits.
 - `DEMON_TRAVEL_TEST=1` — exercises waypoint set/clear, every fast-travel denial (locked district, wanted heat, active side job, insufficient cash, already-there), on-foot and in-vehicle travel, teleport distance, fare deduction, speed reset and save reload; logs `PASS/FAIL` with check count and exits.
-- `DEMON_SETTINGS_TEST=1` — drives every gameplay/display setting row, rebind conflict swap/rejection/reset, save/reload of settings and bindings, and verifies the live camera FOV follows the display option; logs `PASS/FAIL` with check count and exits.
+- `DEMON_SETTINGS_TEST=1` — drives every gameplay/audio/display/accessibility setting row, keyboard + gamepad rebind conflict swap/rejection/reset, save/reload of settings and bindings, and verifies live camera FOV/brightness follow the options; logs `PASS/FAIL` with check count and exits.
+- `DEMON_TITLE_TEST=1` — exercises title menu open/pause, Save Slots screen, slot summary, loading a saved slot, New Game reset/slot wipe, and reloading the fresh slot; logs `PASS/FAIL` with check count and exits.
 
 Additional live checks performed during hardening/progression/variety/traversal: real-input pause/settings, drive-by SMG/shotgun fire, Black Market open/buy/deny flow, Side Jobs hotkey/menu/start flow with orange HUD + radar marker, City Map hotkey/selection/waypoint/fast-travel flow with screenshots, purchased SMG reloading as `owned_mask=3 weapon=SMG`, corrupt-primary recovery from backup, corrupt-with-no-backup fresh start, Quit saves progress, and a forced save failure cancels Quit while the process remains alive.
 

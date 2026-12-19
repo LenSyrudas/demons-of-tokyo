@@ -32,6 +32,9 @@ static USoundAttenuation* DemonMakeAttenuation(const UObject* Ctx, float Radius)
     return Att;
 }
 
+static float GDemonMusicVolume = 1.0f;
+static float GDemonSfxVolume = 1.0f;
+
 void DemonAudio::Play(const UObject* Ctx, const FString& Name, float Volume, float Pitch)
 {
     if (!Ctx)
@@ -43,7 +46,7 @@ void DemonAudio::Play(const UObject* Ctx, const FString& Name, float Volume, flo
     {
         return;
     }
-    UGameplayStatics::PlaySound2D(Ctx, Sound, Volume, Pitch);
+    UGameplayStatics::PlaySound2D(Ctx, Sound, Volume * GDemonSfxVolume, Pitch);
     UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO play=%s"), *Name);
 }
 
@@ -57,7 +60,7 @@ void DemonAudio::PlayAt(const UObject* Ctx, const FString& Name, const FVector& 
         return;
     }
     USoundAttenuation* Att = DemonMakeAttenuation(Ctx, Radius);
-    UGameplayStatics::PlaySoundAtLocation(World, Sound, Loc, FRotator::ZeroRotator, Volume, Pitch, 0.0f, Att);
+    UGameplayStatics::PlaySoundAtLocation(World, Sound, Loc, FRotator::ZeroRotator, Volume * GDemonSfxVolume, Pitch, 0.0f, Att);
     UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO play_at=%s"), *Name);
 }
 
@@ -105,4 +108,33 @@ void DemonAudio::SetMasterVolume(float Volume)
         }
     }
     UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO master=%.2f"), V);
+}
+
+void DemonAudio::SetMusicVolume(float Volume)
+{
+    GDemonMusicVolume = FMath::Clamp(Volume, 0.0f, 1.0f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO music=%.2f"), GDemonMusicVolume);
+}
+
+void DemonAudio::SetSfxVolume(float Volume)
+{
+    GDemonSfxVolume = FMath::Clamp(Volume, 0.0f, 1.0f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO sfx=%.2f"), GDemonSfxVolume);
+}
+
+float DemonAudio::GetMusicVolume()
+{
+    return GDemonMusicVolume;
+}
+
+float DemonAudio::GetSfxVolume()
+{
+    return GDemonSfxVolume;
+}
+
+void DemonAudio::ApplyVolumes(float Master, float Music, float Sfx)
+{
+    SetMasterVolume(Master);
+    SetMusicVolume(Music);
+    SetSfxVolume(Sfx);
 }

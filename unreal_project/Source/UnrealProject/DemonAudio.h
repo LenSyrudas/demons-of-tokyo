@@ -25,4 +25,11 @@ namespace DemonAudio
 
     /** Engine-wide transient master volume (0..1) driven by the settings menu. */
     void SetMasterVolume(float Volume);
+    /** Separate music/ambience and SFX volume multipliers (0..1). */
+    void SetMusicVolume(float Volume);
+    void SetSfxVolume(float Volume);
+    float GetMusicVolume();
+    float GetSfxVolume();
+    /** Apply master/music/sfx volumes from the campaign settings in one call. */
+    void ApplyVolumes(float Master, float Music, float Sfx);
 }

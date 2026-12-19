@@ -15,41 +15,54 @@ namespace DemonMenu
         Controls = 3,
         Shop = 4,
         SideJobs = 5,
-        Map = 6
+        Map = 6,
+        Title = 7,
+        SaveSlots = 8
     };
 
     enum ESettingsRow : int32
     {
         SetSensitivity = 0,
         SetInvertY,
+        SetToggleAim,
         SetDifficulty,
-        SetVolume,
+        SetMasterVolume,
+        SetMusicVolume,
+        SetSfxVolume,
         SetHints,
+        SetSubtitles,
         SetDisplayMode,
         SetResolution,
         SetVSync,
         SetQuality,
         SetFOV,
+        SetBrightness,
+        SetColorblind,
+        SetUIScale,
         SetBack,
         SettingsItemCount
     };
 
     enum EControlsRow : int32
     {
-        CtrlResetDefaults = DemonInput::ActionCount,
-        CtrlBack = DemonInput::ActionCount + 1,
-        ControlsItemCount = DemonInput::ActionCount + 2
+        CtrlLayout = DemonInput::ActionCount,
+        CtrlResetDefaults = DemonInput::ActionCount + 1,
+        CtrlBack = DemonInput::ActionCount + 2,
+        ControlsItemCount = DemonInput::ActionCount + 3
     };
 
     constexpr int32 PauseItemCount = 8;
+    constexpr int32 TitleItemCount = 6;
+    constexpr int32 SaveSlotItemCount = 4;
     constexpr int32 ShopItemCount = DemonShop::Count;
     constexpr int32 SideJobsItemCount = DemonSideJob::JobCount + 1;
     constexpr int32 MapDistrictCount = DemonWorld::DistrictCount;
     constexpr float RowHeight = 54.0f;
     constexpr float ShopRowHeight = 44.0f;
-    constexpr float SettingsRowHeight = 44.0f;
+    constexpr float SettingsRowHeight = 40.0f;
     constexpr float ControlsRowHeight = 40.0f;
     constexpr int32 ControlsColumns = 2;
+    constexpr int32 SettingsColumns = 2;
 
     inline float RowHeightFor(int32 Screen)
     {
@@ -103,6 +116,14 @@ namespace DemonMenu
         {
             return MapDistrictCount;
         }
+        if (Screen == Title)
+        {
+            return TitleItemCount;
+        }
+        if (Screen == SaveSlots)
+        {
+            return SaveSlotItemCount;
+        }
         return Screen == Pause ? PauseItemCount : 0;
     }
 
@@ -111,11 +132,16 @@ namespace DemonMenu
         return (ControlsItemCount + ControlsColumns - 1) / ControlsColumns;
     }
 
+    inline int32 SettingsRowsPerColumn()
+    {
+        return (SettingsItemCount + SettingsColumns - 1) / SettingsColumns;
+    }
+
     inline float PanelWidth(float ViewW, int32 Screen = Pause)
     {
-        if (Screen == Controls)
+        if (Screen == Controls || Screen == Settings)
         {
-            return FMath::Clamp(ViewW * 0.62f, 760.0f, 980.0f);
+            return FMath::Clamp(ViewW * 0.68f, 820.0f, 1040.0f);
         }
         return FMath::Clamp(ViewW * 0.42f, 540.0f, 760.0f);
     }
@@ -133,7 +159,15 @@ namespace DemonMenu
             const float PH = FMath::Clamp(ViewH - 100.0f, 640.0f, 790.0f);
             return FRect{(ViewW - PW) * 0.5f, (ViewH - PH) * 0.5f, PW, PH};
         }
-        const int32 Items = Screen == Controls ? ControlsRowsPerColumn() : ItemCountFor(Screen);
+        int32 Items = ItemCountFor(Screen);
+        if (Screen == Controls)
+        {
+            Items = ControlsRowsPerColumn();
+        }
+        else if (Screen == Settings)
+        {
+            Items = SettingsRowsPerColumn();
+        }
         const float PW = PanelWidth(ViewW, Screen);
         const float PH = 128.0f + ContentOffset(Screen) + Items * RowHeightFor(Screen) + 64.0f;
         return FRect{(ViewW - PW) * 0.5f, (ViewH - PH) * 0.5f, PW, PH};
@@ -143,10 +177,10 @@ namespace DemonMenu
     {
         const FRect P = PanelRect(ViewW, ViewH, Screen);
         const float RH = RowHeightFor(Screen);
-        if (Screen == Controls)
+        if (Screen == Controls || Screen == Settings)
         {
-            const int32 Rows = ControlsRowsPerColumn();
-            const int32 Col = FMath::Clamp(Index / Rows, 0, ControlsColumns - 1);
+            const int32 Rows = Screen == Controls ? ControlsRowsPerColumn() : SettingsRowsPerColumn();
+            const int32 Col = FMath::Clamp(Index / Rows, 0, 1);
             const int32 Row = Index % Rows;
             const float Gap = 18.0f;
             const float ColW = (P.W - 72.0f - Gap) * 0.5f;

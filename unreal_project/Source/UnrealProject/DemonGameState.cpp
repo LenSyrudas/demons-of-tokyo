@@ -9,31 +9,7 @@ void ADemonGameState::EnsureLoaded()
         // (writes go to DEMON_SAVE_PATH so the real save is never touched).
         if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_TEST_FRESH_SAVE")).Len() > 0)
         {
-            Campaign.Money = 0;
-            Campaign.XP = 0;
-            Campaign.WantedLevel = 0;
-            Campaign.UnlockedChapter = 1;
-            Campaign.CurrentChapter = 1;
-            Campaign.CompletedMissions.Reset();
-            Campaign.MouseSensitivity = 1.0f;
-            Campaign.MasterVolume = 1.0f;
-            Campaign.Difficulty = 1;
-            Campaign.bInvertY = false;
-            Campaign.bShowHints = true;
-            Campaign.WindowMode = 1;
-            Campaign.ResolutionIndex = 1;
-            Campaign.bVSync = false;
-            Campaign.GraphicsQuality = 3;
-            Campaign.FieldOfView = 90.0f;
-            Campaign.KeyBindings = DemonInput::DefaultBindings();
-            Campaign.OwnedWeaponMask = 1;
-            Campaign.EquippedWeapon = 0;
-            Campaign.WeaponAmmo = {12, 0, 0, 0};
-            Campaign.WeaponReserve = {60, 0, 0, 0};
-            Campaign.VitalLevel = 0;
-            Campaign.bOwnsGarage = false;
-            Campaign.SavedArmor = 50.0f;
-            Campaign.SideJobsCompleted = 0;
+            ResetDemonCampaignToDefaults(Campaign);
             bHasWaypoint = false;
             WaypointWorld = FVector2D(0.0f, 0.0f);
             WaypointName.Reset();
@@ -41,7 +17,7 @@ void ADemonGameState::EnsureLoaded()
             return;
         }
         // Resume a previous session when a save exists.
-        const FString SavePath = DefaultSavePath();
+        const FString SavePath = CurrentSavePath();
         bool bUsedBackup = false;
         bool bPrimaryCorrupt = false;
         if (LoadDemonFromFile(SavePath, Campaign, &bUsedBackup, &bPrimaryCorrupt))
@@ -77,9 +53,27 @@ void ADemonGameState::EnsureLoaded()
     }
 }
 
+void ADemonGameState::RefreshSaveSlotSummaries()
+{
+    for (int32 i = 0; i < 3; ++i)
+    {
+        FDemonCampaign Tmp;
+        Tmp.LoadChapters();
+        if (LoadDemonFromFile(SavePathForSlot(i + 1), Tmp))
+        {
+            SaveSlotSummaries[i] = FString::Printf(TEXT("CH.%d  $%d  %d/%d MISSIONS"), Tmp.CurrentChapter, Tmp.Money,
+                                                   Tmp.CompletedMissions.Num(), Tmp.TotalMissions());
+        }
+        else
+        {
+            SaveSlotSummaries[i] = TEXT("EMPTY");
+        }
+    }
+}
+
 bool ADemonGameState::SaveCampaign()
 {
-    const FString SavePath = DefaultSavePath();
+    const FString SavePath = CurrentSavePath();
     const bool bSaved = SaveDemonToFile(SavePath, Campaign);
     UE_LOG(LogTemp, Display, TEXT("DEMON SAVE %s: %s (completed=%d)"),
            bSaved ? TEXT("written") : TEXT("write failed"), *SavePath,
