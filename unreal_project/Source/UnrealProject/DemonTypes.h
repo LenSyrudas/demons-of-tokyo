@@ -798,6 +798,7 @@ struct FDemonCampaign
     float Brightness = 1.0f;     // 0.6..1.4
     int32 ColorblindMode = 0;    // DemonAccessibility::ColorblindModeCount
     float UIScale = 1.0f;        // 0.8..1.3
+    int32 WeatherMode = 1;       // 0 clear, 1 rain (default rain for wet streets)
     // Remappable gameplay keys (one unique key per DemonInput::EAction).
     TArray<FKey> KeyBindings = DemonInput::DefaultBindings();
     TArray<FKey> GamepadBindings = DemonInput::DefaultGamepadBindings();
@@ -1080,6 +1081,7 @@ inline void ResetDemonCampaignToDefaults(FDemonCampaign& C)
     C.Brightness = 1.0f;
     C.ColorblindMode = 0;
     C.UIScale = 1.0f;
+    C.WeatherMode = 1;
     C.KeyBindings = DemonInput::DefaultBindings();
     C.GamepadBindings = DemonInput::DefaultGamepadBindings();
     C.OwnedWeaponMask = 1;
@@ -1837,7 +1839,7 @@ inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, floa
 }
 
 /** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
-inline constexpr int32 DemonSaveVersion = 6;
+inline constexpr int32 DemonSaveVersion = 7;
 
 inline FString DemonSaveBackupPath(const FString& Path)
 {
@@ -1878,6 +1880,7 @@ inline void SanitizeDemonCampaign(FDemonCampaign& C)
         C.UIScale = 1.0f;
     }
     C.UIScale = FMath::Clamp(C.UIScale, 0.8f, 1.3f);
+    C.WeatherMode = FMath::Clamp(C.WeatherMode, 0, 1);
     DemonInput::SanitizeBindings(C.KeyBindings);
     DemonInput::SanitizeGamepadBindings(C.GamepadBindings);
 
@@ -1973,6 +1976,7 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
     Obj->SetNumberField(TEXT("brightness"), C.Brightness);
     Obj->SetNumberField(TEXT("colorblind_mode"), C.ColorblindMode);
     Obj->SetNumberField(TEXT("ui_scale"), C.UIScale);
+    Obj->SetNumberField(TEXT("weather_mode"), C.WeatherMode);
     TArray<TSharedPtr<FJsonValue>> BindingsArr;
     for (int32 i = 0; i < DemonInput::ActionCount; ++i)
     {
@@ -2089,6 +2093,7 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     {
         C.UIScale = FMath::Clamp((float)FNum, 0.8f, 1.3f);
     }
+    ReadClampedInt(TEXT("weather_mode"), C.WeatherMode, 0, 1);
     const TArray<TSharedPtr<FJsonValue>>* BindingsArr = nullptr;
     if (Obj->TryGetArrayField(TEXT("key_bindings"), BindingsArr) && BindingsArr)
     {

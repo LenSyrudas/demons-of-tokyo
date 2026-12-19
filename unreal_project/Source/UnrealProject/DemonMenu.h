@@ -39,6 +39,7 @@ namespace DemonMenu
         SetBrightness,
         SetColorblind,
         SetUIScale,
+        SetWeather,
         SetBack,
         SettingsItemCount
     };

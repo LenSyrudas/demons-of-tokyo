@@ -82,7 +82,21 @@ WebP textures converted and resized to ≤1024 PNG/JPEG; all parts joined, rotat
 so front faces +X, origin moved to ground-plane centre, exported as plain GLB;
 box collision added in Unreal.
 
-### Street trees — `trees-google-poly` (CC-BY 3.0, Poly by Google)
+### Realistic broadleaf trees - Poly Haven (CC0 1.0)
+
+| Engine asset | Source item | Creator / licence |
+| --- | --- | --- |
+| tree_ph_island_a | Island Tree 01 | Poly Haven - CC0 1.0 |
+| tree_ph_island_b | Island Tree 02 | Poly Haven - CC0 1.0 |
+
+Sources: https://polyhaven.com/a/island_tree_01 and https://polyhaven.com/a/island_tree_02.
+Changes: 1K glTF packages reduced in Blender 5.1 for real-time use (7% of leaf
+clusters kept intact, branches 3% / trunk 15% collapse decimation), plain GLB
+export; Unreal uses two-sided opaque leaf materials `M_PHLeavesAOpaque` /
+`M_PHLeavesBOpaque` and Nanite disabled on these two meshes so leaves render.
+See `models/real/licenses/trees-polyhaven-ATTRIBUTION.md`.
+
+### Street trees - `trees-google-poly` (CC-BY 3.0, Poly by Google)
 
 | Engine asset | Source item | Creator / licence |
 | --- | --- | --- |

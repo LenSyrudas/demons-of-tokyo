@@ -118,6 +118,7 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
         C.Brightness = 1.2f;
         C.ColorblindMode = 2;
         C.UIScale = 1.1f;
+        C.WeatherMode = 0;
         int32 SwappedWith = INDEX_NONE;
         TestTrue(TEXT("settings: rebind fire to G"), DemonInput::RebindAction(C.KeyBindings, DemonInput::Fire, EKeys::G, SwappedWith));
         TestTrue(TEXT("settings: rebind gamepad fire to Y"),
@@ -151,7 +152,8 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
                  FMath::IsNearlyEqual(Loaded.SfxVolume, 0.4f, 0.001f) &&
                  Loaded.bToggleAim && !Loaded.bSubtitles &&
                  FMath::IsNearlyEqual(Loaded.Brightness, 1.2f, 0.001f) &&
-                 Loaded.ColorblindMode == 2 && FMath::IsNearlyEqual(Loaded.UIScale, 1.1f, 0.001f));
+                 Loaded.ColorblindMode == 2 && FMath::IsNearlyEqual(Loaded.UIScale, 1.1f, 0.001f) &&
+                 Loaded.WeatherMode == 0);
         IFileManager::Get().Delete(*Path);
     }
     return true;
@@ -176,7 +178,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
     {
         FDemonCampaign C;
         C.LoadChapters();
-        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"music_volume\":-2,\"sfx_volume\":9,\"difficulty\":9,\"invert_y\":true,\"toggle_aim\":true,\"show_hints\":false,\"subtitles\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"brightness\":99,\"colorblind_mode\":99,\"ui_scale\":99,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"gamepad_bindings\":[\"Gamepad_FaceButton_Bottom\",\"NotAKey\",\"Gamepad_FaceButton_Bottom\"],\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
+        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"music_volume\":-2,\"sfx_volume\":9,\"difficulty\":9,\"invert_y\":true,\"toggle_aim\":true,\"show_hints\":false,\"subtitles\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"brightness\":99,\"colorblind_mode\":99,\"ui_scale\":99,\"weather_mode\":99,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"gamepad_bindings\":[\"Gamepad_FaceButton_Bottom\",\"NotAKey\",\"Gamepad_FaceButton_Bottom\"],\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
         TestTrue(TEXT("dirty save still parses"), ApplyDemonSave(Dirty, C));
         TestEqual(TEXT("dirty: negative money clamped"), C.Money, 0);
         TestEqual(TEXT("dirty: negative xp clamped"), C.XP, 0);
@@ -198,6 +200,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("dirty: brightness clamped"), FMath::IsNearlyEqual(C.Brightness, 1.4f, 0.001f));
         TestEqual(TEXT("dirty: colorblind mode clamped"), C.ColorblindMode, 3);
         TestTrue(TEXT("dirty: ui scale clamped"), FMath::IsNearlyEqual(C.UIScale, 1.3f, 0.001f));
+        TestEqual(TEXT("dirty: weather mode clamped"), C.WeatherMode, 1);
         {
             TSet<FKey> UniqueKeys;
             bool bAllBindable = true;

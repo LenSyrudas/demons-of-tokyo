@@ -672,7 +672,7 @@ void ADemonHUD::DrawHUD()
                       TEXT("MASTER VOLUME"), TEXT("MUSIC VOLUME"), TEXT("SFX VOLUME"), TEXT("HUD HINTS"),
                       TEXT("SUBTITLES"), TEXT("DISPLAY MODE"), TEXT("RESOLUTION"), TEXT("VSYNC"),
                       TEXT("GRAPHICS QUALITY"), TEXT("FIELD OF VIEW"), TEXT("BRIGHTNESS"), TEXT("COLORBLIND MODE"),
-                      TEXT("UI SCALE"), TEXT("BACK")};
+                      TEXT("UI SCALE"), TEXT("WEATHER"), TEXT("BACK")};
             Values.Add(FString::Printf(TEXT("< %.1fx >"), Opt.MouseSensitivity));
             Values.Add(Opt.bInvertY ? TEXT("< ON >") : TEXT("< OFF >"));
             Values.Add(Opt.bToggleAim ? TEXT("< ON >") : TEXT("< OFF >"));
@@ -690,6 +690,7 @@ void ADemonHUD::DrawHUD()
             Values.Add(FString::Printf(TEXT("< %d%% >"), FMath::RoundToInt(Opt.Brightness * 100.0f)));
             Values.Add(FString::Printf(TEXT("< %s >"), DemonAccessibility::ColorblindLabel(Opt.ColorblindMode)));
             Values.Add(FString::Printf(TEXT("< %d%% >"), FMath::RoundToInt(Opt.UIScale * 100.0f)));
+            Values.Add(Opt.WeatherMode == 1 ? TEXT("< RAIN >") : TEXT("< CLEAR >"));
             Values.Add(TEXT(""));
         }
         else if (Screen == DemonMenu::Controls)

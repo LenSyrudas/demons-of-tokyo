@@ -17,11 +17,12 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Gamepad support** — controller detection switches HUD prompts; left/right sticks drive movement and camera, triggers aim/fire, A jumps/handbrakes, B melees, X interacts, Y reloads, LB sprints, RB cycles weapons, D-pad opens shop/jobs/map, Start pauses; gamepad menu navigation uses D-pad/stick, A confirm, B back. Every action is remappable on the Gamepad binding page.
 - **Real assets** — CC0/CC-BY models, mocap animation library, Poly Haven HDRI sky, ambientCG-based world materials and Kenney particles. See [ASSET_CREDITS.md](ASSET_CREDITS.md).
 - **Realism pass** — golden-hour lighting with low warm sun, long dynamic shadows (4 cascades / 650 m), HDRI skylight, volumetric height fog, filmic color grading (warm highlights / cool shadows, bloom, AO, vignette, film grain, subtle lens effects), tone-mapped cloud sky dome, damp reflective asphalt/sidewalk, 18 rain puddles, 38 warm/neon local point lights along street lamps, kiosks, neon arches and torii gates, dusk-lit facade variants, and real headlight spotlights on the player's car.
-- **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.5.0 (realism pass) measures ~208 fps (zone 1) and ~234 fps (zone 5) at 1600×900 on the reference machine (pre-realism build measured ~349–425 / ~433–539 fps).
+- **Dynamic weather & realistic trees (v1.6.0)** — toggle **Weather** in Settings between **Rain** (default: 1200 camera-following instanced rain streaks, cooler/dimmer rain lighting, denser volumetric fog, looping rain bed, periodic lightning flash + thunder roll) and **Clear**. Promenade and park trees now use decimated Poly Haven CC0 broadleaf models (`island_tree_01/02`, gnarled trunks + real leaf meshes/textures) instead of low-poly blobs.
+- **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.6.0 measures ~143 fps (zone 1) and ~230 fps (zone 5) at 1600×900 on the reference machine (v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.5.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.5.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.6.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.6.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -61,8 +62,8 @@ Saves are written atomically with a previous-good `.bak` copy; if the primary is
 ## Save & settings hardening
 
 - Atomic save: serialize → write + verify `.tmp` → rotate a valid primary to `.bak` → replace primary.
-- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/master/music/SFX volume/difficulty/display mode/resolution/quality/FOV/brightness/colorblind/UI scale/armor/vital rank/side-job count, validates/dedupes completed mission keys, sanitizes owned weapons/ammo/loadout and repairs missing/invalid/duplicate keyboard and gamepad bindings (save_version 6).
-- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo; v3 saves gain side-job counters with default 0; v4 saves gain default display options and key bindings; v5 saves gain default audio/accessibility options and gamepad bindings.
+- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/master/music/SFX volume/difficulty/display mode/resolution/quality/FOV/brightness/colorblind/UI scale/weather/armor/vital rank/side-job count, validates/dedupes completed mission keys, sanitizes owned weapons/ammo/loadout and repairs missing/invalid/duplicate keyboard and gamepad bindings (save_version 7).
+- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo; v3 saves gain side-job counters with default 0; v4 saves gain default display options and key bindings; v5 saves gain default audio/accessibility options and gamepad bindings; v6 saves default to Rain weather.
 - If the primary is corrupt, the game loads `.bak`, logs the recovery and rebuilds the primary; if no valid backup exists it starts a fresh campaign with a warning.
 - Quit to Desktop saves first; if the save cannot be written the quit is cancelled and a `SAVE FAILED - QUIT CANCELLED` notice is shown.
 - Every successful Black Market purchase deducts cash once, applies immediately, captures the loadout and writes the hardened save.
@@ -98,7 +99,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.5.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.6.0.zip` for distribution.
 
 ## Verification
 
@@ -120,7 +121,7 @@ Headless gameplay / perf modes (env vars; use `DEMON_TEST_FRESH_SAVE=1` and `DEM
 - `DEMON_SHOP_TEST=1` — verifies locked-weapon rejection, all purchases/denials, prices, ammo/armor/health refills, vital ranks, garage delivery and save reload; logs `PASS/FAIL` with check count and exits.
 - `DEMON_SIDEJOB_TEST=1` — runs Taxi, Courier, Street Race, Hit Contract and Rampage through the real start/update/complete flow in a vehicle, then forces a timeout failure and verifies save reload; logs `PASS/FAIL` with check count and exits.
 - `DEMON_TRAVEL_TEST=1` — exercises waypoint set/clear, every fast-travel denial (locked district, wanted heat, active side job, insufficient cash, already-there), on-foot and in-vehicle travel, teleport distance, fare deduction, speed reset and save reload; logs `PASS/FAIL` with check count and exits.
-- `DEMON_SETTINGS_TEST=1` — drives every gameplay/audio/display/accessibility setting row, keyboard + gamepad rebind conflict swap/rejection/reset, save/reload of settings and bindings, and verifies live camera FOV/brightness follow the options; logs `PASS/FAIL` with check count and exits.
+- `DEMON_SETTINGS_TEST=1` — drives every gameplay/audio/display/accessibility/weather setting row, keyboard + gamepad rebind conflict swap/rejection/reset, save/reload of settings and bindings, weather mode switching, and verifies live camera FOV/brightness follow the options; logs `PASS/FAIL` with check count and exits.
 - `DEMON_TITLE_TEST=1` — exercises title menu open/pause, Save Slots screen, slot summary, loading a saved slot, New Game reset/slot wipe, and reloading the fresh slot; logs `PASS/FAIL` with check count and exits.
 
 Additional live checks performed during hardening/progression/variety/traversal: real-input pause/settings, drive-by SMG/shotgun fire, Black Market open/buy/deny flow, Side Jobs hotkey/menu/start flow with orange HUD + radar marker, City Map hotkey/selection/waypoint/fast-travel flow with screenshots, purchased SMG reloading as `owned_mask=3 weapon=SMG`, corrupt-primary recovery from backup, corrupt-with-no-backup fresh start, Quit saves progress, and a forced save failure cancels Quit while the process remains alive.

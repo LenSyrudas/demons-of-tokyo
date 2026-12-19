@@ -7,6 +7,7 @@
 #include "DemonAudio.h"
 #include "DemonMenu.h"
 #include "DemonInput.h"
+#include "DemonWeather.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/GameUserSettings.h"
@@ -119,6 +120,10 @@ void ADemonGameMode::BeginPlay()
     }
     BuildNavGrid();
     SpawnRuntimeActors();
+    if (UWorld* W = GetWorld())
+    {
+        WeatherActor = W->SpawnActor<ADemonWeather>(ADemonWeather::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator);
+    }
     // Looping city ambience bed (low traffic/wind hum).
     AmbienceAudio = NewObject<UAudioComponent>(this);
     if (AmbienceAudio)
@@ -132,6 +137,24 @@ void ADemonGameMode::BeginPlay()
             AmbienceAudio->Play();
             UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO loop_start=ambient"));
         }
+    }
+    // Looping rain bed (silent in clear weather).
+    RainAudio = NewObject<UAudioComponent>(this);
+    if (RainAudio)
+    {
+        RainAudio->bAutoActivate = false;
+        RainAudio->SetSound(DemonAudio::Get(TEXT("SW_Rain")));
+        RainAudio->RegisterComponent();
+        RainAudio->SetVolumeMultiplier(0.0f);
+        if (RainAudio->Sound)
+        {
+            RainAudio->Play();
+            UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO loop_start=rain"));
+        }
+    }
+    if (ADemonGameState* GS = GetGameState<ADemonGameState>())
+    {
+        ApplyWeatherSettings(GS->Campaign);
     }
     const FString DriveFlag = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_DRIVE_TEST"));
     if (DriveFlag.Len() > 0)
@@ -3016,7 +3039,8 @@ void ADemonGameMode::DriveSettingsTest(APawn* Player, APlayerController* PC, flo
 
             Check(C.MusicVolume == 1.0f && C.SfxVolume == 1.0f && !C.bToggleAim && C.bSubtitles &&
                   FMath::IsNearlyEqual(C.Brightness, 1.0f, 0.01f) && C.ColorblindMode == 0 &&
-                  FMath::IsNearlyEqual(C.UIScale, 1.0f, 0.01f), TEXT("default audio/accessibility settings"));
+                  FMath::IsNearlyEqual(C.UIScale, 1.0f, 0.01f) && C.WeatherMode == 1,
+                  TEXT("default audio/accessibility/weather settings"));
             Check(C.GamepadBindings.Num() == DemonInput::ActionCount, TEXT("default gamepad binding count"));
 
             // Drive the real settings adjustment path for every settings row.
@@ -3038,6 +3062,7 @@ void ADemonGameMode::DriveSettingsTest(APawn* Player, APlayerController* PC, flo
             GS->MenuIndex = DemonMenu::SetBrightness; AdjustMenuValue(2, PC);
             GS->MenuIndex = DemonMenu::SetColorblind; AdjustMenuValue(1, PC);
             GS->MenuIndex = DemonMenu::SetUIScale; AdjustMenuValue(-1, PC);
+            GS->MenuIndex = DemonMenu::SetWeather; AdjustMenuValue(1, PC);
             GS->MenuScreen = DemonMenu::None;
             GS->MenuIndex = 0;
             Check(FMath::IsNearlyEqual(C.MouseSensitivity, 1.1f, 0.01f), TEXT("sensitivity adjusted"));
@@ -3057,6 +3082,7 @@ void ADemonGameMode::DriveSettingsTest(APawn* Player, APlayerController* PC, flo
             Check(FMath::IsNearlyEqual(C.Brightness, 1.2f, 0.01f), TEXT("brightness adjusted"));
             Check(C.ColorblindMode == 1, TEXT("colorblind mode cycled"));
             Check(FMath::IsNearlyEqual(C.UIScale, 0.9f, 0.01f), TEXT("ui scale adjusted"));
+            Check(C.WeatherMode == 0, TEXT("weather toggled to clear"));
 
             // Rebind conflict swaps keys; invalid keys are rejected.
             Check(TryRebindAction(PC, GS, DemonInput::Fire, EKeys::R), TEXT("rebind fire to R succeeds"));
@@ -3098,8 +3124,8 @@ void ADemonGameMode::DriveSettingsTest(APawn* Player, APlayerController* PC, flo
             Check(Reload.WindowMode == 2 && Reload.ResolutionIndex == 2 && Reload.bVSync &&
                   Reload.GraphicsQuality == 2 && FMath::IsNearlyEqual(Reload.FieldOfView, 85.0f, 0.01f) &&
                   FMath::IsNearlyEqual(Reload.Brightness, 1.2f, 0.01f) && Reload.ColorblindMode == 1 &&
-                  FMath::IsNearlyEqual(Reload.UIScale, 0.9f, 0.01f),
-                  TEXT("display/accessibility settings persisted"));
+                  FMath::IsNearlyEqual(Reload.UIScale, 0.9f, 0.01f) && Reload.WeatherMode == 0,
+                  TEXT("display/accessibility/weather settings persisted"));
             Check(Reload.KeyBindings.Num() == DemonInput::ActionCount &&
                   Reload.KeyBindings[DemonInput::Fire] == EKeys::G &&
                   Reload.KeyBindings[DemonInput::Forward] == EKeys::W,
@@ -3313,6 +3339,18 @@ void ADemonGameMode::ApplyAudioSettings(const FDemonCampaign& Campaign)
     if (AmbienceAudio)
     {
         AmbienceAudio->SetVolumeMultiplier(0.26f * DemonAudio::GetMusicVolume());
+    }
+}
+
+void ADemonGameMode::ApplyWeatherSettings(const FDemonCampaign& Campaign)
+{
+    if (WeatherActor)
+    {
+        WeatherActor->ApplyWeatherMode(Campaign.WeatherMode);
+    }
+    if (RainAudio)
+    {
+        RainAudio->SetVolumeMultiplier((Campaign.WeatherMode == 1 ? 0.34f : 0.0f) * DemonAudio::GetSfxVolume());
     }
 }
 
@@ -3609,6 +3647,10 @@ void ADemonGameMode::AdjustMenuValue(int32 Direction, APlayerController* PC)
     case DemonMenu::SetUIScale:
         C.UIScale = FMath::Clamp((float)FMath::RoundToInt((C.UIScale + Direction * 0.1f) * 10.0f) / 10.0f, 0.8f, 1.3f);
         break;
+    case DemonMenu::SetWeather:
+        C.WeatherMode = (C.WeatherMode + 1) % 2;
+        ApplyWeatherSettings(C);
+        break;
     default:
         bChanged = false;
         break;
@@ -3633,6 +3675,7 @@ void ADemonGameMode::AdjustMenuValue(int32 Direction, APlayerController* PC)
            C.MasterVolume, C.MusicVolume, C.SfxVolume, C.bShowHints ? 1 : 0, C.bSubtitles ? 1 : 0,
            C.WindowMode, C.ResolutionIndex, C.bVSync ? 1 : 0, C.GraphicsQuality, C.FieldOfView,
            C.Brightness, C.ColorblindMode, C.UIScale);
+    UE_LOG(LogTemp, Display, TEXT("DEMON SETTINGS: weather=%d"), C.WeatherMode);
 }
 
 bool ADemonGameMode::SaveSlotExists(int32 Slot) const
@@ -3717,6 +3760,7 @@ void ADemonGameMode::LoadSlotAndStart(int32 Slot, APawn* Player, APlayerControll
     GS->bRebinding = false;
     GS->RebindAction = -1;
     ApplyAudioSettings(GS->Campaign);
+    ApplyWeatherSettings(GS->Campaign);
     ApplyDisplaySettings(GS->Campaign, true);
     bPlayerProgressionApplied = false;
     ApplyPlayerProgressionIfNeeded(Player, GS);
@@ -3744,6 +3788,7 @@ void ADemonGameMode::StartNewGameInSlot(int32 Slot, APawn* Player, APlayerContro
     GS->bRebinding = false;
     GS->RebindAction = -1;
     ApplyAudioSettings(GS->Campaign);
+    ApplyWeatherSettings(GS->Campaign);
     ApplyDisplaySettings(GS->Campaign, true);
     GS->SaveCampaign();
     bPlayerProgressionApplied = false;

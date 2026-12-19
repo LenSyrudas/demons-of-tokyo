@@ -74,7 +74,8 @@ CAR_KIT_ORDER = ('car_sedan', 'car_sports', 'car_truck', 'car_police')
 # CC0 cars, street trees and rigged human avatars from the asset credits file.
 REAL_MODELS_DIR = os.path.join(WORKSPACE_ROOT, 'models', 'real') if WORKSPACE_ROOT else 'models/real'
 REAL_CAR_NAMES = ('car_sedan', 'car_sports', 'car_truck', 'car_police')
-REAL_TREE_NAMES = ('tree_elm', 'tree_oak', 'tree_sycamore', 'tree_palm')
+REAL_TREE_NAMES = ('tree_elm', 'tree_oak', 'tree_sycamore', 'tree_palm',
+                   'tree_ph_island_a', 'tree_ph_island_b')
 REAL_AVATAR_NAMES = ('avatar_player', 'avatar_civilian', 'avatar_yakuza', 'avatar_racer', 'avatar_boss')
 REAL_PROP_NAMES = (
     'street_lamp', 'park_bench', 'public_trash_can', 'parking_meter',
@@ -186,9 +187,9 @@ AUDIO_SOUNDS = (
     'SW_ShotPistol', 'SW_ShotSmg', 'SW_Punch', 'SW_HitFlesh', 'SW_Reload',
     'SW_Footstep', 'SW_Explosion', 'SW_Siren', 'SW_CarEngine', 'SW_Skid',
     'SW_AmbCity', 'SW_Radio', 'SW_MissionPass', 'SW_Wasted', 'SW_Cash',
-    'SW_Pickup', 'SW_Interact',
+    'SW_Pickup', 'SW_Interact', 'SW_Rain', 'SW_Thunder',
 )
-AUDIO_LOOPS = ('SW_Siren', 'SW_CarEngine', 'SW_Skid', 'SW_AmbCity', 'SW_Radio')
+AUDIO_LOOPS = ('SW_Siren', 'SW_CarEngine', 'SW_Skid', 'SW_AmbCity', 'SW_Radio', 'SW_Rain')
 
 
 def _write_wav(path, samples):
@@ -334,6 +335,34 @@ def _gen_sound(name):
                    + math.sin(2 * math.pi * 82.5 * t) * 0.03)
             out.append(walk * 1.3 + hum + math.sin(2 * math.pi * 0.125 * t) * 0.02)
         return _norm(_loopify(out, 0.6), 0.45)
+    if name == 'SW_Rain':
+        n = int(6.0 * sr)
+        rnd2 = random.Random('rain')
+        out = []
+        lp = 0.0
+        for i in range(n):
+            t = i / sr
+            w = rnd2.uniform(-1, 1)
+            lp = lp * 0.90 + w * 0.10
+            hp = w - lp
+            mod = 0.85 + 0.15 * math.sin(2 * math.pi * 0.17 * t) + 0.08 * math.sin(2 * math.pi * 0.61 * t)
+            out.append((hp * 0.42 + lp * 0.62) * mod)
+        return _norm(_loopify(out, 0.5), 0.55)
+    if name == 'SW_Thunder':
+        n = int(3.0 * sr)
+        rnd2 = random.Random('thunder')
+        out = []
+        lp = 0.0
+        lp2 = 0.0
+        for i in range(n):
+            t = i / sr
+            w = rnd2.uniform(-1, 1)
+            lp = lp * 0.985 + w * 0.015
+            lp2 = lp2 * 0.95 + w * 0.05
+            env = math.exp(-t * 1.15) * min(1.0, t / 0.08)
+            crackle = rnd2.uniform(-1, 1) * math.exp(-t * 5.0) * (0.5 if (t < 0.35 and rnd2.random() < 0.05) else 0.0)
+            out.append((lp * 2.4 + lp2 * 0.8 + crackle) * env)
+        return _norm(out, 0.85)
     if name == 'SW_Radio':
         dur = 8.0
         n = int(dur * sr)
@@ -1315,6 +1344,115 @@ def create_lit_facade_material(name: str, path: str, texture, normal_texture,
     return mat
 
 
+def create_ph_leaf_material(name, diff_tex, norm_tex):
+    """Two-sided opaque leaf material for Poly Haven trees (diffuse + normal
+    maps from the original leaf atlas keep the real leaf detail)."""
+    full_path = f'/Game/Materials/{name}'
+    if unreal.EditorAssetLibrary.does_asset_exist(full_path):
+        return unreal.EditorAssetLibrary.load_asset(full_path)
+    mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, '/Game/Materials', unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        return None
+    mel = unreal.MaterialEditingLibrary
+    try:
+        mat.set_editor_property('two_sided', True)
+    except Exception as exc:
+        unreal.log_warning(f'leaf material flags failed: {exc}')
+    tex_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample)
+    tex_node.set_editor_property('texture', diff_tex)
+    mel.connect_material_property(tex_node, 'RGB', unreal.MaterialProperty.MP_BASE_COLOR)
+    if norm_tex is not None:
+        norm_node = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample)
+        norm_node.set_editor_property('texture', norm_tex)
+        mel.connect_material_property(norm_node, 'RGB', unreal.MaterialProperty.MP_NORMAL)
+    apply_pbr_parameters(mat, 0.72, 0.0, 0.32)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(full_path)
+    unreal.log(f'Created Poly Haven leaf material: {full_path}')
+    return mat
+
+
+def apply_ph_tree_leaf_material(mesh, asset):
+    if mesh is None or asset not in ('tree_ph_island_a', 'tree_ph_island_b'):
+        return
+    suffix = 'A' if asset.endswith('_a') else 'B'
+    tex_asset = 'island_tree_01' if asset.endswith('_a') else 'island_tree_02'
+    base = f'/Game/Models/Trees/{asset}/{asset}'
+    diff = unreal.EditorAssetLibrary.load_asset(f'{base}/Textures/{tex_asset}_leaves_diff_1k')
+    norm = unreal.EditorAssetLibrary.load_asset(f'{base}/Textures/{tex_asset}_leaves_nor_gl_1k')
+    if diff is None:
+        unreal.log_warning(f'Poly Haven leaf textures missing for {asset}')
+        return
+    leaf_mat = create_ph_leaf_material('M_PHLeaves' + suffix + 'Opaque', diff, norm)
+    if leaf_mat is None:
+        return
+    try:
+        # Nanite's cluster builder culls the tiny leaf triangles; keep these
+        # high-detail trees on the regular static-mesh path so canopies show.
+        ns = mesh.get_editor_property('nanite_settings')
+        if ns.get_editor_property('enabled'):
+            ns.set_editor_property('enabled', False)
+            mesh.set_editor_property('nanite_settings', ns)
+            unreal.log(f'Disabled Nanite for leafy tree {asset}')
+    except Exception as exc:
+        unreal.log_warning(f'Nanite toggle failed for {asset}: {exc}')
+    try:
+        mats = mesh.get_editor_property('static_materials')
+        changed = 0
+        for i, sm in enumerate(mats):
+            slot = str(sm.get_editor_property('material_slot_name')).lower()
+            if 'leaves' in slot:
+                mesh.set_material(i, leaf_mat)
+                changed += 1
+        if changed:
+            unreal.EditorAssetLibrary.save_asset(asset_path(mesh))
+            unreal.log(f'Assigned leaf material to {asset} slots={changed}')
+    except Exception as exc:
+        unreal.log_warning(f'leaf material assign failed for {asset}: {exc}')
+
+
+def create_rain_material():
+    """Flat translucent unlit streak material for instanced rain drops."""
+    name = 'M_RainStreak'
+    full_path = f'/Game/Materials/{name}'
+    mel = unreal.MaterialEditingLibrary
+    if unreal.EditorAssetLibrary.does_asset_exist(full_path):
+        mat = unreal.EditorAssetLibrary.load_asset(full_path)
+        try:
+            cnode = mel.get_material_property_input_node(mat, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+            if isinstance(cnode, unreal.MaterialExpressionConstant3Vector):
+                cnode.set_editor_property('constant', unreal.LinearColor(0.55, 0.68, 0.90, 1.0))
+            onode = mel.get_material_property_input_node(mat, unreal.MaterialProperty.MP_OPACITY)
+            if isinstance(onode, unreal.MaterialExpressionConstant):
+                onode.set_editor_property('r', 0.42)
+            mel.recompile_material(mat)
+            unreal.EditorAssetLibrary.save_asset(full_path)
+        except Exception as exc:
+            unreal.log_warning(f'rain material update failed: {exc}')
+        return mat
+    mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, '/Game/Materials', unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        return None
+    try:
+        mat.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+        mat.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
+        mat.set_editor_property('two_sided', True)
+    except Exception as exc:
+        unreal.log_warning(f'rain material flags failed: {exc}')
+    col = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector)
+    col.set_editor_property('constant', unreal.LinearColor(0.55, 0.68, 0.90, 1.0))
+    mel.connect_material_property(col, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    op = mel.create_material_expression(mat, unreal.MaterialExpressionConstant)
+    op.set_editor_property('r', 0.42)
+    mel.connect_material_property(op, '', unreal.MaterialProperty.MP_OPACITY)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(full_path)
+    unreal.log(f'Created rain streak material: {full_path}')
+    return mat
+
+
 def create_world_material(name: str, path: str, texture, normal_texture,
                           tile_cm: float, roughness: float, roughness_texture=None,
                           metallic=None, specular=None, tint=None, roughness_scale=None):
@@ -2069,8 +2207,12 @@ def spawn_real_street_trees(trees) -> int:
     alternating species with slight scale/yaw variation; decorative only."""
     if not trees:
         return 0
-    order = [trees.get(n) for n in ('tree_elm', 'tree_sycamore', 'tree_oak',
-                                    'tree_elm', 'tree_sycamore', 'tree_palm') if trees.get(n)]
+    order = []
+    for name, base_s in (('tree_ph_island_a', 1.65), ('tree_ph_island_b', 1.85),
+                         ('tree_ph_island_a', 1.80), ('tree_palm', 1.0),
+                         ('tree_ph_island_b', 1.70), ('tree_ph_island_a', 1.75)):
+        if trees.get(name):
+            order.append((trees.get(name), base_s))
     if not order:
         return 0
     count = 0
@@ -2079,8 +2221,8 @@ def spawn_real_street_trees(trees) -> int:
         x = -39600.0
         while x <= 39600.0:
             if abs(x) > 800.0:   # keep the crossing path junction clear
-                mesh = order[idx % len(order)]
-                s = 0.82 + ((idx * 37) % 23) * 0.013
+                mesh, base_s = order[idx % len(order)]
+                s = base_s * (0.88 + ((idx * 37) % 23) * 0.010)
                 a = spawn_static_mesh_actor(
                     x, side * 820.0, 0.0, mesh,
                     label=f'World_RealTree_{0 if side < 0 else 1}_{idx:03d}',
@@ -2090,7 +2232,7 @@ def spawn_real_street_trees(trees) -> int:
                     set_actor_collision_profile(a, 'NoCollision')
                     count += 1
                 idx += 1
-            x += 2400.0
+            x += 3000.0
     unreal.log(f'Spawned real street trees: {count}')
     return count
 
@@ -2148,6 +2290,7 @@ def ensure_real_models():
     for n in REAL_TREE_NAMES:
         m = _load_or_import_real_glb(n, 'trees', 'static')
         if m is not None:
+            apply_ph_tree_leaf_material(m, n)
             out['trees'][n] = m
     for n in REAL_AVATAR_NAMES:
         m = _load_or_import_real_glb(n, 'avatars', 'skeletal')
@@ -2398,8 +2541,11 @@ def spawn_park_lawns(kit, trees, props) -> int:
     count = 0
     tree_order = []
     if trees:
-        tree_order = [trees.get(n) for n in ('tree_elm', 'tree_sycamore', 'tree_oak',
-                                             'tree_palm', 'tree_elm', 'tree_oak') if trees.get(n)]
+        for n, base_s in (('tree_ph_island_a', 1.55), ('tree_ph_island_b', 1.70),
+                          ('tree_ph_island_a', 1.65), ('tree_palm', 1.0),
+                          ('tree_ph_island_b', 1.55), ('tree_ph_island_a', 1.50)):
+            if trees.get(n):
+                tree_order.append((trees.get(n), base_s))
     bench = props.get('park_bench') if props else None
     for side in (-1.0, 1.0):
         tag = 'N' if side > 0 else 'S'
@@ -2412,10 +2558,10 @@ def spawn_park_lawns(kit, trees, props) -> int:
             count += 1
         if tree_order:
             idx = 0
-            for k in range(15):
-                x = -33600.0 + k * 4800.0
-                mesh = tree_order[(idx + (0 if side < 0 else 2)) % len(tree_order)]
-                s = 0.78 + ((idx * 31 + (7 if side > 0 else 0)) % 19) * 0.015
+            for k in range(12):
+                x = -33000.0 + k * 6000.0
+                mesh, base_s = tree_order[(idx + (0 if side < 0 else 2)) % len(tree_order)]
+                s = base_s * (0.86 + ((idx * 31 + (7 if side > 0 else 0)) % 19) * 0.012)
                 a = spawn_static_mesh_actor(
                     x, y, 36.0, mesh, label=f'World_ParkTree_{tag}_{idx:02d}',
                     scale_x=s, scale_y=s, scale_z=s, yaw=float((idx * 53 + 20) % 360))
@@ -2879,7 +3025,8 @@ def build_level() -> None:
     fire_mat = create_sprite_material('M_FireSprite', particle_tex.get('fire_01'), additive=True)
     smoke_mat = create_sprite_material('M_SmokeSprite', particle_tex.get('smoke_01'), additive=False)
     sky_mat = create_sprite_material('M_SkyDomeTone', None, sky=True, sky_texture=sky_equirect)
-    unreal.log(f'Sky & particle materials ready: fire={fire_mat is not None} smoke={smoke_mat is not None} '
+    rain_mat = create_rain_material()
+    unreal.log(f'Sky & particle materials ready: fire={fire_mat is not None} smoke={smoke_mat is not None} rain={rain_mat is not None} '
                f'sky={sky_mat is not None} particles={len(particle_tex)}')
 
     terrain_mesh = _import_fbx(FBX_MANIFEST['terrain'][0], '/Game/Terrain')

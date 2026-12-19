@@ -250,6 +250,12 @@ protected:
     void ApplyDisplaySettings(const FDemonCampaign& Campaign, bool bWindowChanged);
     /** Apply master/music/sfx volumes and update live ambience volume. */
     void ApplyAudioSettings(const FDemonCampaign& Campaign);
+    /** Apply rain/clear weather to the weather actor and rain loop volume. */
+    void ApplyWeatherSettings(const FDemonCampaign& Campaign);
+    UPROPERTY()
+    TObjectPtr<class ADemonWeather> WeatherActor;
+    UPROPERTY()
+    TObjectPtr<class UAudioComponent> RainAudio;
     /** Persist settings/progression when leaving settings or closing pause. */
     void SaveSettingsIfDirty(class APlayerController* PC, class ADemonGameState* GS);
     /** Rebind one action to NewKey (swapping on conflict), update notices + save flag. */
