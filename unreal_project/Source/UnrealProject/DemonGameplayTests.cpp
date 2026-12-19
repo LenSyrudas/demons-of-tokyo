@@ -246,6 +246,51 @@ bool FDemonSimTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("reload refills magazine"), W.Ammo == 12 && W.Reserve == 48 && !W.bReloading);
     }
 
+    // --- Gameplay depth: four-weapon arsenal + archetype combat specs ---
+    {
+        TestEqual(TEXT("four weapon slots"), DemonWeaponCount(), 4);
+        const FDemonWeaponSpec PistolSpec = GetDemonWeaponSpec(0);
+        const FDemonWeaponSpec SmgSpec = GetDemonWeaponSpec(1);
+        const FDemonWeaponSpec ShotgunSpec = GetDemonWeaponSpec(2);
+        const FDemonWeaponSpec RifleSpec = GetDemonWeaponSpec(3);
+        TestTrue(TEXT("SMG is automatic with a large magazine"), SmgSpec.bAuto && SmgSpec.MagSize >= 30);
+        TestTrue(TEXT("shotgun fires multiple pellets"), ShotgunSpec.Pellets >= 7);
+        TestTrue(TEXT("shotgun burst damage beats rifle per trigger pull"),
+                 ShotgunSpec.Pellets * ShotgunSpec.Damage > RifleSpec.Damage);
+        TestTrue(TEXT("rifle is the long-range weapon"),
+                 RifleSpec.MaxRange > PistolSpec.MaxRange && RifleSpec.MaxRange > ShotgunSpec.MaxRange);
+
+        FDemonWeaponState Sw;
+        InitDemonWeaponState(Sw, ShotgunSpec);
+        TestTrue(TEXT("shotgun starts full"), Sw.Ammo == ShotgunSpec.MagSize && Sw.Reserve == ShotgunSpec.StartReserve);
+        TestTrue(TEXT("shotgun fires once"), Sw.Fire() && Sw.Ammo == ShotgunSpec.MagSize - 1);
+        const int32 Added = DemonWeaponAddAmmo(Sw, ShotgunSpec, 999);
+        TestTrue(TEXT("ammo resupply is clamped to max reserve"),
+                 Sw.Reserve == ShotgunSpec.MaxReserve && Added == ShotgunSpec.MaxReserve - ShotgunSpec.StartReserve);
+
+        const FDemonEnemySpec Yakuza = GetDemonEnemySpec(TEXT("yakuza"));
+        const FDemonEnemySpec Racer = GetDemonEnemySpec(TEXT("racer"));
+        const FDemonEnemySpec Spy = GetDemonEnemySpec(TEXT("corporate_spy"));
+        const FDemonEnemySpec Boss = GetDemonEnemySpec(TEXT("final_boss"));
+        TestTrue(TEXT("yakuza is ranged"), Yakuza.bRanged && Yakuza.RangedRange > 1500.0f);
+        TestTrue(TEXT("corporate spy outranges yakuza"), Spy.bRanged && Spy.RangedRange > Yakuza.RangedRange);
+        TestTrue(TEXT("racer is fast melee"), !Racer.bRanged && Racer.MoveSpeed > Yakuza.MoveSpeed);
+        TestTrue(TEXT("final boss has a large health pool"), Boss.MaxHealth >= 400.0f && Boss.bRanged);
+
+        TestTrue(TEXT("hostile archetype classification"),
+                 DemonArchetypeIsHostile(TEXT("yakuza")) && DemonArchetypeIsHostile(TEXT("final_boss")) &&
+                 !DemonArchetypeIsHostile(TEXT("civilian")) && DemonArchetypeIsPassive(TEXT("civilian")));
+
+        const float Stationary = DemonNpcHitChance(0.62f, 900.0f, 1900.0f, 0.0f, false);
+        const float Moving = DemonNpcHitChance(0.62f, 900.0f, 1900.0f, 780.0f, false);
+        const float Distant = DemonNpcHitChance(0.62f, 1800.0f, 1900.0f, 0.0f, false);
+        const float Enraged = DemonNpcHitChance(0.62f, 900.0f, 1900.0f, 0.0f, true);
+        TestTrue(TEXT("moving player is harder to hit"), Moving < Stationary);
+        TestTrue(TEXT("distance lowers hit chance"), Distant < Stationary);
+        TestTrue(TEXT("enraged boss is more accurate"), Enraged > Stationary);
+        TestTrue(TEXT("hit chance stays bounded"), Stationary >= 0.08f && Stationary <= 0.95f);
+    }
+
     // --- Lateral grip model ---
     {
         const FVector2D Vel(1000.0f, 1000.0f);

@@ -97,6 +97,29 @@ void ADemonHUD::DrawHUD()
                                    : (GS->ActiveMarkerWorld.IsZero() ? FVector::ZeroVector
                                                                      : FVector(GS->ActiveMarkerWorld.X, GS->ActiveMarkerWorld.Y, 0.0f));
 
+    // ---------------- Damage feedback: red hurt vignette + low-health pulse ----------------
+    {
+        const float Low = (StatsChar && Health < 35.0f && Health > 0.0f)
+                              ? (0.18f + 0.10f * FMath::Sin(World->GetTimeSeconds() * 6.0f))
+                              : 0.0f;
+        const float VAlpha = FMath::Clamp(GS->HurtFlashTimer * 0.55f + Low, 0.0f, 0.70f);
+        if (VAlpha > 0.01f)
+        {
+            const float Band = 110.0f;
+            for (int32 i = 0; i < 4; ++i)
+            {
+                const float A = VAlpha * (1.0f - (float)i / 4.0f) * 0.42f;
+                const float D0 = (float)i * (Band / 4.0f);
+                const float BS = Band / 4.0f;
+                const FLinearColor Edge(0.72f, 0.02f, 0.02f, A);
+                DrawRect(Edge, 0.0f, D0, W, BS);
+                DrawRect(Edge, 0.0f, H - D0 - BS, W, BS);
+                DrawRect(Edge, D0, 0.0f, BS, H);
+                DrawRect(Edge, W - D0 - BS, 0.0f, BS, H);
+            }
+        }
+    }
+
     // ---------------- Top-left: title, chapter, objective ----------------
     Text(36.0f, 24.0f, TEXT("DEMONS OF TOKYO"), FLinearColor(1.0f, 0.82f, 0.15f, 1.0f));
     Text(36.0f, 54.0f, FString::Printf(TEXT("Ch.%d %s   Unlocked %d/%d"),
@@ -268,6 +291,73 @@ void ADemonHUD::DrawHUD()
                      FVector2D(CX + 4.0f, CY + 10.0f), FLinearColor(0.02f, 0.03f, 0.05f, 0.85f));
     }
 
+    // ---------------- Enemy health bars + boss bar ----------------
+    {
+        const float Now = World->GetTimeSeconds();
+        const ADemonNPC* Boss = nullptr;
+        float BossDist = 1.0e9f;
+        int32 Bars = 0;
+        for (TActorIterator<ADemonNPC> It(World); It; ++It)
+        {
+            ADemonNPC* Npc = *It;
+            if (!Npc || Npc->bDead || !DemonArchetypeIsHostile(Npc->Archetype))
+            {
+                continue;
+            }
+            const FVector NL = Npc->GetActorLocation();
+            const float D = FVector::Dist2D(NL, PlayerLoc);
+            if (Npc->bIsBoss && D < 15000.0f && D < BossDist)
+            {
+                BossDist = D;
+                Boss = Npc;
+            }
+            if (D > 5200.0f || Bars >= 14)
+            {
+                continue;
+            }
+            const bool bRecentlyHit = Npc->LastDamageTime > 0.0f && (Now - Npc->LastDamageTime) < 6.0f;
+            const bool bFighting = Npc->Behavior == EDemonBehavior::Combat ||
+                                   Npc->Behavior == EDemonBehavior::Chase ||
+                                   Npc->Behavior == EDemonBehavior::YakuzaCombat ||
+                                   Npc->Behavior == EDemonBehavior::CorporateSpy ||
+                                   Npc->Behavior == EDemonBehavior::RacingRival;
+            if (!bRecentlyHit && !bFighting && Npc->GetHealthFraction() > 0.999f)
+            {
+                continue;
+            }
+            const FVector P = Project(NL + FVector(0.0f, 0.0f, 120.0f), false);
+            if (P.Z <= 0.0f || P.X < -40.0f || P.X > W + 40.0f || P.Y < -40.0f || P.Y > H + 40.0f)
+            {
+                continue;
+            }
+            const float Frac = Npc->GetHealthFraction();
+            const float BW = 58.0f;
+            const float BH = 6.0f;
+            DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.72f), P.X - BW * 0.5f - 1.5f, P.Y - BH - 1.5f, BW + 3.0f, BH + 3.0f);
+            const FLinearColor BarCol = Npc->bEnraged ? FLinearColor(1.0f, 0.32f, 0.08f, 0.95f)
+                                                      : FLinearColor(0.95f, 0.18f, 0.15f, 0.95f);
+            DrawRect(BarCol, P.X - BW * 0.5f, P.Y - BH, BW * Frac, BH);
+            ++Bars;
+        }
+        if (Boss)
+        {
+            const float BW = 460.0f;
+            const float BH = 18.0f;
+            const float BX = W * 0.5f - BW * 0.5f;
+            const float BY = 36.0f;
+            const FString BaseTitle = Boss->Archetype == TEXT("final_boss")
+                                          ? FString(TEXT("ENFORCER - FINAL BOSS"))
+                                          : FString::Printf(TEXT("%s - BOSS"), *Boss->Archetype.ToUpper());
+            const FString Title = Boss->bEnraged ? (BaseTitle + TEXT("   [ENRAGED]")) : BaseTitle;
+            Text(W * 0.5f, BY - 24.0f, Title,
+                 Boss->bEnraged ? FLinearColor(1.0f, 0.35f, 0.15f, 1.0f) : FLinearColor(1.0f, 0.82f, 0.2f, 1.0f), true);
+            DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f), BX - 2.0f, BY - 2.0f, BW + 4.0f, BH + 4.0f);
+            DrawRect(Boss->bEnraged ? FLinearColor(1.0f, 0.25f, 0.08f, 0.98f) : FLinearColor(0.85f, 0.15f, 0.14f, 0.98f),
+                     BX, BY, BW * Boss->GetHealthFraction(), BH);
+            DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 0.35f), BX, BY, BW, 1.5f);
+        }
+    }
+
     // ---------------- Health / armor bars above the radar ----------------
     const float BarX = 36.0f;
     const float BarW = RadarR * 2.0f;
@@ -284,9 +374,24 @@ void ADemonHUD::DrawHUD()
     if (Ch)
     {
         Text(W - 36.0f, H - 92.0f,
-             FString::Printf(TEXT("%s  %d / %d%s"), *Ch->GetWeaponName(), Ch->Weapon.Ammo, Ch->Weapon.Reserve,
+             FString::Printf(TEXT("%s  %d / %d%s"), *Ch->GetWeaponName(), Ch->GetSlotAmmo(Ch->GetWeaponIndex()),
+                             Ch->GetSlotReserve(Ch->GetWeaponIndex()),
                              Ch->Weapon.bReloading ? TEXT("  RELOADING") : TEXT("")),
              FLinearColor(0.85f, 0.9f, 1.0f, 1.0f), false, true);
+        // Compact four-slot strip, current slot highlighted.
+        float SlotX = W - 36.0f;
+        for (int32 i = DemonWeaponCount() - 1; i >= 0; --i)
+        {
+            const FDemonWeaponSpec SlotSpec = GetDemonWeaponSpec(i);
+            const FString Label = FString::Printf(TEXT("%d %s"), i + 1, SlotSpec.Name);
+            float TW = 0.0f, TH = 0.0f;
+            Canvas->TextSize(Font, Label, TW, TH);
+            SlotX -= TW;
+            const bool bActive = Ch->GetWeaponIndex() == i;
+            Text(SlotX, H - 58.0f, Label,
+                 bActive ? FLinearColor(1.0f, 0.86f, 0.25f, 1.0f) : FLinearColor(0.55f, 0.62f, 0.72f, 0.85f));
+            SlotX -= 22.0f;
+        }
     }
     if (Car)
     {
@@ -314,6 +419,28 @@ void ADemonHUD::DrawHUD()
         Tick(MX, MY + 6.0f, MX, MY + 16.0f);
         DrawRect(Shade, MX - 2.5f, MY - 2.5f, 5.0f, 5.0f);
         DrawRect(AimCol, MX - 1.5f, MY - 1.5f, 3.0f, 3.0f);
+    }
+
+    // ---------------- Hit marker (X) after damaging an enemy ----------------
+    if (GS->HitMarkerTimer > 0.0f)
+    {
+        const float A = FMath::Clamp(GS->HitMarkerTimer / 0.22f, 0.0f, 1.0f);
+        const FLinearColor Col = GS->bHitMarkerKill ? FLinearColor(1.0f, 0.30f, 0.18f, A)
+                                                    : FLinearColor(1.0f, 1.0f, 1.0f, A);
+        const FLinearColor Shade(0.0f, 0.0f, 0.0f, 0.65f * A);
+        const float MX = W * 0.5f;
+        const float MY = H * 0.5f;
+        const float InD = 8.0f + (1.0f - A) * 4.0f;
+        const float OutD = 22.0f;
+        auto HitTick = [&](float X0, float Y0, float X1, float Y1)
+        {
+            DrawLine(X0, Y0, X1, Y1, Shade, 5.0f);
+            DrawLine(X0, Y0, X1, Y1, Col, 2.5f);
+        };
+        HitTick(MX - OutD, MY - OutD, MX - InD, MY - InD);
+        HitTick(MX + InD, MY - InD, MX + OutD, MY - OutD);
+        HitTick(MX - OutD, MY + OutD, MX - InD, MY + InD);
+        HitTick(MX + InD, MY + InD, MX + OutD, MY + OutD);
     }
 
     // ---------------- GTA-style centre banner (MISSION PASSED / WASTED / BUSTED) ----------------
@@ -345,7 +472,7 @@ void ADemonHUD::DrawHUD()
 
     // ---------------- Bottom-centre control hint (dim) ----------------
     {
-        const FString Hint = TEXT("WASD move  Shift sprint  Space jump  RMB aim + LMB shoot  LMB punch  Q melee  1/2/Tab weapon  wheel zoom  R reload  F interact/enter/carjack  E exit  Drive: W/S  A/D  Space handbrake");
+        const FString Hint = TEXT("WASD move  Shift sprint  Space jump  RMB aim + LMB shoot  Q melee  1-4/Tab weapon  wheel zoom  R reload  F enter/carjack  E exit  Drive: W/S  A/D  Space handbrake");
         Text(W * 0.5f, H - 26.0f, Hint, FLinearColor(0.65f, 0.78f, 0.95f, 0.75f), true);
     }
 }

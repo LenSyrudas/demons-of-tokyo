@@ -25,6 +25,17 @@ public:
     int32 BannerStyle = 0;   // 0 = gold, 1 = red (wasted), 2 = blue (busted)
     float BannerTimer = 0.0f;
 
+    /** Combat feedback: crosshair hit marker + red hurt vignette. */
+    float HitMarkerTimer = 0.0f;
+    bool bHitMarkerKill = false;
+    float HurtFlashTimer = 0.0f;
+
+    void ShowHitMarker(bool bKill)
+    {
+        HitMarkerTimer = 0.22f;
+        bHitMarkerKill = bKill;
+    }
+
     void ShowBanner(const FString& InText, int32 InStyle, float Seconds)
     {
         BannerText = InText;

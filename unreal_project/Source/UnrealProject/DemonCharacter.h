@@ -32,9 +32,16 @@ public:
      *  immediately re-entering the same vehicle on the next frame. */
     void NotifyLeftVehicle() { EnterCooldown = 0.6f; }
 
-    /** Current weapon slot name ("PISTOL" / "SMG") and per-shot damage. */
-    FString GetWeaponName() const { return WeaponIndex == 1 ? TEXT("SMG") : TEXT("PISTOL"); }
-    float GetWeaponDamage() const { return WeaponIndex == 1 ? 18.0f : 35.0f; }
+    /** Current weapon slot name (PISTOL / SMG / SHOTGUN / RIFLE). */
+    FString GetWeaponName() const { return FString(GetDemonWeaponSpec(WeaponIndex).Name); }
+    /** Per-pellet damage of the current weapon. */
+    float GetWeaponDamage() const { return GetDemonWeaponSpec(WeaponIndex).Damage; }
+    int32 GetWeaponIndex() const { return WeaponIndex; }
+    int32 GetSlotAmmo(int32 Index) const { return Index == WeaponIndex ? Weapon.Ammo : WeaponSlots[FMath::Clamp(Index, 0, 3)].Ammo; }
+    int32 GetSlotReserve(int32 Index) const { return Index == WeaponIndex ? Weapon.Reserve : WeaponSlots[FMath::Clamp(Index, 0, 3)].Reserve; }
+    int32 GetSlotMagSize(int32 Index) const { return GetDemonWeaponSpec(Index).MagSize; }
+    /** Kill loot: top up every weapon's reserve (clamped to its cap). */
+    void AddAmmoFromKill(int32 ChapterId);
 
     /** True while RMB aim (shoulder camera + strafe facing) is held. */
     bool IsAiming() const { return bAimingState; }
@@ -78,9 +85,11 @@ private:
     bool bDown = false;          // WASTED / BUSTED sequence running
     bool bDownBusted = false;
     float DownTimer = 0.0f;
-    int32 WeaponIndex = 0;       // 0 = pistol, 1 = SMG
-    FDemonWeaponState WeaponSlots[2];
+    int32 WeaponIndex = 0;       // 0 pistol, 1 SMG, 2 shotgun, 3 rifle
+    FDemonWeaponState WeaponSlots[4];
     void SwitchWeapon(int32 NewIndex);
+    void ApplyWeaponVisual();
+    float TimeSinceDamage = 0.0f;
     bool bInputReady = false;
     bool bLoggedLook = false;
     bool bLoggedMoveKey = false;

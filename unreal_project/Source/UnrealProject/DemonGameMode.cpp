@@ -113,6 +113,12 @@ void ADemonGameMode::BeginPlay()
         CarAudioTestTimer = 2.5f;
         UE_LOG(LogTemp, Display, TEXT("DEMON CAR AUDIO TEST: armed"));
     }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_COMBAT_TEST")).Len() > 0)
+    {
+        CombatTestPhase = 1;   // headless combat depth: mixed squad + boss enrage
+        CombatTestTimer = 2.5f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON COMBAT TEST: armed"));
+    }
     if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_CAMPAIGN_TEST")).Len() > 0)
     {
         CampaignTestPhase = 1;  // headless 32-mission campaign playthrough audit
@@ -561,7 +567,8 @@ void ADemonGameMode::PrepareMissionContent(int32 ChapterId, const FDemonMission&
         return;
     }
     const bool bBoss = Mission.Type == TEXT("defeat_boss");
-    if (!bBoss && Mission.Type != TEXT("defeat_enemies"))
+    const bool bDefend = Mission.Type == TEXT("defend_area");
+    if (!bBoss && Mission.Type != TEXT("defeat_enemies") && !bDefend)
     {
         return;
     }
@@ -592,13 +599,21 @@ void ADemonGameMode::PrepareMissionContent(int32 ChapterId, const FDemonMission&
     {
         Mesh = *Found;
     }
-    const int32 Count = bBoss ? 1 : FMath::Clamp(Mission.Count, 1, 24);
+    const int32 Count = bDefend ? 4 : (bBoss ? 1 : FMath::Clamp(Mission.Count, 1, 24));
     for (int32 i = 0; i < Count; ++i)
     {
         FVector Loc;
         if (bBoss)
         {
             Loc = FVector(ActiveMarker.X + 260.0f, ActiveMarker.Y, 2.0f);
+        }
+        else if (bDefend)
+        {
+            // Attackers ring the defend marker and pressure the player while
+            // the hold timer runs.
+            const float Ang = i * (PI * 0.5f) + 0.6f;
+            Loc = FVector(ActiveMarker.X + FMath::Cos(Ang) * 950.0f,
+                          ActiveMarker.Y + FMath::Sin(Ang) * 950.0f, 2.0f);
         }
         else
         {
@@ -613,6 +628,18 @@ void ADemonGameMode::PrepareMissionContent(int32 ChapterId, const FDemonMission&
         {
             Npc->InitFromMarker(ChapterId, Arch, Loc);
             Npc->SetBodyMesh(Mesh);
+            if (bBoss)
+            {
+                Npc->bIsBoss = true;
+                // Chapter bosses use their district's archetype but get a real
+                // boss health pool (the final chapter keeps its 450 HP boss).
+                if (Arch != TEXT("final_boss"))
+                {
+                    const float BossHP = (Arch == TEXT("racer")) ? 240.0f : 300.0f;
+                    Npc->MaxHealth = BossHP;
+                    Npc->Health = BossHP;
+                }
+            }
             MissionSpawnedNpcs.Add(Npc);
             if (bBoss)
             {
@@ -729,6 +756,13 @@ void ADemonGameMode::DriveCampaignTest(APawn* Player, APlayerController* PC, flo
     else if (Tracker.Type == TEXT("defend_area"))
     {
         Teleport(Marker);
+        for (ADemonNPC* Npc : MissionSpawnedNpcs)
+        {
+            if (Npc && !Npc->bDead)
+            {
+                Npc->TakeHit(9999.0f);   // keep the audit player alive through the hold
+            }
+        }
     }
     else
     {
@@ -749,6 +783,8 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     }
     GS->EnsureLoaded();
     GS->BannerTimer = FMath::Max(0.0f, GS->BannerTimer - DeltaSeconds);
+    GS->HitMarkerTimer = FMath::Max(0.0f, GS->HitMarkerTimer - DeltaSeconds);
+    GS->HurtFlashTimer = FMath::Max(0.0f, GS->HurtFlashTimer - DeltaSeconds);
 
     APlayerController* PC = World->GetFirstPlayerController();
     APawn* Player = PC ? PC->GetPawn() : nullptr;
@@ -779,6 +815,10 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     if (CampaignTestPhase > 0)
     {
         DriveCampaignTest(Player, PC, DeltaSeconds);
+    }
+    if (CombatTestPhase > 0)
+    {
+        DriveCombatTest(Player, DeltaSeconds);
     }
 
     const int32 Kills = KillsThisTick;
@@ -822,6 +862,17 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             GS->ShowBanner(FString::Printf(TEXT("MISSION PASSED!   +$%d   +%d XP"), GainedMoney, GainedXP), 0, 3.5f);
             DemonAudio::Play(this, TEXT("SW_MissionPass"), 0.85f);
             DemonAudio::Play(this, TEXT("SW_Cash"), 0.5f);
+            if (ADemonCharacter* RewardChar = Cast<ADemonCharacter>(Player))
+            {
+                RewardChar->AddAmmoFromKill(ActiveChapter + 1);
+            }
+            else if (ADemonCar* RewardCar = Cast<ADemonCar>(Player))
+            {
+                if (RewardCar->Driver)
+                {
+                    RewardCar->Driver->AddAmmoFromKill(ActiveChapter + 1);
+                }
+            }
             CleanupMissionContent();
             bHasActiveMission = false;
             PrepareActiveMission();
@@ -1071,9 +1122,30 @@ void ADemonGameMode::NotifyNPCKilled(int32 ChapterId, const FString& Archetype, 
     {
         GS->AddWanted(1);
         const int32 Loot = 25 + ChapterId * 10;   // GTA-style cash from defeated enemies
+        const int32 KillXP = 5 + ChapterId * 2;
         GS->Campaign.Money += Loot;
+        GS->Campaign.XP += KillXP;
         DemonAudio::Play(this, TEXT("SW_Cash"), 0.45f);
-        UE_LOG(LogTemp, Display, TEXT("DEMON LOOT: +$%d (money=%d)"), Loot, GS->Campaign.Money);
+        UE_LOG(LogTemp, Display, TEXT("DEMON LOOT: +$%d +%d XP (money=%d xp=%d)"),
+               Loot, KillXP, GS->Campaign.Money, GS->Campaign.XP);
+    }
+    // Defeated enemies drop ammo for every weapon.
+    if (GetWorld())
+    {
+        if (APlayerController* LootPC = GetWorld()->GetFirstPlayerController())
+        {
+            if (ADemonCharacter* LootChar = Cast<ADemonCharacter>(LootPC->GetPawn()))
+            {
+                LootChar->AddAmmoFromKill(ChapterId);
+            }
+            else if (ADemonCar* LootCar = Cast<ADemonCar>(LootPC->GetPawn()))
+            {
+                if (LootCar->Driver)
+                {
+                    LootCar->Driver->AddAmmoFromKill(ChapterId);
+                }
+            }
+        }
     }
     WantedDecayTimer = 0.0f;
 
@@ -1209,6 +1281,170 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
     else
     {
         BustTimer = 0.0f;
+    }
+}
+
+void ADemonGameMode::NotifyNpcShot(bool bHit)
+{
+    ++NpcShots;
+    if (bHit)
+    {
+        ++NpcHits;
+    }
+}
+
+void ADemonGameMode::NotifyBossEnraged(ADemonNPC* Boss)
+{
+    UWorld* World = GetWorld();
+    if (!World || !Boss)
+    {
+        return;
+    }
+    UE_LOG(LogTemp, Display, TEXT("DEMON BOSS: %s ENRAGED at (%.0f, %.0f) health=%.0f -> summoning 2 guards"),
+           *Boss->Archetype, Boss->GetActorLocation().X, Boss->GetActorLocation().Y, Boss->Health);
+    UStaticMesh* GuardMesh = DefaultNpcMesh;
+    if (TObjectPtr<UStaticMesh>* Found = ArchetypeMesh.Find(TEXT("yakuza")))
+    {
+        GuardMesh = *Found;
+    }
+    const FVector BossLoc = Boss->GetActorLocation();
+    for (int32 i = 0; i < 2; ++i)
+    {
+        const float Ang = 0.8f + i * PI;
+        const FVector Loc(BossLoc.X + FMath::Cos(Ang) * 320.0f, BossLoc.Y + FMath::Sin(Ang) * 320.0f, 2.0f);
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        ADemonNPC* Guard = World->SpawnActor<ADemonNPC>(ADemonNPC::StaticClass(), Loc, FRotator::ZeroRotator, Params);
+        if (Guard)
+        {
+            Guard->InitFromMarker(Boss->ChapterId, TEXT("yakuza"), Loc);
+            Guard->SetBodyMesh(GuardMesh);
+            MissionSpawnedNpcs.Add(Guard);
+        }
+    }
+    UE_LOG(LogTemp, Display, TEXT("DEMON BOSS: guards summoned (mission_npcs=%d)"), MissionSpawnedNpcs.Num());
+}
+
+void ADemonGameMode::DriveCombatTest(APawn* Player, float Dt)
+{
+    UWorld* World = GetWorld();
+    if (!World || !Player)
+    {
+        return;
+    }
+    ADemonCharacter* Ch = Cast<ADemonCharacter>(Player);
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (CombatTestPhase == 1)
+    {
+        CombatTestTimer -= Dt;
+        if (CombatTestTimer > 0.0f)
+        {
+            return;
+        }
+        CombatTestNpcs.Reset();
+        CombatTestBoss = nullptr;
+        const FVector PLoc = Player->GetActorLocation();
+        const struct { const TCHAR* Arch; FVector Offset; } Defs[] = {
+            {TEXT("yakuza"), FVector(750.0f, 80.0f, 0.0f)},
+            {TEXT("yakuza"), FVector(-350.0f, 700.0f, 0.0f)},
+            {TEXT("corporate_spy"), FVector(150.0f, -850.0f, 0.0f)},
+            {TEXT("final_boss"), FVector(1250.0f, 280.0f, 0.0f)},
+        };
+        for (const auto& Def : Defs)
+        {
+            const FString Arch(Def.Arch);
+            UStaticMesh* Mesh = DefaultNpcMesh;
+            if (Arch == TEXT("final_boss") && FinalBossMesh)
+            {
+                Mesh = FinalBossMesh;
+            }
+            else if (TObjectPtr<UStaticMesh>* Found = ArchetypeMesh.Find(Arch))
+            {
+                Mesh = *Found;
+            }
+            FVector Loc = PLoc + Def.Offset;
+            Loc.Z = 2.0f;
+            FActorSpawnParameters Params;
+            Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            ADemonNPC* Npc = World->SpawnActor<ADemonNPC>(ADemonNPC::StaticClass(), Loc, FRotator::ZeroRotator, Params);
+            if (Npc)
+            {
+                Npc->InitFromMarker(1, Arch, Loc);
+                Npc->SetBodyMesh(Mesh);
+                CombatTestNpcs.Add(Npc);
+                if (Arch == TEXT("final_boss"))
+                {
+                    CombatTestBoss = Npc;
+                }
+            }
+        }
+        if (Ch)
+        {
+            Ch->Health = 100.0f;
+            Ch->Armor = 50.0f;
+        }
+        NpcShots = 0;
+        NpcHits = 0;
+        CombatTestPhase = 2;
+        CombatTestTimer = 5.0f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON COMBAT TEST: spawned squad=4 boss=%d at player=(%.0f, %.0f)"),
+               CombatTestBoss ? 1 : 0, PLoc.X, PLoc.Y);
+        return;
+    }
+    if (CombatTestPhase == 2)
+    {
+        CombatTestTimer -= Dt;
+        // Drop the boss below 50% after ~1 s to verify the enrage phase + guards.
+        if (CombatTestTimer <= 4.0f && CombatTestBoss && !CombatTestBoss->bEnraged && !CombatTestBoss->bDead)
+        {
+            const float ToThreshold = CombatTestBoss->Health - CombatTestBoss->MaxHealth * 0.44f;
+            if (ToThreshold > 0.0f)
+            {
+                CombatTestBoss->TakeHit(ToThreshold);
+            }
+            UE_LOG(LogTemp, Display, TEXT("DEMON COMBAT TEST: boss triggered health=%.0f enraged=%d"),
+                   CombatTestBoss->Health, CombatTestBoss->bEnraged ? 1 : 0);
+        }
+        if (CombatTestTimer <= 0.0f)
+        {
+            int32 Alive = 0;
+            for (ADemonNPC* Npc : CombatTestNpcs)
+            {
+                if (Npc && !Npc->bDead)
+                {
+                    ++Alive;
+                }
+            }
+            UE_LOG(LogTemp, Display,
+                   TEXT("DEMON COMBAT TEST: done shots=%d hits=%d alive=%d player_health=%.0f armor=%.0f boss_enraged=%d mission_npcs=%d"),
+                   NpcShots, NpcHits, Alive, Ch ? Ch->Health : 0.0f, Ch ? Ch->Armor : 0.0f,
+                   (CombatTestBoss && CombatTestBoss->bEnraged) ? 1 : 0, MissionSpawnedNpcs.Num());
+            for (ADemonNPC* Npc : CombatTestNpcs)
+            {
+                if (Npc && !Npc->bDead)
+                {
+                    Npc->TakeHit(9999.0f);
+                }
+            }
+            for (ADemonNPC* Npc : MissionSpawnedNpcs)
+            {
+                if (Npc && !Npc->bDead)
+                {
+                    Npc->TakeHit(9999.0f);
+                }
+            }
+            CleanupMissionContent();
+            PendingRespawns.Reset();
+            if (Ch)
+            {
+                UE_LOG(LogTemp, Display,
+                       TEXT("DEMON COMBAT TEST: arsenal pistol=%d/%d smg=%d/%d shotgun=%d/%d rifle=%d/%d money=%d xp=%d"),
+                       Ch->GetSlotAmmo(0), Ch->GetSlotReserve(0), Ch->GetSlotAmmo(1), Ch->GetSlotReserve(1),
+                       Ch->GetSlotAmmo(2), Ch->GetSlotReserve(2), Ch->GetSlotAmmo(3), Ch->GetSlotReserve(3),
+                       GS ? GS->Campaign.Money : 0, GS ? GS->Campaign.XP : 0);
+            }
+            CombatTestPhase = 0;
+        }
     }
 }
 

@@ -70,14 +70,13 @@ ADemonCharacter::ADemonCharacter()
         Move->bOrientRotationToMovement = true;
     }
 
-    // Weapon slots: 0 = pistol (semi-auto), 1 = SMG (auto, high capacity).
-    WeaponSlots[0] = Weapon;
-    WeaponSlots[1] = Weapon;
-    WeaponSlots[1].Ammo = 30;
-    WeaponSlots[1].MagSize = 30;
-    WeaponSlots[1].Reserve = 120;
-    WeaponSlots[1].FireInterval = 0.075f;
-    WeaponSlots[1].ReloadTime = 1.5f;
+    // Weapon slots: 0 pistol, 1 SMG, 2 shotgun, 3 rifle (stats in DemonTypes.h).
+    for (int32 i = 0; i < DemonWeaponCount(); ++i)
+    {
+        InitDemonWeaponState(WeaponSlots[i], GetDemonWeaponSpec(i));
+    }
+    WeaponIndex = 0;
+    Weapon = WeaponSlots[0];
 
     // Handheld pistol prop (a slim dark box shown on the right hand).
     PistolMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PistolMesh"));
@@ -238,14 +237,7 @@ void ADemonCharacter::SetupSkeletalMesh()
     {
         const bool bAttached = PistolMesh->AttachToComponent(
             SkelComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale, FName(TEXT("hand_R")));
-        if (UMaterialInterface* DarkMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Shoes.M_Shoes")))
-        {
-            PistolMesh->SetMaterial(0, DarkMat);
-        }
-        // The imported rig's bones carry a 100x scale (Blender metres -> UE cm),
-        // so a relative scale would become a 24-metre cube that swallows the
-        // camera when the arm swings. Set the world scale explicitly instead.
-        PistolMesh->SetWorldScale3D(FVector(0.24f, 0.07f, 0.12f));
+        ApplyWeaponVisual();
         PistolMesh->SetVisibility(true);
         UE_LOG(LogTemp, Display, TEXT("DEMON PLAYER pistol attached=%d bone=hand_R scale=(%.2f, %.2f, %.2f)"),
                bAttached ? 1 : 0,
@@ -284,11 +276,7 @@ void ADemonCharacter::SetupRealAvatar(USkeletalMesh* InMesh)
         bAttached = PistolMesh->AttachToComponent(
             RealMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale,
             FName(TEXT("Bip01-R-Hand")));
-        if (UMaterialInterface* DarkMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Shoes.M_Shoes")))
-        {
-            PistolMesh->SetMaterial(0, DarkMat);
-        }
-        PistolMesh->SetWorldScale3D(FVector(0.24f, 0.07f, 0.12f));
+        ApplyWeaponVisual();
         PistolMesh->SetVisibility(true);
     }
     FString MatNames;
@@ -390,6 +378,13 @@ void ADemonCharacter::Tick(float DeltaSeconds)
             Respawn();
         }
         return;
+    }
+
+    // Out-of-combat health regeneration up to 50 HP (GTA-style sustain).
+    TimeSinceDamage += DeltaSeconds;
+    if (!bDown && Health > 0.0f && Health < 50.0f && TimeSinceDamage > 5.0f)
+    {
+        Health = FMath::Min(50.0f, Health + 4.0f * DeltaSeconds);
     }
 
     // Footsteps while moving on foot.
@@ -578,9 +573,10 @@ void ADemonCharacter::Tick(float DeltaSeconds)
             TryAttack();
         }
     }
-    else if (bAiming && WeaponIndex == 1 && PC->IsInputKeyDown(EKeys::LeftMouseButton))
+    else if (bAiming && PC->IsInputKeyDown(EKeys::LeftMouseButton) &&
+             GetDemonWeaponSpec(WeaponIndex).bAuto)
     {
-        TryShoot();   // SMG is automatic while aimed
+        TryShoot();   // automatic weapons fire while LMB is held
     }
     if (PC->WasInputKeyJustPressed(EKeys::Q))
     {
@@ -594,7 +590,7 @@ void ADemonCharacter::Tick(float DeltaSeconds)
             RealPose.PlayOneShot(TEXT("Pistol_Reload"), 1.35f);
         }
     }
-    // Weapon slots: 1 = pistol, 2 = SMG, Tab cycles.
+    // Weapon slots: 1 pistol, 2 SMG, 3 shotgun, 4 rifle, Tab cycles.
     if (PC->WasInputKeyJustPressed(EKeys::One))
     {
         SwitchWeapon(0);
@@ -603,9 +599,17 @@ void ADemonCharacter::Tick(float DeltaSeconds)
     {
         SwitchWeapon(1);
     }
+    if (PC->WasInputKeyJustPressed(EKeys::Three))
+    {
+        SwitchWeapon(2);
+    }
+    if (PC->WasInputKeyJustPressed(EKeys::Four))
+    {
+        SwitchWeapon(3);
+    }
     if (PC->WasInputKeyJustPressed(EKeys::Tab))
     {
-        SwitchWeapon(1 - WeaponIndex);
+        SwitchWeapon((WeaponIndex + 1) % DemonWeaponCount());
     }
     // F enters a car only when standing right beside it (GTA-style context
     // key; short radius so it does not hijack mission F-interactions).
@@ -655,6 +659,7 @@ void ADemonCharacter::TryAttack()
 
 void ADemonCharacter::TryShoot()
 {
+    const FDemonWeaponSpec Spec = GetDemonWeaponSpec(WeaponIndex);
     if (!Weapon.Fire())
     {
         if (Weapon.Ammo == 0 && !Weapon.bReloading)
@@ -667,9 +672,23 @@ void ADemonCharacter::TryShoot()
         }
         return;
     }
-    DemonAudio::Play(this, WeaponIndex == 1 ? TEXT("SW_ShotSmg") : TEXT("SW_ShotPistol"),
-                     0.9f, FMath::FRandRange(0.94f, 1.05f));
-    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON shot ammo=%d/%d"), Weapon.Ammo, Weapon.Reserve);
+    const TCHAR* ShotSound = TEXT("SW_ShotPistol");
+    float ShotPitch = FMath::FRandRange(0.95f, 1.05f);
+    if (WeaponIndex == 1)
+    {
+        ShotSound = TEXT("SW_ShotSmg");
+        ShotPitch = FMath::FRandRange(0.94f, 1.05f);
+    }
+    else if (WeaponIndex == 2)
+    {
+        ShotPitch = FMath::FRandRange(0.76f, 0.86f);   // heavy shotgun thump
+    }
+    else if (WeaponIndex == 3)
+    {
+        ShotPitch = FMath::FRandRange(0.86f, 0.96f);   // sharp rifle crack
+    }
+    DemonAudio::Play(this, ShotSound, 0.9f, ShotPitch);
+    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON shot weapon=%s ammo=%d/%d"), Spec.Name, Weapon.Ammo, Weapon.Reserve);
     RealPose.PlayOneShot(TEXT("Pistol_Shoot"), 0.32f);
     if (Camera && GetWorld())
     {
@@ -693,8 +712,7 @@ void ADemonCharacter::TryShoot()
             {
                 continue;
             }
-            const FString& A = Npc->Archetype;
-            if (A == TEXT("civilian") || A == TEXT("monk") || A == TEXT("dock_worker") || A == TEXT("cyber_punk"))
+            if (DemonArchetypeIsPassive(Npc->Archetype))
             {
                 if (Npc->Behavior == EDemonBehavior::Flee)
                 {
@@ -714,26 +732,60 @@ void ADemonCharacter::TryShoot()
     {
         return;
     }
-    const FVector Start = Camera->GetComponentLocation() + Camera->GetForwardVector() * 120.0f;
-    const FVector End = Start + Camera->GetForwardVector() * 8000.0f;
-    FHitResult Hit;
-    FCollisionQueryParams Params(FName(TEXT("DemonShot")), true, this);
-    if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+    const FVector CamLoc = Camera->GetComponentLocation();
+    const FVector CamFwd = Camera->GetForwardVector();
+    int32 Hits = 0;
+    float TotalDamage = 0.0f;
+    bool bKill = false;
+    for (int32 p = 0; p < Spec.Pellets; ++p)
     {
+        FRotator AimRot = CamFwd.Rotation();
+        if (Spec.SpreadDeg > 0.0f)
+        {
+            AimRot.Yaw += FMath::FRandRange(-1.0f, 1.0f) * Spec.SpreadDeg;
+            AimRot.Pitch += FMath::FRandRange(-1.0f, 1.0f) * Spec.SpreadDeg * 0.65f;
+        }
+        const FVector Dir = AimRot.Vector();
+        const FVector Start = CamLoc + Dir * 120.0f;
+        const FVector End = Start + Dir * Spec.MaxRange;
+        FHitResult Hit;
+        FCollisionQueryParams Params(FName(TEXT("DemonShot")), true, this);
+        if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+        {
+            continue;
+        }
         if (ADemonNPC* Npc = Cast<ADemonNPC>(Hit.GetActor()))
         {
-            const float Dmg = GetWeaponDamage();
-            Npc->TakeHit(Dmg);
-            DemonAudio::Play(this, TEXT("SW_HitFlesh"), 0.7f, FMath::FRandRange(0.95f, 1.08f));
-            UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON hit %s for %.0f (ammo %d/%d)"),
-                   *Npc->Archetype, Dmg, Weapon.Ammo, Weapon.Reserve);
+            if (!Npc->bDead)
+            {
+                Npc->TakeHit(Spec.Damage);
+                TotalDamage += Spec.Damage;
+                ++Hits;
+                if (Npc->bDead)
+                {
+                    bKill = true;
+                }
+            }
         }
         else if (ADemonCar* HitCar = Cast<ADemonCar>(Hit.GetActor()))
         {
-            HitCar->TakeHit(GetWeaponDamage());
-            DemonAudio::PlayAt(this, TEXT("SW_HitFlesh"), Hit.ImpactPoint, 0.6f, 0.7f, 4000.0f);
-            UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON car hit %s"), *HitCar->GetName());
+            HitCar->TakeHit(Spec.Damage);
+            if (p == 0)
+            {
+                DemonAudio::PlayAt(this, TEXT("SW_HitFlesh"), Hit.ImpactPoint, 0.6f, 0.7f, 4000.0f);
+                UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON car hit %s"), *HitCar->GetName());
+            }
         }
+    }
+    if (Hits > 0)
+    {
+        DemonAudio::Play(this, TEXT("SW_HitFlesh"), 0.7f, FMath::FRandRange(0.95f, 1.08f));
+        if (ADemonGameState* GS = GetWorld()->GetGameState<ADemonGameState>())
+        {
+            GS->ShowHitMarker(bKill);
+        }
+        UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON hit weapon=%s pellets=%d hits=%d dmg=%.0f kill=%d ammo=%d/%d"),
+               Spec.Name, Spec.Pellets, Hits, TotalDamage, bKill ? 1 : 0, Weapon.Ammo, Weapon.Reserve);
     }
 }
 
@@ -745,9 +797,17 @@ void ADemonCharacter::TakeHit(float Damage)
     }
     const float BeforeTotal = Health + Armor;
     ApplyDemonDamage(Health, Armor, Damage);
+    TimeSinceDamage = 0.0f;
     if (Health + Armor < BeforeTotal - 0.01f)
     {
         DemonAudio::Play(this, TEXT("SW_HitFlesh"), 0.55f, FMath::FRandRange(0.85f, 0.95f));
+        if (UWorld* HurtWorld = GetWorld())
+        {
+            if (ADemonGameState* HurtGS = HurtWorld->GetGameState<ADemonGameState>())
+            {
+                HurtGS->HurtFlashTimer = FMath::Min(1.0f, HurtGS->HurtFlashTimer + 0.6f);
+            }
+        }
     }
     if (Health <= 0.0f)
     {
@@ -798,18 +858,57 @@ void ADemonCharacter::TriggerBusted()
     UE_LOG(LogTemp, Display, TEXT("DEMON POLICE: BUSTED — respawning at PlayerStart"));
 }
 
+void ADemonCharacter::ApplyWeaponVisual()
+{
+    if (!PistolMesh)
+    {
+        return;
+    }
+    const FDemonWeaponSpec Spec = GetDemonWeaponSpec(WeaponIndex);
+    const FString MatPath = FString::Printf(TEXT("/Game/Materials/%s.%s"), Spec.MaterialName, Spec.MaterialName);
+    if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *MatPath))
+    {
+        PistolMesh->SetMaterial(0, Mat);
+    }
+    // Bones on the imported rigs carry a 100x scale (m -> cm); set the prop's
+    // world scale explicitly so every weapon stays hand-sized.
+    PistolMesh->SetWorldScale3D(FVector(Spec.VisualScaleX, Spec.VisualScaleY, Spec.VisualScaleZ));
+}
+
 void ADemonCharacter::SwitchWeapon(int32 NewIndex)
 {
-    if (bDown || NewIndex == WeaponIndex || NewIndex < 0 || NewIndex > 1)
+    if (bDown || NewIndex == WeaponIndex || NewIndex < 0 || NewIndex >= DemonWeaponCount())
     {
         return;
     }
     WeaponSlots[WeaponIndex] = Weapon;
     WeaponIndex = NewIndex;
     Weapon = WeaponSlots[NewIndex];
+    ApplyWeaponVisual();
     DemonAudio::Play(this, TEXT("SW_Interact"), 0.6f, WeaponIndex == 1 ? 1.15f : 0.9f);
-    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON switch=%s ammo=%d/%d"),
-           WeaponIndex == 1 ? TEXT("SMG") : TEXT("PISTOL"), Weapon.Ammo, Weapon.Reserve);
+    RealPose.PlayOneShot(TEXT("Pistol_Reload"), 0.55f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON switch=%s index=%d ammo=%d/%d"),
+           *GetWeaponName(), WeaponIndex, Weapon.Ammo, Weapon.Reserve);
+}
+
+void ADemonCharacter::AddAmmoFromKill(int32 ChapterId)
+{
+    WeaponSlots[WeaponIndex] = Weapon;   // keep the active slot's live state
+    int32 Added = 0;
+    for (int32 i = 0; i < DemonWeaponCount(); ++i)
+    {
+        const FDemonWeaponSpec Spec = GetDemonWeaponSpec(i);
+        int32 Amount = 2;
+        if (i == 0) { Amount = 4; }
+        else if (i == 1) { Amount = 8; }
+        else if (i == 2) { Amount = 2; }
+        else if (i == 3) { Amount = 1; }
+        Amount += ChapterId / 2;
+        Added += DemonWeaponAddAmmo(WeaponSlots[i], Spec, Amount);
+    }
+    Weapon = WeaponSlots[WeaponIndex];
+    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON resupply +%d rounds (pistol %d smg %d shotgun %d rifle %d)"),
+           Added, WeaponSlots[0].Reserve, WeaponSlots[1].Reserve, WeaponSlots[2].Reserve, WeaponSlots[3].Reserve);
 }
 
 void ADemonCharacter::Respawn()
@@ -835,6 +934,7 @@ void ADemonCharacter::Respawn()
     SetActorLocation(StartLoc);
     Health = 100.0f;
     Armor = 50.0f;
+    TimeSinceDamage = 0.0f;
     bWasInAir = false;
     RealPose.StopOneShot();
     if (GetWorld())

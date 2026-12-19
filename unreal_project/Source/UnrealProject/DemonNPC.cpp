@@ -1,7 +1,10 @@
 #include "DemonNPC.h"
 #include "DemonCharacter.h"
 #include "DemonGameMode.h"
+#include "DemonGameState.h"
+#include "DemonCar.h"
 #include "DemonAudio.h"
+#include "DemonEffects.h"
 #include "Animation/AnimSequence.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/PoseableMeshComponent.h"
@@ -125,12 +128,18 @@ void ADemonNPC::InitFromMarker(int32 InChapterId, const FString& InArchetype, co
     HomePos = FVector2D(Location.X, Location.Y);
     WanderTarget = HomePos;
     IdleTimer = FMath::FRandRange(1.0f, 3.0f);
-    Health = (Archetype == TEXT("final_boss")) ? 200.0f : 100.0f;
+    const FDemonEnemySpec Spec = GetDemonEnemySpec(Archetype);
+    MaxHealth = Spec.MaxHealth;
+    Health = MaxHealth;
+    bEnraged = false;
+    bIsBoss = (Archetype == TEXT("final_boss") || Archetype == TEXT("boss"));
+    LastDamageTime = -100.0f;
     bDead = false;
-    bRanged = Archetype == TEXT("yakuza") || Archetype == TEXT("corporate_spy") ||
-              Archetype == TEXT("cyber_punk") || Archetype == TEXT("final_boss");
-    AttackTimer = 0.0f;
+    bRanged = Spec.bRanged;
+    AttackTimer = FMath::FRandRange(0.3f, 1.0f);
     PathTimer = 0.0f;
+    StrafeTimer = FMath::FRandRange(1.0f, 2.5f);
+    StrafeDir = FMath::RandBool() ? 1.0f : -1.0f;
     PathPoints.Reset();
 
     if (Archetype == TEXT("yakuza"))
@@ -321,6 +330,8 @@ void ADemonNPC::TakeHit(float Damage)
     {
         return;
     }
+    const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+    LastDamageTime = Now;
     Health -= Damage;
     DemonAudio::PlayAt(this, TEXT("SW_HitFlesh"), GetActorLocation(), 0.6f, FMath::FRandRange(0.9f, 1.05f), 4500.0f);
     if (Health <= 0.0f)
@@ -351,11 +362,25 @@ void ADemonNPC::TakeHit(float Damage)
         {
             RealPose.PlayOneShot(TEXT("Hit_Knockback"), 0.45f);
         }
+        // Boss enrage phase at 50% health: faster, more accurate, summons guards.
+        if (!bEnraged && bIsBoss && Health <= MaxHealth * 0.5f)
+        {
+            bEnraged = true;
+            AttackTimer = 0.0f;
+            if (ADemonGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<ADemonGameMode>() : nullptr)
+            {
+                Mode->NotifyBossEnraged(this);
+            }
+            if (ADemonGameState* BossGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr)
+            {
+                BossGS->ShowBanner(Archetype == TEXT("final_boss") ? TEXT("ENFORCER ENRAGED!") : TEXT("BOSS ENRAGED!"), 1, 2.0f);
+            }
+            UE_LOG(LogTemp, Display, TEXT("DEMON BOSS: %s enraged at health=%.0f/%.0f"),
+                   *Archetype, Health, MaxHealth);
+        }
         // GTA-style crowd: ordinary citizens panic and run when hit, hostile
         // archetypes turn on the player.
-        const bool bPassive = Archetype == TEXT("civilian") || Archetype == TEXT("monk") ||
-                              Archetype == TEXT("dock_worker") || Archetype == TEXT("cyber_punk");
-        Behavior = bPassive ? EDemonBehavior::Flee : EDemonBehavior::Combat;
+        Behavior = DemonArchetypeIsPassive(Archetype) ? EDemonBehavior::Flee : EDemonBehavior::Combat;
     }
 }
 
@@ -391,8 +416,8 @@ void ADemonNPC::Tick(float DeltaSeconds)
     // GTA-style crowd: passive pedestrians keep wandering/fleeing and never
     // aggro just because the player walked up; hostile archetypes use the
     // perception-driven transitions.
-    const bool bPassive = Archetype == TEXT("civilian") || Archetype == TEXT("monk") ||
-                          Archetype == TEXT("dock_worker") || Archetype == TEXT("cyber_punk");
+    const bool bPassive = DemonArchetypeIsPassive(Archetype);
+    const FDemonEnemySpec Spec = GetDemonEnemySpec(Archetype);
     // Passive pedestrians never aggro: they wander/idle and only switch to Flee
     // (via TakeHit or nearby gunfire) which must stick instead of being run
     // through ChooseNPCBehavior (that would turn a nearby Flee into Chase).
@@ -404,35 +429,87 @@ void ADemonNPC::Tick(float DeltaSeconds)
         PathTimer = 0.0f;
     }
 
-    // Attack: melee up close; armed archetypes also shoot at medium range.
-    AttackTimer = FMath::Max(0.0f, AttackTimer - DeltaSeconds);
-    if (Behavior == EDemonBehavior::Combat && AttackTimer <= 0.0f)
+    auto HasLOS = [&]() -> bool
     {
-        const float Dist = FVector::Dist(MyLoc, PlayerLoc);
-        if (Dist < 220.0f)
+        if (!GetWorld())
         {
-            AttackTimer = 1.0f;
-            RealPose.PlayOneShot(TEXT("Punch_Jab"), 0.5f);
-            if (ADemonCharacter* Character = Cast<ADemonCharacter>(Player))
-            {
-                Character->TakeHit(8.0f);
-            }
+            return false;
         }
-        else if (bRanged && Dist < 1800.0f && GetWorld())
+        FHitResult LOSHit;
+        FCollisionQueryParams LOSParams(FName(TEXT("DemonNpcLOS")), false, this);
+        const FVector Eye = MyLoc + FVector(0.0f, 0.0f, 60.0f);
+        if (!GetWorld()->LineTraceSingleByChannel(LOSHit, Eye, PlayerLoc, ECC_Visibility, LOSParams))
+        {
+            return true;
+        }
+        return LOSHit.GetActor() == Player;
+    };
+
+    const bool bEngaged = Behavior == EDemonBehavior::Chase || Behavior == EDemonBehavior::Combat ||
+                          Behavior == EDemonBehavior::YakuzaCombat || Behavior == EDemonBehavior::CorporateSpy ||
+                          Behavior == EDemonBehavior::RacingRival;
+    const bool bHasLOS = (bRanged && !bPassive && bEngaged) ? HasLOS() : false;
+
+    // Attack: melee when close; ranged archetypes fire from their standoff ring.
+    // Ranged accuracy depends on target distance/speed (see DemonNpcHitChance).
+    AttackTimer = FMath::Max(0.0f, AttackTimer - DeltaSeconds);
+    const float DistToPlayer = FVector2D::Distance(MyPos, PlayerPos);
+    if (!bPassive && bEngaged && AttackTimer <= 0.0f)
+    {
+        if (DistToPlayer <= Spec.MeleeRange)
+        {
+            AttackTimer = 0.9f;
+            RealPose.PlayOneShot(TEXT("Punch_Jab"), 0.5f);
+            DemonAudio::PlayAt(this, TEXT("SW_Punch"), MyLoc, 0.42f, FMath::FRandRange(0.92f, 1.06f), 3500.0f);
+            const float Dmg = Spec.MeleeDamage * (bEnraged ? 1.2f : 1.0f);
+            if (ADemonCharacter* HitChar = Cast<ADemonCharacter>(Player))
+            {
+                HitChar->TakeHit(Dmg);
+            }
+            else if (ADemonCar* HitCar = Cast<ADemonCar>(Player))
+            {
+                HitCar->TakeHit(Dmg);
+            }
+            UE_LOG(LogTemp, Display, TEXT("DEMON NPC melee arch=%s dmg=%.0f dist=%.0f enraged=%d"),
+                   *Archetype, Dmg, DistToPlayer, bEnraged ? 1 : 0);
+        }
+        else if (bRanged && DistToPlayer <= Spec.RangedRange && bHasLOS)
         {
             RealPose.PlayOneShot(TEXT("Pistol_Shoot"), 0.32f);
-            FHitResult Hit;
-            FCollisionQueryParams Params(FName(TEXT("DemonNpcShot")), false, this);
-            const FVector Muzzle = MyLoc + FVector(0.0f, 0.0f, 60.0f);
-            if (!GetWorld()->LineTraceSingleByChannel(Hit, Muzzle, PlayerLoc, ECC_Visibility, Params) ||
-                Hit.GetActor() == Player)
+            const FVector Muzzle = MyLoc + FVector(0.0f, 0.0f, 62.0f);
+            const FVector AimDir = (PlayerLoc + FVector(0.0f, 0.0f, 35.0f) - Muzzle).GetSafeNormal();
+            ADemonSpriteFX::SpawnMuzzleFlash(GetWorld(), Muzzle, AimDir);
+            DemonAudio::PlayAt(this, Archetype == TEXT("corporate_spy") ? TEXT("SW_ShotSmg") : TEXT("SW_ShotPistol"),
+                               Muzzle, 0.38f, FMath::FRandRange(0.88f, 1.06f), 5200.0f);
+            const float PlayerSpeed = Player->GetVelocity().Size2D();
+            const float Chance = DemonNpcHitChance(Spec.Accuracy, DistToPlayer, Spec.RangedRange, PlayerSpeed, bEnraged);
+            const bool bHit = FMath::FRand() <= Chance;
+            bool bHitApplied = false;
+            const float Dmg = Spec.RangedDamage * (bEnraged ? 1.15f : 1.0f);
+            if (bHit)
             {
-                AttackTimer = 1.5f;
-                if (ADemonCharacter* Character = Cast<ADemonCharacter>(Player))
+                if (ADemonCharacter* HitChar = Cast<ADemonCharacter>(Player))
                 {
-                    Character->TakeHit(6.0f);
+                    HitChar->TakeHit(Dmg);
+                    bHitApplied = true;
+                }
+                else if (ADemonCar* HitCar = Cast<ADemonCar>(Player))
+                {
+                    HitCar->TakeHit(Dmg * 0.5f);
+                    bHitApplied = true;
                 }
             }
+            if (ADemonGameMode* ShotMode = GetWorld()->GetAuthGameMode<ADemonGameMode>())
+            {
+                ShotMode->NotifyNpcShot(bHitApplied);
+            }
+            UE_LOG(LogTemp, Display, TEXT("DEMON NPC shot arch=%s dist=%.0f chance=%.2f hit=%d dmg=%.0f enraged=%d"),
+                   *Archetype, DistToPlayer, Chance, bHitApplied ? 1 : 0, Dmg, bEnraged ? 1 : 0);
+            AttackTimer = Spec.RangedInterval * (bEnraged ? 0.72f : 1.0f) * FMath::FRandRange(0.85f, 1.15f);
+        }
+        else if (bRanged && DistToPlayer <= Spec.RangedRange)
+        {
+            AttackTimer = 0.35f;   // no line of sight yet: retry shortly
         }
     }
 
@@ -451,6 +528,53 @@ void ADemonNPC::Tick(float DeltaSeconds)
             IdleTimer = 3.0f;
         }
         Target = WanderTarget;
+    }
+    else if (bRanged && !bPassive && bEngaged)
+    {
+        // Ranged archetypes hold a standoff ring, strafing laterally instead
+        // of clumping into melee range; if LOS is blocked they push in.
+        FVector2D Away = (MyPos - PlayerPos).GetSafeNormal();
+        if (Away.IsNearlyZero())
+        {
+            Away = FVector2D(1.0f, 0.0f);
+        }
+        const FVector2D Tangent(-Away.Y, Away.X);
+        StrafeTimer -= DeltaSeconds;
+        if (StrafeTimer <= 0.0f)
+        {
+            StrafeTimer = FMath::FRandRange(1.4f, 2.8f);
+            StrafeDir = -StrafeDir;
+        }
+        if (!bHasLOS)
+        {
+            Target = PlayerPos;
+        }
+        else if (DistToPlayer > Spec.Standoff + 220.0f)
+        {
+            Target = MyPos - Away * 300.0f;
+        }
+        else if (DistToPlayer < Spec.Standoff - 220.0f)
+        {
+            Target = MyPos + Away * 300.0f;
+        }
+        else
+        {
+            Target = MyPos + Tangent * (StrafeDir * 300.0f) - Away * ((DistToPlayer - Spec.Standoff) * 0.5f);
+        }
+    }
+
+    float NPCSpeed = Spec.MoveSpeed;
+    if (Behavior == EDemonBehavior::Flee)
+    {
+        NPCSpeed = FMath::Max(Spec.MoveSpeed, 300.0f);
+    }
+    else if (Behavior == EDemonBehavior::Wander || Behavior == EDemonBehavior::Idle)
+    {
+        NPCSpeed = 150.0f;
+    }
+    else if (bEngaged)
+    {
+        NPCSpeed = Spec.MoveSpeed * (bEnraged ? 1.3f : 1.0f);
     }
 
     // Pathfinding: route around blocked nav cells, recomputed about once a second.
@@ -477,7 +601,7 @@ void ADemonNPC::Tick(float DeltaSeconds)
         }
     }
 
-    const FVector2D NewPos = StepNPCMove(MyPos, MoveTarget, DemonBehaviorSpeed(Behavior), DeltaSeconds);
+    const FVector2D NewPos = StepNPCMove(MyPos, MoveTarget, NPCSpeed, DeltaSeconds);
     SetActorLocation(FVector(NewPos.X, NewPos.Y, MyLoc.Z));
     UpdateSkeletalAnim(MyPos, NewPos, DeltaSeconds);
 }

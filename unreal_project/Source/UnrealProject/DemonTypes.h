@@ -157,6 +157,90 @@ inline FVector2D StepNPCMove(const FVector2D& Pos, const FVector2D& TargetPos, f
     return NewPos;
 }
 
+/** Per-archetype NPC combat stats (health, weapon behaviour, speed, accuracy). */
+struct FDemonEnemySpec
+{
+    float MaxHealth = 80.0f;
+    bool bRanged = false;
+    float MoveSpeed = 150.0f;
+    float MeleeDamage = 6.0f;
+    float MeleeRange = 220.0f;
+    float RangedDamage = 0.0f;
+    float RangedInterval = 1.4f;
+    float RangedRange = 0.0f;
+    float Standoff = 800.0f;
+    float Accuracy = 0.5f;
+};
+
+inline bool DemonArchetypeIsPassive(const FString& Archetype)
+{
+    return Archetype == TEXT("civilian") || Archetype == TEXT("monk") ||
+           Archetype == TEXT("dock_worker") || Archetype == TEXT("cyber_punk") || Archetype.IsEmpty();
+}
+
+inline bool DemonArchetypeIsHostile(const FString& Archetype)
+{
+    return Archetype == TEXT("yakuza") || Archetype == TEXT("corporate_spy") ||
+           Archetype == TEXT("racer") || Archetype == TEXT("final_boss") || Archetype == TEXT("boss");
+}
+
+inline FDemonEnemySpec GetDemonEnemySpec(const FString& Archetype)
+{
+    FDemonEnemySpec S;
+    if (Archetype == TEXT("yakuza"))
+    {
+        S.MaxHealth = 95.0f; S.bRanged = true; S.MoveSpeed = 250.0f;
+        S.MeleeDamage = 10.0f; S.RangedDamage = 6.0f; S.RangedInterval = 1.8f;
+        S.RangedRange = 1900.0f; S.Standoff = 850.0f; S.Accuracy = 0.50f;
+    }
+    else if (Archetype == TEXT("corporate_spy"))
+    {
+        S.MaxHealth = 80.0f; S.bRanged = true; S.MoveSpeed = 200.0f;
+        S.MeleeDamage = 8.0f; S.RangedDamage = 8.0f; S.RangedInterval = 1.3f;
+        S.RangedRange = 2400.0f; S.Standoff = 1250.0f; S.Accuracy = 0.58f;
+    }
+    else if (Archetype == TEXT("racer"))
+    {
+        S.MaxHealth = 70.0f; S.bRanged = false; S.MoveSpeed = 430.0f;
+        S.MeleeDamage = 11.0f; S.MeleeRange = 235.0f;
+    }
+    else if (Archetype == TEXT("final_boss"))
+    {
+        S.MaxHealth = 450.0f; S.bRanged = true; S.MoveSpeed = 280.0f;
+        S.MeleeDamage = 16.0f; S.MeleeRange = 245.0f; S.RangedDamage = 11.0f;
+        S.RangedInterval = 1.3f; S.RangedRange = 2600.0f; S.Standoff = 800.0f; S.Accuracy = 0.66f;
+    }
+    else if (Archetype == TEXT("boss"))
+    {
+        S.MaxHealth = 320.0f; S.bRanged = true; S.MoveSpeed = 255.0f;
+        S.MeleeDamage = 14.0f; S.RangedDamage = 10.0f; S.RangedInterval = 1.25f;
+        S.RangedRange = 2400.0f; S.Standoff = 850.0f; S.Accuracy = 0.64f;
+    }
+    else if (Archetype == TEXT("dock_worker"))
+    {
+        S.MaxHealth = 90.0f;
+    }
+    else if (Archetype == TEXT("cyber_punk"))
+    {
+        S.MaxHealth = 85.0f;
+    }
+    return S;
+}
+
+/** Chance a ranged NPC shot connects: slower/closer targets are easier to hit,
+ *  an enraged boss is more accurate. Clamped so fights never become hopeless. */
+inline float DemonNpcHitChance(float Accuracy, float Dist, float ShotRange, float PlayerSpeed, bool bEnraged)
+{
+    float Chance = Accuracy
+        - FMath::Clamp(PlayerSpeed / 780.0f, 0.0f, 1.5f) * 0.22f
+        - FMath::Clamp(Dist / FMath::Max(ShotRange, 1.0f), 0.0f, 1.5f) * 0.18f;
+    if (bEnraged)
+    {
+        Chance += 0.12f;
+    }
+    return FMath::Clamp(Chance, 0.08f, 0.95f);
+}
+
 /** Chapter / mission campaign state loaded from Content/Data/chapters.json
  *  (written by unreal/chapter_system_unreal.py) with an embedded fallback. */
 struct FDemonCampaign
@@ -810,6 +894,61 @@ struct FDemonNavGrid
     }
 };
 
+/** Per-slot weapon balance table shared by ADemonCharacter, the HUD and tests. */
+struct FDemonWeaponSpec
+{
+    const TCHAR* Name = TEXT("PISTOL");
+    int32 MagSize = 12;
+    int32 StartReserve = 60;
+    int32 MaxReserve = 120;
+    float Damage = 35.0f;       // per pellet
+    float FireInterval = 0.18f;
+    float ReloadTime = 1.2f;
+    int32 Pellets = 1;
+    float SpreadDeg = 0.35f;
+    float MaxRange = 8000.0f;
+    bool bAuto = false;
+    float VisualScaleX = 0.24f;
+    float VisualScaleY = 0.07f;
+    float VisualScaleZ = 0.12f;
+    const TCHAR* MaterialName = TEXT("M_Shoes");
+};
+
+inline int32 DemonWeaponCount()
+{
+    return 4;
+}
+
+inline FDemonWeaponSpec GetDemonWeaponSpec(int32 Index)
+{
+    FDemonWeaponSpec S;
+    if (Index == 1)
+    {
+        S.Name = TEXT("SMG"); S.MagSize = 30; S.StartReserve = 120; S.MaxReserve = 240;
+        S.Damage = 18.0f; S.FireInterval = 0.075f; S.ReloadTime = 1.5f; S.Pellets = 1;
+        S.SpreadDeg = 1.55f; S.MaxRange = 7000.0f; S.bAuto = true;
+        S.VisualScaleX = 0.40f; S.VisualScaleY = 0.08f; S.VisualScaleZ = 0.15f;
+        S.MaterialName = TEXT("M_Metal");
+    }
+    else if (Index == 2)
+    {
+        S.Name = TEXT("SHOTGUN"); S.MagSize = 6; S.StartReserve = 24; S.MaxReserve = 48;
+        S.Damage = 14.0f; S.FireInterval = 0.72f; S.ReloadTime = 1.9f; S.Pellets = 7;
+        S.SpreadDeg = 4.8f; S.MaxRange = 2800.0f; S.bAuto = false;
+        S.VisualScaleX = 0.66f; S.VisualScaleY = 0.09f; S.VisualScaleZ = 0.13f;
+        S.MaterialName = TEXT("M_Metal");
+    }
+    else if (Index == 3)
+    {
+        S.Name = TEXT("RIFLE"); S.MagSize = 5; S.StartReserve = 20; S.MaxReserve = 40;
+        S.Damage = 66.0f; S.FireInterval = 0.46f; S.ReloadTime = 2.05f; S.Pellets = 1;
+        S.SpreadDeg = 0.5f; S.MaxRange = 14000.0f; S.bAuto = false;
+        S.VisualScaleX = 0.88f; S.VisualScaleY = 0.07f; S.VisualScaleZ = 0.10f;
+        S.MaterialName = TEXT("M_Metal");
+    }
+    return S;
+}
+
 /** Pistol state shared by ADemonCharacter and the automation tests. */
 struct FDemonWeaponState
 {
@@ -866,6 +1005,23 @@ struct FDemonWeaponState
         return true;
     }
 };
+
+inline void InitDemonWeaponState(FDemonWeaponState& W, const FDemonWeaponSpec& S)
+{
+    W = FDemonWeaponState();
+    W.Ammo = S.MagSize;
+    W.MagSize = S.MagSize;
+    W.Reserve = S.StartReserve;
+    W.FireInterval = S.FireInterval;
+    W.ReloadTime = S.ReloadTime;
+}
+
+inline int32 DemonWeaponAddAmmo(FDemonWeaponState& W, const FDemonWeaponSpec& S, int32 Amount)
+{
+    const int32 Before = W.Reserve;
+    W.Reserve = FMath::Clamp(W.Reserve + FMath::Max(0, Amount), 0, S.MaxReserve);
+    return W.Reserve - Before;
+}
 
 /** Lateral grip: keep Forward velocity, keep (1 - Grip) of sideways velocity. */
 inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, float Grip)

@@ -45,6 +45,12 @@ public:
     UPROPERTY(BlueprintReadOnly, Category = "Demons")
     float Health = 100.0f;
 
+    float MaxHealth = 100.0f;
+    bool bEnraged = false;
+    bool bIsBoss = false;
+    float LastDamageTime = -100.0f;
+    float GetHealthFraction() const { return MaxHealth > 0.0f ? FMath::Clamp(Health / MaxHealth, 0.0f, 1.0f) : 0.0f; }
+
     bool bDead = false;
     bool bRanged = false;
     EDemonBehavior Behavior = EDemonBehavior::Idle;
@@ -57,6 +63,8 @@ public:
 private:
     float AttackTimer = 0.0f;
     float PathTimer = 0.0f;
+    float StrafeTimer = 0.0f;
+    float StrafeDir = 1.0f;
     TArray<FVector2D> PathPoints;
 
     UPROPERTY()

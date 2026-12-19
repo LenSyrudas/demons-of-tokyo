@@ -27,6 +27,12 @@ public:
     /** Called by ADemonNPC::TakeHit on a kill. */
     void NotifyNPCKilled(int32 ChapterId, const FString& Archetype, const FVector2D& HomePos);
 
+    /** Combat telemetry + boss phase called by ADemonNPC. */
+    void NotifyNpcShot(bool bHit);
+    void NotifyBossEnraged(class ADemonNPC* Boss);
+    int32 GetNpcShots() const { return NpcShots; }
+    int32 GetNpcHits() const { return NpcHits; }
+
     /** Called by ADemonCharacter::Respawn. */
     void NotifyPlayerDied();
 
@@ -92,6 +98,16 @@ protected:
     float CarBombTestTimer = 0.0f;
     int32 CarAudioTestPhase = 0;
     float CarAudioTestTimer = 0.0f;
+
+    /** Combat depth self-test (env DEMON_COMBAT_TEST): spawns a mixed squad
+     *  including an enraging boss and reports real AI shot/hit telemetry. */
+    int32 CombatTestPhase = 0;
+    float CombatTestTimer = 0.0f;
+    TArray<TObjectPtr<class ADemonNPC>> CombatTestNpcs;
+    TObjectPtr<class ADemonNPC> CombatTestBoss;
+    void DriveCombatTest(APawn* Player, float Dt);
+    int32 NpcShots = 0;
+    int32 NpcHits = 0;
 
     /** Audio: looping city ambience + mission progress blips. */
     UPROPERTY()
