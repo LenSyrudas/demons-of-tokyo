@@ -372,28 +372,6 @@ void ADemonHUD::DrawHUD()
     Text(BarX + BarW + 8.0f, BarsY + BarH - 2.0f, FString::Printf(TEXT("%.0f"), Armor), FLinearColor::White);
 
     // ---------------- Bottom-right: weapon / speed ammo ----------------
-    if (Ch)
-    {
-        Text(W - 36.0f, H - 92.0f,
-             FString::Printf(TEXT("%s  %d / %d%s"), *Ch->GetWeaponName(), Ch->GetSlotAmmo(Ch->GetWeaponIndex()),
-                             Ch->GetSlotReserve(Ch->GetWeaponIndex()),
-                             Ch->Weapon.bReloading ? TEXT("  RELOADING") : TEXT("")),
-             FLinearColor(0.85f, 0.9f, 1.0f, 1.0f), false, true);
-        // Compact four-slot strip, current slot highlighted.
-        float SlotX = W - 36.0f;
-        for (int32 i = DemonWeaponCount() - 1; i >= 0; --i)
-        {
-            const FDemonWeaponSpec SlotSpec = GetDemonWeaponSpec(i);
-            const FString Label = FString::Printf(TEXT("%d %s"), i + 1, SlotSpec.Name);
-            float TW = 0.0f, TH = 0.0f;
-            Canvas->TextSize(Font, Label, TW, TH);
-            SlotX -= TW;
-            const bool bActive = Ch->GetWeaponIndex() == i;
-            Text(SlotX, H - 58.0f, Label,
-                 bActive ? FLinearColor(1.0f, 0.86f, 0.25f, 1.0f) : FLinearColor(0.55f, 0.62f, 0.72f, 0.85f));
-            SlotX -= 22.0f;
-        }
-    }
     if (Car)
     {
         // km/h readout while driving.
@@ -401,9 +379,36 @@ void ADemonHUD::DrawHUD()
         Text(W - 36.0f, H - 92.0f, FString::Printf(TEXT("%.0f km/h"), Kmh),
              FLinearColor(0.85f, 0.9f, 0.6f, 1.0f), false, true);
     }
+    {
+        const ADemonCharacter* Armed = Ch ? Ch : (Car ? Car->Driver.Get() : nullptr);
+        if (Armed)
+        {
+            const float WeaponY = Ch ? (H - 92.0f) : (H - 124.0f);
+            const int32 WIdx = Armed->GetWeaponIndex();
+            Text(W - 36.0f, WeaponY,
+                 FString::Printf(TEXT("%s  %d / %d%s"), *Armed->GetWeaponName(),
+                                 Armed->GetSlotAmmo(WIdx), Armed->GetSlotReserve(WIdx),
+                                 Armed->Weapon.bReloading ? TEXT("  RELOADING") : TEXT("")),
+                 FLinearColor(0.85f, 0.9f, 1.0f, 1.0f), false, true);
+            // Compact four-slot strip, current slot highlighted.
+            float SlotX = W - 36.0f;
+            for (int32 i = DemonWeaponCount() - 1; i >= 0; --i)
+            {
+                const FDemonWeaponSpec SlotSpec = GetDemonWeaponSpec(i);
+                const FString Label = FString::Printf(TEXT("%d %s"), i + 1, SlotSpec.Name);
+                float TW = 0.0f, TH = 0.0f;
+                Canvas->TextSize(Font, Label, TW, TH);
+                SlotX -= TW;
+                const bool bActive = WIdx == i;
+                Text(SlotX, H - 58.0f, Label,
+                     bActive ? FLinearColor(1.0f, 0.86f, 0.25f, 1.0f) : FLinearColor(0.55f, 0.62f, 0.72f, 0.85f));
+                SlotX -= 22.0f;
+            }
+        }
+    }
 
-    // ---------------- Crosshair while aiming (RMB) ----------------
-    if (Ch && Ch->IsAiming())
+    // ---------------- Crosshair while aiming (RMB, on foot or drive-by) ----------------
+    if ((Ch && Ch->IsAiming()) || (Car && Car->IsDriveAiming()))
     {
         const float MX = W * 0.5f;
         const float MY = H * 0.5f;
@@ -474,7 +479,7 @@ void ADemonHUD::DrawHUD()
     // ---------------- Bottom-centre control hint (dim) ----------------
     if (C.bShowHints && GS->MenuScreen == DemonMenu::None)
     {
-        const FString Hint = TEXT("WASD move  Shift sprint  Space jump  RMB aim + LMB shoot  Q melee  1-4/Tab weapon  wheel zoom  R reload  F enter/carjack  E exit  Esc pause  Drive: W/S  A/D  Space handbrake");
+        const FString Hint = TEXT("WASD move/drive  Space jump/handbrake  RMB aim  LMB shoot/punch  Q melee  1-4/Tab weapon  R reload  F enter/carjack  E exit  Esc pause  Drive-by: RMB aim + LMB fire");
         Text(W * 0.5f, H - 26.0f, Hint, FLinearColor(0.65f, 0.78f, 0.95f, 0.75f), true);
     }
 

@@ -162,6 +162,21 @@ void ADemonCar::ConfigurePoliceChase(AActor* Target)
     }
 }
 
+bool ADemonCar::FireDriveBy()
+{
+    if (!Driver || !GetWorld() || bWrecked || bExploded)
+    {
+        return false;
+    }
+    const FVector Loc = GetActorLocation();
+    const FVector Fwd = GetActorForwardVector();
+    const FVector Right = GetActorRightVector();
+    // Driver-side window just outside the body, chest height.
+    const FVector Muzzle = Loc - Right * 88.0f + Fwd * 24.0f + FVector(0.0f, 0.0f, 62.0f);
+    const FVector AimDir = Camera ? Camera->GetForwardVector() : Fwd;
+    return Driver->TryVehicleShoot(Muzzle, AimDir, this);
+}
+
 void ADemonCar::TakeHit(float Damage)
 {
     if (bWrecked || bExploded)
@@ -404,6 +419,10 @@ void ADemonCar::Tick(float DeltaSeconds)
     }
 
     UpdateAudio();
+    if (Driver && !bWrecked && !bExploded)
+    {
+        Driver->TickDriveBy(DeltaSeconds);
+    }
     APlayerController* PC = Cast<APlayerController>(GetController());
     float Throttle = 0.0f;
     float Steer = 0.0f;
@@ -425,9 +444,55 @@ void ADemonCar::Tick(float DeltaSeconds)
             Brake = 1.0f;
         }
 
+        // ---- Drive-by combat: weapon switching, reload, RMB aim, LMB fire ----
+        if (Driver && !bWrecked && !bExploded)
+        {
+            if (PC->WasInputKeyJustPressed(EKeys::One))
+            {
+                Driver->VehicleSwitchWeapon(0);
+            }
+            if (PC->WasInputKeyJustPressed(EKeys::Two))
+            {
+                Driver->VehicleSwitchWeapon(1);
+            }
+            if (PC->WasInputKeyJustPressed(EKeys::Three))
+            {
+                Driver->VehicleSwitchWeapon(2);
+            }
+            if (PC->WasInputKeyJustPressed(EKeys::Four))
+            {
+                Driver->VehicleSwitchWeapon(3);
+            }
+            if (PC->WasInputKeyJustPressed(EKeys::Tab))
+            {
+                Driver->VehicleCycleWeapon();
+            }
+            if (PC->WasInputKeyJustPressed(EKeys::R))
+            {
+                Driver->ReloadCurrentWeapon();
+            }
+            const bool bAimNow = PC->IsInputKeyDown(EKeys::RightMouseButton);
+            if (bAimNow != bDriveAiming)
+            {
+                bDriveAiming = bAimNow;
+                UE_LOG(LogTemp, Display, TEXT("DEMON DRIVEBY aim=%d weapon=%s"), bDriveAiming ? 1 : 0, *Driver->GetWeaponName());
+            }
+            const bool bFirePressed = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
+            const bool bAutoHeld = Driver->IsVehicleWeaponAuto() && PC->IsInputKeyDown(EKeys::LeftMouseButton);
+            if (bFirePressed || bAutoHeld)
+            {
+                FireDriveBy();
+            }
+        }
+        else
+        {
+            bDriveAiming = false;
+        }
+
         ToggleCooldown = FMath::Max(0.0f, ToggleCooldown - DeltaSeconds);
         if ((PC->WasInputKeyJustPressed(EKeys::F) || PC->WasInputKeyJustPressed(EKeys::E)) && ToggleCooldown <= 0.0f && Driver)
         {
+            bDriveAiming = false;
             // Step out beside the car (driver's side) instead of teleporting
             // back to where the player got in.
             const FVector CarLoc = GetActorLocation();
@@ -471,11 +536,11 @@ void ADemonCar::Tick(float DeltaSeconds)
         {
             CamDist = FMath::Clamp(CamDist - Wheel * 90.0f, 520.0f, 1500.0f);
         }
-        if (LookIdleTimer > 0.9f && FMath::Abs(State.Speed) > 250.0f)
+        if (!bDriveAiming && LookIdleTimer > 0.9f && FMath::Abs(State.Speed) > 250.0f)
         {
             OrbitYaw = FMath::FInterpTo(OrbitYaw, 0.0f, DeltaSeconds, 2.2f);
         }
-        if (LookIdleTimer > 2.0f && FMath::Abs(State.Speed) <= 250.0f)
+        if (!bDriveAiming && LookIdleTimer > 2.0f && FMath::Abs(State.Speed) <= 250.0f)
         {
             OrbitPitch = FMath::FInterpTo(OrbitPitch, 0.0f, DeltaSeconds, 1.2f);
         }
@@ -488,6 +553,7 @@ void ADemonCar::Tick(float DeltaSeconds)
             const float Up = CamDist * FMath::Sin(PitchRad) + 70.0f;
             Camera->SetRelativeLocation(FVector(-Back * FMath::Cos(YawRad), -Back * FMath::Sin(YawRad), Up));
             Camera->SetRelativeRotation(FRotator(-PitchDeg, OrbitYaw, 0.0f));
+            Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bDriveAiming ? 72.0f : 86.0f, DeltaSeconds, 8.0f));
         }
     }
     if (AutoDriveTime > 0.0f)

@@ -44,9 +44,14 @@ public:
      *  carjacks it. */
     void ConfigurePoliceChase(AActor* Target);
 
-    /** Gunfire damage: wrecks a driven car, or blows up an empty one with an
+    /** Gunfire damage: wrecks a driven car, or blows up an empty one with a
      *  AoE that hurts nearby characters and pedestrians. */
     void TakeHit(float Damage);
+
+    /** Drive-by: fire the driver's current weapon from the side window with
+     *  soft auto-aim. Used by the player input path and the headless test. */
+    bool FireDriveBy();
+    bool IsDriveAiming() const { return bDriveAiming; }
 
     UPROPERTY(VisibleAnywhere, Category = "Demons")
     TObjectPtr<UStaticMeshComponent> Body;
@@ -86,6 +91,7 @@ private:
     float Health = 100.0f;
     bool bWrecked = false;
     bool bExploded = false;
+    bool bDriveAiming = false;
 
     /** Looping engine / siren / radio audio components (created lazily). */
     UPROPERTY()

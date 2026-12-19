@@ -132,6 +132,12 @@ void ADemonGameMode::BeginPlay()
         CombatTestTimer = 2.5f;
         UE_LOG(LogTemp, Display, TEXT("DEMON COMBAT TEST: armed"));
     }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_DRIVEBY_TEST")).Len() > 0)
+    {
+        DriveByTestPhase = 1;   // headless drive-by self-test
+        DriveByTestTimer = 2.0f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON DRIVEBY TEST: armed"));
+    }
     if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_CAMPAIGN_TEST")).Len() > 0)
     {
         CampaignTestPhase = 1;  // headless 32-mission campaign playthrough audit
@@ -838,6 +844,10 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     {
         DriveCombatTest(Player, DeltaSeconds);
     }
+    if (DriveByTestPhase > 0)
+    {
+        DriveDriveByTest(Player, PC, DeltaSeconds);
+    }
 
     const int32 Kills = KillsThisTick;
     KillsThisTick = 0;
@@ -1341,6 +1351,119 @@ void ADemonGameMode::NotifyBossEnraged(ADemonNPC* Boss)
         }
     }
     UE_LOG(LogTemp, Display, TEXT("DEMON BOSS: guards summoned (mission_npcs=%d)"), MissionSpawnedNpcs.Num());
+}
+
+void ADemonGameMode::DriveDriveByTest(APawn* Player, APlayerController* PC, float Dt)
+{
+    UWorld* World = GetWorld();
+    if (!World || !PC)
+    {
+        return;
+    }
+    if (DriveByTestPhase == 1)
+    {
+        DriveByTestTimer -= Dt;
+        if (DriveByTestTimer > 0.0f)
+        {
+            return;
+        }
+        ADemonCharacter* Ch = Cast<ADemonCharacter>(Player);
+        if (!FirstCar || !Ch)
+        {
+            UE_LOG(LogTemp, Error, TEXT("DEMON DRIVEBY TEST: FAIL car=%d char=%d"), FirstCar ? 1 : 0, Ch ? 1 : 0);
+            DriveByTestPhase = 0;
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        if (!FirstCar->EnterVehicle(Ch))
+        {
+            UE_LOG(LogTemp, Error, TEXT("DEMON DRIVEBY TEST: FAIL enter refused"));
+            DriveByTestPhase = 0;
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        PC->Possess(FirstCar);
+        Ch->VehicleSwitchWeapon(1);   // SMG for sustained automatic fire
+        DriveByTestNpcs.Reset();
+        UStaticMesh* Mesh = DefaultNpcMesh;
+        if (TObjectPtr<UStaticMesh>* Found = ArchetypeMesh.Find(TEXT("yakuza")))
+        {
+            Mesh = *Found;
+        }
+        const FVector CarLoc = FirstCar->GetActorLocation();
+        const FVector Fwd = FirstCar->GetActorForwardVector();
+        const FVector Right = FirstCar->GetActorRightVector();
+        for (int32 i = 0; i < 2; ++i)
+        {
+            FVector Loc = CarLoc + Fwd * (850.0f + i * 260.0f) + Right * (i == 0 ? 180.0f : -180.0f);
+            Loc.Z = 2.0f;
+            FActorSpawnParameters Params;
+            Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            ADemonNPC* Npc = World->SpawnActor<ADemonNPC>(ADemonNPC::StaticClass(), Loc, FRotator::ZeroRotator, Params);
+            if (Npc)
+            {
+                Npc->InitFromMarker(1, TEXT("yakuza"), Loc);
+                Npc->SetBodyMesh(Mesh);
+                DriveByTestNpcs.Add(Npc);
+            }
+        }
+        DriveByTestFireTimer = 0.0f;
+        DriveByTestTimer = 4.0f;
+        DriveByTestPhase = 2;
+        UE_LOG(LogTemp, Display, TEXT("DEMON DRIVEBY TEST: entered car=%s weapon=%s targets=%d"),
+               *FirstCar->GetName(), *Ch->GetWeaponName(), DriveByTestNpcs.Num());
+        return;
+    }
+    if (DriveByTestPhase == 2)
+    {
+        DriveByTestTimer -= Dt;
+        DriveByTestFireTimer -= Dt;
+        ADemonCar* Car = Cast<ADemonCar>(PC->GetPawn());
+        if (Car && DriveByTestFireTimer <= 0.0f)
+        {
+            DriveByTestFireTimer = 0.12f;
+            Car->FireDriveBy();
+        }
+        if (DriveByTestTimer <= 0.0f)
+        {
+            int32 Killed = 0;
+            for (ADemonNPC* Npc : DriveByTestNpcs)
+            {
+                if (Npc && Npc->bDead)
+                {
+                    ++Killed;
+                }
+            }
+            const ADemonCharacter* Driver = (Car && Car->Driver) ? Car->Driver.Get() : nullptr;
+            const bool bPass = (Killed >= 1) && Driver != nullptr;
+            UE_LOG(LogTemp, Display,
+                   TEXT("DEMON DRIVEBY TEST: %s targets=%d killed=%d weapon=%s ammo=%d/%d car=%s"),
+                   bPass ? TEXT("PASS") : TEXT("FAIL"), DriveByTestNpcs.Num(), Killed,
+                   Driver ? *Driver->GetWeaponName() : TEXT("none"),
+                   Driver ? Driver->GetSlotAmmo(1) : 0, Driver ? Driver->GetSlotReserve(1) : 0,
+                   Car ? *Car->GetName() : TEXT("none"));
+            for (ADemonNPC* Npc : DriveByTestNpcs)
+            {
+                if (Npc && !Npc->bDead)
+                {
+                    Npc->TakeHit(9999.0f);
+                }
+            }
+            PendingRespawns.Reset();
+            DriveByTestPhase = 3;
+            DriveByTestTimer = 1.0f;
+        }
+        return;
+    }
+    if (DriveByTestPhase == 3)
+    {
+        DriveByTestTimer -= Dt;
+        if (DriveByTestTimer <= 0.0f)
+        {
+            DriveByTestPhase = 0;
+            FPlatformMisc::RequestExit(false);
+        }
+    }
 }
 
 void ADemonGameMode::DriveCombatTest(APawn* Player, float Dt)

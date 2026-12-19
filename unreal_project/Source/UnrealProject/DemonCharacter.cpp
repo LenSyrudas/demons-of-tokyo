@@ -664,20 +664,33 @@ void ADemonCharacter::TryAttack()
     }
 }
 
-void ADemonCharacter::TryShoot()
+bool ADemonCharacter::ReloadCurrentWeapon()
+{
+    if (bDown)
+    {
+        return false;
+    }
+    if (!Weapon.StartReload())
+    {
+        return false;
+    }
+    DemonAudio::Play(this, TEXT("SW_Reload"), 0.65f);
+    RealPose.PlayOneShot(TEXT("Pistol_Reload"), 1.35f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON reload weapon=%s ammo=%d/%d"), *GetWeaponName(), Weapon.Ammo, Weapon.Reserve);
+    return true;
+}
+
+bool ADemonCharacter::FireCurrentWeapon(const FVector& OriginBase, float ForwardOffset, const FVector& BaseDirection,
+                                        AActor* IgnoreActor, bool bVehicle, const FVector& NoiseLocation)
 {
     const FDemonWeaponSpec Spec = GetDemonWeaponSpec(WeaponIndex);
     if (!Weapon.Fire())
     {
         if (Weapon.Ammo == 0 && !Weapon.bReloading)
         {
-            if (Weapon.StartReload())
-            {
-                DemonAudio::Play(this, TEXT("SW_Reload"), 0.65f);
-                RealPose.PlayOneShot(TEXT("Pistol_Reload"), 1.35f);
-            }
+            ReloadCurrentWeapon();
         }
-        return;
+        return false;
     }
     const TCHAR* ShotSound = TEXT("SW_ShotPistol");
     float ShotPitch = FMath::FRandRange(0.95f, 1.05f);
@@ -688,21 +701,28 @@ void ADemonCharacter::TryShoot()
     }
     else if (WeaponIndex == 2)
     {
-        ShotPitch = FMath::FRandRange(0.76f, 0.86f);   // heavy shotgun thump
+        ShotPitch = FMath::FRandRange(0.76f, 0.86f);
     }
     else if (WeaponIndex == 3)
     {
-        ShotPitch = FMath::FRandRange(0.86f, 0.96f);   // sharp rifle crack
+        ShotPitch = FMath::FRandRange(0.86f, 0.96f);
     }
     DemonAudio::Play(this, ShotSound, 0.9f, ShotPitch);
-    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON shot weapon=%s ammo=%d/%d"), Spec.Name, Weapon.Ammo, Weapon.Reserve);
-    RealPose.PlayOneShot(TEXT("Pistol_Shoot"), 0.32f);
-    if (Camera && GetWorld())
+    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON shot weapon=%s ammo=%d/%d vehicle=%d"),
+           Spec.Name, Weapon.Ammo, Weapon.Reserve, bVehicle ? 1 : 0);
+    if (!bVehicle)
     {
-        const FVector AimDir = Camera->GetForwardVector();
-        const FVector Muzzle = Camera->GetComponentLocation() + AimDir * 150.0f
-                               + Camera->GetRightVector() * 16.0f - FVector(0.0f, 0.0f, 14.0f);
-        ADemonSpriteFX::SpawnMuzzleFlash(GetWorld(), Muzzle, AimDir);
+        RealPose.PlayOneShot(TEXT("Pistol_Shoot"), 0.32f);
+    }
+    if (UWorld* FXWorld = GetWorld())
+    {
+        FVector Muzzle = OriginBase;
+        if (!bVehicle && Camera)
+        {
+            Muzzle = Camera->GetComponentLocation() + BaseDirection * 150.0f
+                     + Camera->GetRightVector() * 16.0f - FVector(0.0f, 0.0f, 14.0f);
+        }
+        ADemonSpriteFX::SpawnMuzzleFlash(FXWorld, Muzzle, BaseDirection);
     }
     // Gunfire makes nearby ordinary pedestrians panic and run (GTA crowd).
     if (UWorld* ShotWorld = GetWorld())
@@ -715,7 +735,7 @@ void ADemonCharacter::TryShoot()
             {
                 continue;
             }
-            if (FVector::DistSquared(Npc->GetActorLocation(), GetActorLocation()) > 3000.0f * 3000.0f)
+            if (FVector::DistSquared(Npc->GetActorLocation(), NoiseLocation) > 3000.0f * 3000.0f)
             {
                 continue;
             }
@@ -723,7 +743,7 @@ void ADemonCharacter::TryShoot()
             {
                 if (Npc->Behavior == EDemonBehavior::Flee)
                 {
-                    continue;   // already panicking
+                    continue;
                 }
                 Npc->Behavior = EDemonBehavior::Flee;
                 Npc->IdleTimer = 0.0f;
@@ -735,28 +755,30 @@ void ADemonCharacter::TryShoot()
             UE_LOG(LogTemp, Display, TEXT("DEMON PANIC: %d pedestrians fled from gunfire"), Fled);
         }
     }
-    if (!GetWorld() || !Camera)
+    if (!GetWorld())
     {
-        return;
+        return true;
     }
-    const FVector CamLoc = Camera->GetComponentLocation();
-    const FVector CamFwd = Camera->GetForwardVector();
     int32 Hits = 0;
     float TotalDamage = 0.0f;
     bool bKill = false;
     for (int32 p = 0; p < Spec.Pellets; ++p)
     {
-        FRotator AimRot = CamFwd.Rotation();
+        FRotator AimRot = BaseDirection.Rotation();
         if (Spec.SpreadDeg > 0.0f)
         {
             AimRot.Yaw += FMath::FRandRange(-1.0f, 1.0f) * Spec.SpreadDeg;
             AimRot.Pitch += FMath::FRandRange(-1.0f, 1.0f) * Spec.SpreadDeg * 0.65f;
         }
         const FVector Dir = AimRot.Vector();
-        const FVector Start = CamLoc + Dir * 120.0f;
+        const FVector Start = OriginBase + Dir * ForwardOffset;
         const FVector End = Start + Dir * Spec.MaxRange;
         FHitResult Hit;
         FCollisionQueryParams Params(FName(TEXT("DemonShot")), true, this);
+        if (IgnoreActor)
+        {
+            Params.AddIgnoredActor(IgnoreActor);
+        }
         if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
         {
             continue;
@@ -776,11 +798,14 @@ void ADemonCharacter::TryShoot()
         }
         else if (ADemonCar* HitCar = Cast<ADemonCar>(Hit.GetActor()))
         {
-            HitCar->TakeHit(Spec.Damage);
-            if (p == 0)
+            if (HitCar != IgnoreActor)
             {
-                DemonAudio::PlayAt(this, TEXT("SW_HitFlesh"), Hit.ImpactPoint, 0.6f, 0.7f, 4000.0f);
-                UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON car hit %s"), *HitCar->GetName());
+                HitCar->TakeHit(Spec.Damage);
+                if (p == 0)
+                {
+                    DemonAudio::PlayAt(this, TEXT("SW_HitFlesh"), Hit.ImpactPoint, 0.6f, 0.7f, 4000.0f);
+                    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON car hit %s"), *HitCar->GetName());
+                }
             }
         }
     }
@@ -791,9 +816,113 @@ void ADemonCharacter::TryShoot()
         {
             GS->ShowHitMarker(bKill);
         }
-        UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON hit weapon=%s pellets=%d hits=%d dmg=%.0f kill=%d ammo=%d/%d"),
-               Spec.Name, Spec.Pellets, Hits, TotalDamage, bKill ? 1 : 0, Weapon.Ammo, Weapon.Reserve);
+        UE_LOG(LogTemp, Display,
+               TEXT("DEMON WEAPON hit weapon=%s pellets=%d hits=%d dmg=%.0f kill=%d ammo=%d/%d vehicle=%d"),
+               Spec.Name, Spec.Pellets, Hits, TotalDamage, bKill ? 1 : 0, Weapon.Ammo, Weapon.Reserve, bVehicle ? 1 : 0);
     }
+    return true;
+}
+
+void ADemonCharacter::TryShoot()
+{
+    if (!Camera || !GetWorld())
+    {
+        return;
+    }
+    const FVector CamLoc = Camera->GetComponentLocation();
+    const FVector CamFwd = Camera->GetForwardVector();
+    FireCurrentWeapon(CamLoc, 120.0f, CamFwd, nullptr, false, GetActorLocation());
+}
+
+bool ADemonCharacter::TryVehicleShoot(const FVector& MuzzleLocation, const FVector& AimDirection, AActor* IgnoreActor)
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return false;
+    }
+    FVector AimFlat(AimDirection.X, AimDirection.Y, 0.0f);
+    if (!AimFlat.Normalize())
+    {
+        return false;
+    }
+    // Soft auto-aim: pick the hostile closest to the camera's forward cone
+    // (55 degrees, 50 m) with clear line of sight from the car window.
+    ADemonNPC* Best = nullptr;
+    float BestScore = 1.0e9f;
+    float BestAngleDeg = 0.0f;
+    float BestDist = 0.0f;
+    for (TActorIterator<ADemonNPC> It(World); It; ++It)
+    {
+        ADemonNPC* Npc = *It;
+        if (!Npc || Npc->bDead || !DemonArchetypeIsHostile(Npc->Archetype))
+        {
+            continue;
+        }
+        const FVector TargetPoint = Npc->GetActorLocation() + FVector(0.0f, 0.0f, 45.0f);
+        const FVector To = TargetPoint - MuzzleLocation;
+        const float Dist = To.Size();
+        if (Dist < 60.0f || Dist > 5000.0f)
+        {
+            continue;
+        }
+        FVector ToFlat(To.X, To.Y, 0.0f);
+        if (!ToFlat.Normalize())
+        {
+            continue;
+        }
+        const float Angle = FMath::Acos(FMath::Clamp(FVector::DotProduct(AimFlat, ToFlat), -1.0f, 1.0f));
+        const float AngleDeg = FMath::RadiansToDegrees(Angle);
+        if (AngleDeg > 55.0f)
+        {
+            continue;
+        }
+        FHitResult LOSHit;
+        FCollisionQueryParams Params(FName(TEXT("DemonDriveByLOS")), true, this);
+        if (IgnoreActor)
+        {
+            Params.AddIgnoredActor(IgnoreActor);
+        }
+        if (World->LineTraceSingleByChannel(LOSHit, MuzzleLocation, TargetPoint, ECC_Visibility, Params) &&
+            LOSHit.GetActor() != Npc)
+        {
+            continue;
+        }
+        const float Score = Angle * 4500.0f + Dist * 0.4f;
+        if (Score < BestScore)
+        {
+            BestScore = Score;
+            Best = Npc;
+            BestAngleDeg = AngleDeg;
+            BestDist = Dist;
+        }
+    }
+    FVector ShotDir = AimFlat;
+    if (Best)
+    {
+        ShotDir = (Best->GetActorLocation() + FVector(0.0f, 0.0f, 45.0f) - MuzzleLocation).GetSafeNormal();
+        if (LastDriveByTarget.Get() != Best)
+        {
+            LastDriveByTarget = Best;
+            UE_LOG(LogTemp, Display, TEXT("DEMON DRIVEBY auto-aim target=%s archetype=%s angle=%.0f dist=%.0f"),
+                   *Best->GetName(), *Best->Archetype, BestAngleDeg, BestDist);
+        }
+    }
+    else
+    {
+        LastDriveByTarget = nullptr;
+    }
+    return FireCurrentWeapon(MuzzleLocation, 0.0f, ShotDir, IgnoreActor, true, MuzzleLocation);
+}
+
+void ADemonCharacter::VehicleSwitchWeapon(int32 NewIndex)
+{
+    SwitchWeapon(NewIndex);
+}
+
+void ADemonCharacter::VehicleCycleWeapon()
+{
+    SwitchWeapon((WeaponIndex + 1) % DemonWeaponCount());
 }
 
 void ADemonCharacter::TakeHit(float Damage)

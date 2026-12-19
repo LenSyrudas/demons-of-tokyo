@@ -49,6 +49,16 @@ public:
     /** Apply incoming damage (armor absorbs 60%); respawns at 0 health. */
     void TakeHit(float Damage);
 
+    /** Drive-by combat: fire the current weapon from a vehicle window with
+     *  soft auto-aim toward the nearest hostile in the camera cone. */
+    bool TryVehicleShoot(const FVector& MuzzleLocation, const FVector& AimDirection, AActor* IgnoreActor);
+    void VehicleSwitchWeapon(int32 NewIndex);
+    void VehicleCycleWeapon();
+    bool ReloadCurrentWeapon();
+    bool IsVehicleWeaponAuto() const { return GetDemonWeaponSpec(WeaponIndex).bAuto; }
+    /** Advance weapon cooldown/reload timers while the character is hidden in a car. */
+    void TickDriveBy(float Dt) { Weapon.Tick(Dt); }
+
     UPROPERTY(VisibleAnywhere, Category = "Demons")
     TObjectPtr<USpringArmComponent> CameraBoom;
 
@@ -129,5 +139,8 @@ private:
     void TryEnterVehicle(float MaxDistCm);
     void TryAttack();
     void TryShoot();
+    bool FireCurrentWeapon(const FVector& OriginBase, float ForwardOffset, const FVector& BaseDirection,
+                           AActor* IgnoreActor, bool bVehicle, const FVector& NoiseLocation);
+    TWeakObjectPtr<AActor> LastDriveByTarget;
     void Respawn();
 };

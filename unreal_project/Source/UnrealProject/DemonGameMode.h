@@ -111,6 +111,14 @@ protected:
     int32 NpcShots = 0;
     int32 NpcHits = 0;
 
+    /** Drive-by self-test (env DEMON_DRIVEBY_TEST): enters the first car,
+     *  spawns two yakuza ahead and fires the SMG through the real car path. */
+    int32 DriveByTestPhase = 0;
+    float DriveByTestTimer = 0.0f;
+    float DriveByTestFireTimer = 0.0f;
+    TArray<TObjectPtr<class ADemonNPC>> DriveByTestNpcs;
+    void DriveDriveByTest(APawn* Player, APlayerController* PC, float Dt);
+
     /** Audio: looping city ambience + mission progress blips. */
     UPROPERTY()
     TObjectPtr<class UAudioComponent> AmbienceAudio;
