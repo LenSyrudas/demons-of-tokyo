@@ -152,6 +152,12 @@ void ADemonGameMode::BeginPlay()
         CampaignTestTimer = 2.0f;
         UE_LOG(LogTemp, Display, TEXT("DEMON CAMPAIGN TEST: armed"));
     }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_SHOP_TEST")).Len() > 0)
+    {
+        ShopTestPhase = 1;      // headless Black Market / progression self-test
+        ShopTestTimer = 2.5f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON SHOP TEST: armed"));
+    }
 }
 
 void ADemonGameMode::BuildNavGrid()
@@ -405,6 +411,10 @@ void ADemonGameMode::SpawnRuntimeActors()
         if (Car)
         {
             Car->SetBodyMesh(Def.Mesh);   // imported FBX mesh from the marker
+            if (!DeliveryCarMesh)
+            {
+                DeliveryCarMesh = Def.Mesh;
+            }
             if (!FirstCar)
             {
                 FirstCar = Car;
@@ -846,6 +856,7 @@ void ADemonGameMode::Tick(float DeltaSeconds)
         return;   // world is paused; GameMode keeps ticking only for menu input
     }
     APawn* Player = PC ? PC->GetPawn() : nullptr;
+    ApplyPlayerProgressionIfNeeded(Player, GS);
 
     if (PerfPhase > 0)
     {
@@ -887,6 +898,10 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     {
         DriveDriveByTest(Player, PC, DeltaSeconds);
     }
+    if (ShopTestPhase > 0)
+    {
+        DriveShopTest(Player, PC, DeltaSeconds);
+    }
 
     const int32 Kills = KillsThisTick;
     KillsThisTick = 0;
@@ -923,6 +938,17 @@ void ADemonGameMode::Tick(float DeltaSeconds)
         {
             const int32 MoneyBefore = GS->Campaign.Money;
             const int32 XPBefore = GS->Campaign.XP;
+            if (ADemonCharacter* MissionChar = Cast<ADemonCharacter>(Player))
+            {
+                SyncProgression(MissionChar, GS);
+            }
+            else if (ADemonCar* MissionCar = Cast<ADemonCar>(Player))
+            {
+                if (MissionCar->Driver)
+                {
+                    SyncProgression(MissionCar->Driver.Get(), GS);
+                }
+            }
             GS->VisitMission(ActiveChapter, ActiveMission);
             const int32 GainedMoney = GS->Campaign.Money - MoneyBefore;
             const int32 GainedXP = GS->Campaign.XP - XPBefore;
@@ -1210,7 +1236,7 @@ void ADemonGameMode::NotifyNPCKilled(int32 ChapterId, const FString& Archetype, 
         UE_LOG(LogTemp, Display, TEXT("DEMON LOOT: +$%d +%d XP (money=%d xp=%d)"),
                Loot, KillXP, GS->Campaign.Money, GS->Campaign.XP);
     }
-    // Defeated enemies drop ammo for every weapon.
+    // Defeated enemies drop ammo for every owned weapon.
     if (GetWorld())
     {
         if (APlayerController* LootPC = GetWorld()->GetFirstPlayerController())
@@ -1436,6 +1462,10 @@ void ADemonGameMode::DriveDriveByTest(APawn* Player, APlayerController* PC, floa
             return;
         }
         PC->Possess(FirstCar);
+        if (!Ch->OwnsWeapon(3))
+        {
+            Ch->GrantWeapon(3);       // test unlock: rifle
+        }
         Ch->VehicleSwitchWeapon(3);   // rifle: accurate, high-damage drive-by round
         DriveByTestNpcs.Reset();
         UStaticMesh* Mesh = DefaultNpcMesh;
@@ -1488,12 +1518,13 @@ void ADemonGameMode::DriveDriveByTest(APawn* Player, APlayerController* PC, floa
                 }
             }
             const ADemonCharacter* Driver = (Car && Car->Driver) ? Car->Driver.Get() : nullptr;
+            const int32 WIdx = Driver ? Driver->GetWeaponIndex() : 0;
             const bool bPass = (Killed >= 1) && Driver != nullptr;
             UE_LOG(LogTemp, Display,
                    TEXT("DEMON DRIVEBY TEST: %s targets=%d killed=%d weapon=%s ammo=%d/%d car=%s"),
                    bPass ? TEXT("PASS") : TEXT("FAIL"), DriveByTestNpcs.Num(), Killed,
                    Driver ? *Driver->GetWeaponName() : TEXT("none"),
-                   Driver ? Driver->GetSlotAmmo(1) : 0, Driver ? Driver->GetSlotReserve(1) : 0,
+                   Driver ? Driver->GetSlotAmmo(WIdx) : 0, Driver ? Driver->GetSlotReserve(WIdx) : 0,
                    Car ? *Car->GetName() : TEXT("none"));
             for (ADemonNPC* Npc : DriveByTestNpcs)
             {
@@ -1648,6 +1679,381 @@ void ADemonGameMode::DriveCombatTest(APawn* Player, float Dt)
     }
 }
 
+ADemonCharacter* ADemonGameMode::GetShopCharacter(APlayerController* PC) const
+{
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (ADemonCharacter* Ch = Cast<ADemonCharacter>(Pawn))
+    {
+        return Ch;
+    }
+    if (ADemonCar* Car = Cast<ADemonCar>(Pawn))
+    {
+        return Car->Driver.Get();
+    }
+    return nullptr;
+}
+
+void ADemonGameMode::SyncProgression(ADemonCharacter* Ch, ADemonGameState* GS)
+{
+    if (Ch && GS)
+    {
+        Ch->CaptureProgression(GS->Campaign);
+    }
+}
+
+void ADemonGameMode::ApplyPlayerProgressionIfNeeded(APawn* Player, ADemonGameState* GS)
+{
+    if (bPlayerProgressionApplied || !Player || !GS)
+    {
+        return;
+    }
+    if (ADemonCharacter* Ch = Cast<ADemonCharacter>(Player))
+    {
+        Ch->ApplyProgression(GS->Campaign);
+        bPlayerProgressionApplied = true;
+    }
+}
+
+ADemonCar* ADemonGameMode::DeliverGarageCar(APlayerController* PC, ADemonCharacter* Ch)
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return nullptr;
+    }
+    APawn* BasePawn = PC ? PC->GetPawn() : nullptr;
+    if (!BasePawn)
+    {
+        BasePawn = Ch;
+    }
+    if (!BasePawn)
+    {
+        return nullptr;
+    }
+    const FVector Base = BasePawn->GetActorLocation();
+    FVector Fwd = BasePawn->GetActorForwardVector();
+    Fwd.Z = 0.0f;
+    if (!Fwd.Normalize())
+    {
+        Fwd = FVector(1.0f, 0.0f, 0.0f);
+    }
+    FVector SpawnLoc = Base + Fwd * 650.0f;
+    SpawnLoc.Z = 50.0f;
+    FRotator SpawnRot = BasePawn->GetActorRotation();
+    SpawnRot.Pitch = 0.0f;
+    SpawnRot.Roll = 0.0f;
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    ADemonCar* Car = World->SpawnActor<ADemonCar>(ADemonCar::StaticClass(), SpawnLoc, SpawnRot, Params);
+    if (Car)
+    {
+        Car->SetBodyMesh(DeliveryCarMesh);
+        Car->SetActorHiddenInGame(false);
+        GarageCar = Car;
+        UE_LOG(LogTemp, Display, TEXT("DEMON GARAGE: delivered car=%s at (%.0f, %.0f) mesh=%s"),
+               *Car->GetName(), SpawnLoc.X, SpawnLoc.Y,
+               DeliveryCarMesh ? *DeliveryCarMesh->GetName() : TEXT("none"));
+    }
+    return Car;
+}
+
+bool ADemonGameMode::AttemptShopPurchase(int32 ItemIndex, APlayerController* PC)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    ADemonCharacter* Ch = GetShopCharacter(PC);
+    UWorld* World = GetWorld();
+    if (!GS || !Ch || !World)
+    {
+        return false;
+    }
+    FDemonCampaign& C = GS->Campaign;
+    const float Now = World->GetRealTimeSeconds();
+    auto Deny = [&](const TCHAR* Notice) -> bool
+    {
+        GS->ShowMenuNotice(Notice, Now, 2.5f);
+        UE_LOG(LogTemp, Display, TEXT("DEMON SHOP: denied item=%d reason=%s money=%d"),
+               ItemIndex, Notice, C.Money);
+        DemonAudio::Play(this, TEXT("SW_Interact"), 0.4f, 0.6f);
+        return false;
+    };
+    auto Commit = [&](const FString& Notice) -> bool
+    {
+        Ch->CaptureProgression(C);
+        const bool bSaved = GS->SaveCampaign();
+        GS->ShowMenuNotice(bSaved ? Notice : Notice + TEXT(" (SAVE FAILED)"), Now, bSaved ? 2.5f : 3.5f);
+        DemonAudio::Play(this, TEXT("SW_Cash"), 0.45f, 1.05f);
+        UE_LOG(LogTemp, Display,
+               TEXT("DEMON SHOP: bought item=%d name=%s money=%d owned_mask=%d equipped=%d vital=%d garage=%d saved=%d"),
+               ItemIndex, *Notice, C.Money, C.OwnedWeaponMask, C.EquippedWeapon, C.VitalLevel,
+               C.bOwnsGarage ? 1 : 0, bSaved ? 1 : 0);
+        return true;
+    };
+
+    switch (ItemIndex)
+    {
+    case DemonShop::BuySmg:
+    case DemonShop::BuyShotgun:
+    case DemonShop::BuyRifle:
+    {
+        const int32 Slot = ItemIndex == DemonShop::BuySmg ? 1 : (ItemIndex == DemonShop::BuyShotgun ? 2 : 3);
+        const TCHAR* WeaponName = Slot == 1 ? TEXT("SMG") : (Slot == 2 ? TEXT("SHOTGUN") : TEXT("RIFLE"));
+        if (Ch->OwnsWeapon(Slot))
+        {
+            return Deny(TEXT("ALREADY OWNED"));
+        }
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        C.Money -= Cost;
+        Ch->GrantWeapon(Slot);
+        return Commit(FString::Printf(TEXT("BOUGHT %s"), WeaponName));
+    }
+    case DemonShop::AmmoRefill:
+    {
+        if (Ch->IsAmmoFull())
+        {
+            return Deny(TEXT("AMMO ALREADY FULL"));
+        }
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        C.Money -= Cost;
+        Ch->RefillAllAmmo();
+        return Commit(TEXT("AMMO REFILLED"));
+    }
+    case DemonShop::ArmorRefill:
+    {
+        if (Ch->IsArmorFull())
+        {
+            return Deny(TEXT("ARMOR ALREADY FULL"));
+        }
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        C.Money -= Cost;
+        Ch->RefillArmor();
+        return Commit(TEXT("ARMOR RESTORED"));
+    }
+    case DemonShop::TraumaKit:
+    {
+        if (Ch->IsHealthFull())
+        {
+            return Deny(TEXT("HEALTH ALREADY FULL"));
+        }
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        C.Money -= Cost;
+        Ch->RefillHealth();
+        return Commit(TEXT("HEALTH RESTORED"));
+    }
+    case DemonShop::VitalUpgrade:
+    {
+        if (C.VitalLevel >= DemonShop::MaxVitalLevel)
+        {
+            return Deny(TEXT("ALREADY MAXED"));
+        }
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        C.Money -= Cost;
+        ++C.VitalLevel;
+        Ch->ApplyVitalLevel(C.VitalLevel, true);
+        return Commit(TEXT("VITAL UPGRADE APPLIED"));
+    }
+    case DemonShop::GaragePass:
+    {
+        if (C.bOwnsGarage)
+        {
+            return Deny(TEXT("ALREADY OWNED"));
+        }
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        C.Money -= Cost;
+        C.bOwnsGarage = true;
+        return Commit(TEXT("GARAGE PASS OWNED"));
+    }
+    case DemonShop::RequestCar:
+    {
+        if (!C.bOwnsGarage)
+        {
+            return Deny(TEXT("GARAGE PASS REQUIRED"));
+        }
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        if (!DeliverGarageCar(PC, Ch))
+        {
+            return Deny(TEXT("DELIVERY FAILED"));
+        }
+        C.Money -= Cost;
+        return Commit(TEXT("CAR DELIVERED"));
+    }
+    default:
+        return false;
+    }
+}
+
+void ADemonGameMode::DriveShopTest(APawn* Player, APlayerController* PC, float Dt)
+{
+    UWorld* World = GetWorld();
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    ADemonCharacter* Ch = GetShopCharacter(PC);
+    if (!World || !GS || !Ch || !PC)
+    {
+        return;
+    }
+    if (ShopTestPhase == 1)
+    {
+        ShopTestTimer -= Dt;
+        if (ShopTestTimer > 0.0f)
+        {
+            return;
+        }
+        ShopTestChecks = 0;
+        ShopTestFail.Reset();
+        auto Check = [this](bool bCond, const TCHAR* Desc)
+        {
+            ++ShopTestChecks;
+            if (!bCond)
+            {
+                if (ShopTestFail.IsEmpty())
+                {
+                    ShopTestFail = Desc;
+                }
+                UE_LOG(LogTemp, Error, TEXT("DEMON SHOP TEST: check failed: %s"), Desc);
+            }
+        };
+        FDemonCampaign& C = GS->Campaign;
+
+        Check(Ch->OwnsWeapon(0), TEXT("pistol owned at start"));
+        Check(!Ch->OwnsWeapon(1), TEXT("smg locked at start"));
+        Check(Ch->GetWeaponIndex() == 0, TEXT("pistol equipped at start"));
+        Ch->VehicleSwitchWeapon(1);
+        Check(Ch->GetWeaponIndex() == 0, TEXT("locked weapon switch rejected"));
+
+        C.Money = 30000;
+        UE_LOG(LogTemp, Display, TEXT("DEMON SHOP TEST: test credit $30000"));
+        const int32 MoneyStart = C.Money;
+
+        Check(!AttemptShopPurchase(DemonShop::RequestCar, PC), TEXT("request car denied without garage pass"));
+        Check(C.Money == MoneyStart, TEXT("denied request car not charged"));
+
+        Check(AttemptShopPurchase(DemonShop::BuySmg, PC), TEXT("buy smg"));
+        Check(C.Money == 27500, TEXT("smg price charged"));
+        Check(Ch->OwnsWeapon(1) && Ch->GetWeaponIndex() == 1, TEXT("smg owned and equipped"));
+        Check(Ch->GetSlotAmmo(1) == 30 && Ch->GetSlotReserve(1) == 120, TEXT("smg starts full"));
+        Check(!AttemptShopPurchase(DemonShop::BuySmg, PC), TEXT("duplicate smg denied"));
+        Check(C.Money == 27500, TEXT("duplicate smg not charged"));
+
+        Check(AttemptShopPurchase(DemonShop::BuyShotgun, PC), TEXT("buy shotgun"));
+        Check(C.Money == 24300, TEXT("shotgun price charged"));
+        Check(Ch->OwnsWeapon(2) && Ch->GetWeaponIndex() == 2, TEXT("shotgun owned and equipped"));
+        Check(Ch->GetSlotAmmo(2) == 6 && Ch->GetSlotReserve(2) == 24, TEXT("shotgun starts full"));
+
+        Check(AttemptShopPurchase(DemonShop::BuyRifle, PC), TEXT("buy rifle"));
+        Check(C.Money == 19300, TEXT("rifle price charged"));
+        Check(Ch->OwnsWeapon(3) && Ch->GetWeaponIndex() == 3, TEXT("rifle owned and equipped"));
+        Check(Ch->GetSlotAmmo(3) == 5 && Ch->GetSlotReserve(3) == 20, TEXT("rifle starts full"));
+        Check(Ch->GetOwnedWeaponMask() == 0xF, TEXT("full arsenal owned"));
+
+        Check(!Ch->IsAmmoFull(), TEXT("ammo not full before refill"));
+        Check(AttemptShopPurchase(DemonShop::AmmoRefill, PC), TEXT("buy ammo refill"));
+        Check(C.Money == 18850, TEXT("ammo refill price charged"));
+        Check(Ch->IsAmmoFull(), TEXT("ammo full after refill"));
+        Check(Ch->GetSlotReserve(3) == 40, TEXT("rifle reserve capped to max"));
+        Check(!AttemptShopPurchase(DemonShop::AmmoRefill, PC), TEXT("ammo refill denied when full"));
+        Check(C.Money == 18850, TEXT("denied ammo refill not charged"));
+
+        Ch->SetArmor(10.0f);
+        Check(AttemptShopPurchase(DemonShop::ArmorRefill, PC), TEXT("buy armor refill"));
+        Check(C.Money == 18100, TEXT("armor refill price charged"));
+        Check(Ch->IsArmorFull(), TEXT("armor restored to cap"));
+        Check(!AttemptShopPurchase(DemonShop::ArmorRefill, PC), TEXT("armor refill denied when full"));
+        Check(C.Money == 18100, TEXT("denied armor refill not charged"));
+
+        Ch->Health = 30.0f;
+        Check(AttemptShopPurchase(DemonShop::TraumaKit, PC), TEXT("buy trauma kit"));
+        Check(C.Money == 17500, TEXT("trauma kit price charged"));
+        Check(Ch->IsHealthFull(), TEXT("health restored to max"));
+        Check(!AttemptShopPurchase(DemonShop::TraumaKit, PC), TEXT("trauma kit denied when full"));
+        Check(C.Money == 17500, TEXT("denied trauma kit not charged"));
+
+        Check(AttemptShopPurchase(DemonShop::VitalUpgrade, PC), TEXT("buy vital upgrade rank 1"));
+        Check(C.Money == 13500, TEXT("vital rank 1 price charged"));
+        Check(C.VitalLevel == 1 && Ch->GetVitalLevel() == 1, TEXT("vital level 1 applied"));
+        Check(FMath::IsNearlyEqual(Ch->MaxHealth, 125.0f) && FMath::IsNearlyEqual(Ch->MaxArmor, 75.0f), TEXT("rank 1 raises max health/armor"));
+        Check(FMath::IsNearlyEqual(Ch->Health, 125.0f) && FMath::IsNearlyEqual(Ch->Armor, 75.0f), TEXT("rank 1 fills vitals"));
+
+        Check(AttemptShopPurchase(DemonShop::VitalUpgrade, PC), TEXT("buy vital upgrade rank 2"));
+        Check(C.Money == 5500, TEXT("vital rank 2 price charged"));
+        Check(C.VitalLevel == 2 && FMath::IsNearlyEqual(Ch->MaxHealth, 150.0f) && FMath::IsNearlyEqual(Ch->MaxArmor, 100.0f), TEXT("rank 2 raises max health/armor"));
+        Check(FMath::IsNearlyEqual(Ch->Health, 150.0f) && FMath::IsNearlyEqual(Ch->Armor, 100.0f), TEXT("rank 2 fills vitals"));
+        Check(!AttemptShopPurchase(DemonShop::VitalUpgrade, PC), TEXT("vital upgrade denied at max"));
+        Check(C.Money == 5500, TEXT("denied vital upgrade not charged"));
+
+        Check(AttemptShopPurchase(DemonShop::GaragePass, PC), TEXT("buy garage pass"));
+        Check(C.Money == 2500 && C.bOwnsGarage, TEXT("garage pass charged and owned"));
+        Check(!AttemptShopPurchase(DemonShop::GaragePass, PC), TEXT("duplicate garage pass denied"));
+        Check(C.Money == 2500, TEXT("duplicate garage pass not charged"));
+
+        Check(AttemptShopPurchase(DemonShop::RequestCar, PC), TEXT("request delivery car"));
+        Check(C.Money == 2250, TEXT("delivery price charged"));
+        Check(GarageCar && !GarageCar->IsHidden(), TEXT("garage car spawned and visible"));
+        Check(GarageCar && FVector::Dist(GarageCar->GetActorLocation(), Ch->GetActorLocation()) < 1200.0f, TEXT("garage car delivered nearby"));
+
+        Ch->CaptureProgression(C);
+        GS->SaveCampaign();
+        FDemonCampaign Reload;
+        Reload.LoadChapters();
+        bool bUsedBackup = false;
+        bool bPrimaryCorrupt = false;
+        const bool bReload = LoadDemonFromFile(ADemonGameState::DefaultSavePath(), Reload, &bUsedBackup, &bPrimaryCorrupt);
+        Check(bReload && !bUsedBackup && !bPrimaryCorrupt, TEXT("progression save reloads cleanly"));
+        Check(Reload.OwnedWeaponMask == 0xF, TEXT("persisted full owned mask"));
+        Check(Reload.EquippedWeapon == 3, TEXT("persisted equipped rifle"));
+        Check(Reload.VitalLevel == 2, TEXT("persisted vital level 2"));
+        Check(Reload.bOwnsGarage, TEXT("persisted garage pass"));
+        Check(Reload.Money == 2250, TEXT("persisted money after purchases"));
+        Check(Reload.WeaponReserve.IsValidIndex(3) && Reload.WeaponReserve[3] == 40, TEXT("persisted rifle reserve"));
+        Check(Reload.WeaponAmmo.IsValidIndex(3) && Reload.WeaponAmmo[3] == 5, TEXT("persisted rifle magazine"));
+        Check(FMath::IsNearlyEqual(Reload.SavedArmor, 100.0f, 0.5f), TEXT("persisted armor at upgraded cap"));
+
+        const bool bPass = ShopTestFail.IsEmpty();
+        UE_LOG(LogTemp, Display,
+               TEXT("DEMON SHOP TEST: %s checks=%d money=%d owned_mask=%d equipped=%d vital=%d garage=%d car=%s"),
+               bPass ? TEXT("PASS") : TEXT("FAIL"), ShopTestChecks, C.Money, C.OwnedWeaponMask, C.EquippedWeapon,
+               C.VitalLevel, C.bOwnsGarage ? 1 : 0, GarageCar ? *GarageCar->GetName() : TEXT("none"));
+        ShopTestPhase = 2;
+        ShopTestTimer = 1.0f;
+        return;
+    }
+    if (ShopTestPhase == 2)
+    {
+        ShopTestTimer -= Dt;
+        if (ShopTestTimer <= 0.0f)
+        {
+            ShopTestPhase = 0;
+            FPlatformMisc::RequestExit(false);
+        }
+    }
+}
+
 void ADemonGameMode::OpenPauseMenu(APlayerController* PC)
 {
     ADemonGameState* GS = GetGameState<ADemonGameState>();
@@ -1680,6 +2086,10 @@ void ADemonGameMode::ClosePauseMenu(APlayerController* PC)
     }
     if (GS->bSettingsDirty)
     {
+        if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
+        {
+            SyncProgression(SaveChar, GS);
+        }
         GS->SaveCampaign();
         GS->bSettingsDirty = false;
     }
@@ -1715,7 +2125,8 @@ void ADemonGameMode::SetMenuScreen(APlayerController* PC, int32 Screen)
     LastMenuMouseX = -1.0f;
     LastMenuMouseY = -1.0f;
     const TCHAR* ScreenName = Screen == DemonMenu::Settings ? TEXT("settings")
-                               : (Screen == DemonMenu::Controls ? TEXT("controls") : TEXT("pause"));
+                               : (Screen == DemonMenu::Controls ? TEXT("controls")
+                               : (Screen == DemonMenu::Shop ? TEXT("shop") : TEXT("pause")));
     UE_LOG(LogTemp, Display, TEXT("DEMON MENU: screen=%s"), ScreenName);
 }
 
@@ -1784,18 +2195,30 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
             SetMenuScreen(PC, DemonMenu::Controls);
             break;
         case 3:
+            SetMenuScreen(PC, DemonMenu::Shop);
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.15f);
+            break;
+        case 4:
             {
+                if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
+                {
+                    SyncProgression(SaveChar, GS);
+                }
                 const bool bSaved = GS->SaveCampaign();
                 GS->ShowMenuNotice(bSaved ? TEXT("GAME SAVED") : TEXT("SAVE FAILED"), NowReal);
                 UE_LOG(LogTemp, Display, TEXT("DEMON MENU: save requested ok=%d"), bSaved ? 1 : 0);
                 DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.2f);
             }
             break;
-        case 4:
+        case 5:
             {
                 // Production hardening: persist free-roam progress before exit and
                 // refuse to quit if the save cannot be written, so quitting never
                 // silently destroys progress.
+                if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
+                {
+                    SyncProgression(SaveChar, GS);
+                }
                 const bool bSaved = GS->SaveCampaign();
                 if (!bSaved)
                 {
@@ -1814,12 +2237,28 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
             break;
         }
     }
+    else if (GS->MenuScreen == DemonMenu::Shop)
+    {
+        if (GS->MenuIndex >= DemonShop::Back)
+        {
+            SetMenuScreen(PC, DemonMenu::Pause);
+            GS->MenuIndex = 3;
+        }
+        else
+        {
+            AttemptShopPurchase(GS->MenuIndex, PC);
+        }
+    }
     else if (GS->MenuScreen == DemonMenu::Settings)
     {
         if (GS->MenuIndex >= DemonMenu::SettingsItemCount - 1)
         {
             if (GS->bSettingsDirty)
             {
+                if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
+                {
+                    SyncProgression(SaveChar, GS);
+                }
                 GS->SaveCampaign();
                 GS->bSettingsDirty = false;
             }
@@ -1857,6 +2296,7 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     // Poll every menu key each tick so the edge store stays current.
     const bool bKeyP = MenuKeyJustPressed(PC, EKeys::P);
     const bool bKeyEsc = MenuKeyJustPressed(PC, EKeys::Escape);
+    const bool bKeyB = MenuKeyJustPressed(PC, EKeys::B);
     const bool bKeyW = MenuKeyJustPressed(PC, EKeys::W);
     const bool bKeyUp = MenuKeyJustPressed(PC, EKeys::Up);
     const bool bKeyS = MenuKeyJustPressed(PC, EKeys::S);
@@ -1871,6 +2311,14 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     const bool bPausePressed = bKeyP || bKeyEsc;
     if (GS->MenuScreen == DemonMenu::None)
     {
+        if (bKeyB)
+        {
+            OpenPauseMenu(PC);
+            SetMenuScreen(PC, DemonMenu::Shop);
+            GS->MenuIndex = 0;
+            UE_LOG(LogTemp, Display, TEXT("DEMON MENU: shop hotkey opened screen=shop"));
+            return;
+        }
         if (bPausePressed)
         {
             OpenPauseMenu(PC);
@@ -1887,13 +2335,24 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
         {
             if (GS->bSettingsDirty)
             {
+                if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
+                {
+                    SyncProgression(SaveChar, GS);
+                }
                 GS->SaveCampaign();
                 GS->bSettingsDirty = false;
             }
-            const int32 ReturnIndex = GS->MenuScreen == DemonMenu::Settings ? 1 : 2;
+            const int32 ReturnIndex = GS->MenuScreen == DemonMenu::Settings ? 1
+                                       : (GS->MenuScreen == DemonMenu::Controls ? 2 : 3);
             SetMenuScreen(PC, DemonMenu::Pause);
             GS->MenuIndex = ReturnIndex;
         }
+        return;
+    }
+    if (GS->MenuScreen == DemonMenu::Shop && bKeyB)
+    {
+        SetMenuScreen(PC, DemonMenu::Pause);
+        GS->MenuIndex = 3;
         return;
     }
     const int32 Screen = GS->MenuScreen;

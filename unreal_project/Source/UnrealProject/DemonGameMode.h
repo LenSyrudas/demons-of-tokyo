@@ -169,6 +169,26 @@ protected:
     float StreamTimer = 0.0f;
     int32 ActiveZones = 0;
 
+    /** Progression & economy: apply persisted loadout once the player exists,
+     *  sync character state into the campaign before saves, and run the shop. */
+    bool bPlayerProgressionApplied = false;
+    UPROPERTY()
+    TObjectPtr<class UStaticMesh> DeliveryCarMesh;
+    UPROPERTY()
+    TObjectPtr<class ADemonCar> GarageCar;
+    class ADemonCharacter* GetShopCharacter(class APlayerController* PC) const;
+    void ApplyPlayerProgressionIfNeeded(class APawn* Player, class ADemonGameState* GS);
+    void SyncProgression(class ADemonCharacter* Ch, class ADemonGameState* GS);
+    bool AttemptShopPurchase(int32 ItemIndex, class APlayerController* PC);
+    class ADemonCar* DeliverGarageCar(class APlayerController* PC, class ADemonCharacter* Ch);
+    /** Black Market self-test (env DEMON_SHOP_TEST): verifies locked weapons,
+     *  purchases, denials, upgrades, garage delivery and persistence. */
+    int32 ShopTestPhase = 0;
+    float ShopTestTimer = 0.0f;
+    int32 ShopTestChecks = 0;
+    FString ShopTestFail;
+    void DriveShopTest(class APawn* Player, class APlayerController* PC, float Dt);
+
     void SpawnRuntimeActors();
     void BuildNavGrid();
     void PrepareActiveMission();

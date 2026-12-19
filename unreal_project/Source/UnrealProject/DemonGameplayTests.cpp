@@ -123,6 +123,62 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("dirty: flags parsed"), C.bInvertY && !C.bShowHints);
         TestEqual(TEXT("dirty: only valid unique mission keys kept"), C.CompletedMissions.Num(), 2);
         TestTrue(TEXT("dirty: mission keys sanitized"), C.CompletedMissions.Contains(TEXT("1.1")) && C.CompletedMissions.Contains(TEXT("1.2")));
+        // v2 saves predate weapon ownership and must migrate to the full arsenal.
+        TestEqual(TEXT("legacy v2 save migrates to full arsenal"), C.OwnedWeaponMask, 0xF);
+        TestTrue(TEXT("legacy v2 save gets full smg ammo"), C.WeaponAmmo.IsValidIndex(1) && C.WeaponAmmo[1] == 30 && C.WeaponReserve[1] == 120);
+        TestTrue(TEXT("legacy v2 save gets full rifle ammo"), C.WeaponAmmo.IsValidIndex(3) && C.WeaponAmmo[3] == 5 && C.WeaponReserve[3] == 20);
+    }
+    // Black Market catalog + vital upgrade caps.
+    {
+        FDemonCampaign C;
+        C.LoadChapters();
+        TestEqual(TEXT("shop has 10 items"), DemonShop::Count, 10);
+        TestEqual(TEXT("smg price"), DemonShop::PriceForItem(DemonShop::BuySmg, C), 2500);
+        TestEqual(TEXT("shotgun price"), DemonShop::PriceForItem(DemonShop::BuyShotgun, C), 3200);
+        TestEqual(TEXT("rifle price"), DemonShop::PriceForItem(DemonShop::BuyRifle, C), 5000);
+        TestEqual(TEXT("vital rank 1 price"), DemonShop::PriceForItem(DemonShop::VitalUpgrade, C), 4000);
+        C.VitalLevel = 1;
+        TestEqual(TEXT("vital rank 2 price"), DemonShop::PriceForItem(DemonShop::VitalUpgrade, C), 8000);
+        C.VitalLevel = 2;
+        TestEqual(TEXT("vital max has no price"), DemonShop::PriceForItem(DemonShop::VitalUpgrade, C), 0);
+        TestEqual(TEXT("request car requires garage at $250"), DemonShop::PriceForItem(DemonShop::RequestCar, C), 0);
+        C.bOwnsGarage = true;
+        TestEqual(TEXT("request car price with garage"), DemonShop::PriceForItem(DemonShop::RequestCar, C), 250);
+        TestEqual(TEXT("garage pass has no price once owned"), DemonShop::PriceForItem(DemonShop::GaragePass, C), 0);
+        TestEqual(TEXT("vital level caps health"), DemonShop::MaxHealthForLevel(2), 150);
+        TestEqual(TEXT("vital level caps armor"), DemonShop::MaxArmorForLevel(2), 100);
+        TestEqual(TEXT("vital level is clamped in helpers"), DemonShop::MaxHealthForLevel(9), 150);
+    }
+    // v3 progression fields round-trip.
+    {
+        const FString Dir = FPaths::ProjectSavedDir() / TEXT("DemonsProgressionTest");
+        IFileManager& FM = IFileManager::Get();
+        FM.DeleteDirectory(*Dir, false, true);
+        FM.MakeDirectory(*Dir, true);
+        const FString Path = Dir / TEXT("Progress.json");
+        FDemonCampaign C;
+        C.LoadChapters();
+        C.Money = 1234;
+        C.OwnedWeaponMask = 0xD;   // pistol + shotgun + rifle, SMG not owned
+        C.EquippedWeapon = 2;
+        C.WeaponAmmo = {9, 0, 4, 3};
+        C.WeaponReserve = {44, 0, 17, 12};
+        C.VitalLevel = 1;
+        C.bOwnsGarage = true;
+        C.SavedArmor = 70.0f;
+        TestTrue(TEXT("progression save writes"), SaveDemonToFile(Path, C));
+        FDemonCampaign L;
+        L.LoadChapters();
+        TestTrue(TEXT("progression save loads"), LoadDemonFromFile(Path, L));
+        TestEqual(TEXT("progression: money restored"), L.Money, 1234);
+        TestEqual(TEXT("progression: owned mask restored"), L.OwnedWeaponMask, 0xD);
+        TestEqual(TEXT("progression: equipped restored"), L.EquippedWeapon, 2);
+        TestTrue(TEXT("progression: ammo restored"), L.WeaponAmmo.Num() == 4 && L.WeaponAmmo[0] == 9 && L.WeaponAmmo[2] == 4 && L.WeaponAmmo[3] == 3 && L.WeaponAmmo[1] == 0);
+        TestTrue(TEXT("progression: reserve restored"), L.WeaponReserve.Num() == 4 && L.WeaponReserve[0] == 44 && L.WeaponReserve[2] == 17 && L.WeaponReserve[3] == 12 && L.WeaponReserve[1] == 0);
+        TestEqual(TEXT("progression: vital restored"), L.VitalLevel, 1);
+        TestTrue(TEXT("progression: garage restored"), L.bOwnsGarage);
+        TestTrue(TEXT("progression: armor restored"), FMath::IsNearlyEqual(L.SavedArmor, 70.0f, 0.01f));
+        FM.DeleteDirectory(*Dir, false, true);
     }
     // Atomic save, backup rotation, corrupt-primary fallback and non-clobber.
     {

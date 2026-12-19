@@ -20,6 +20,13 @@ void ADemonGameState::EnsureLoaded()
             Campaign.Difficulty = 1;
             Campaign.bInvertY = false;
             Campaign.bShowHints = true;
+            Campaign.OwnedWeaponMask = 1;
+            Campaign.EquippedWeapon = 0;
+            Campaign.WeaponAmmo = {12, 0, 0, 0};
+            Campaign.WeaponReserve = {60, 0, 0, 0};
+            Campaign.VitalLevel = 0;
+            Campaign.bOwnsGarage = false;
+            Campaign.SavedArmor = 50.0f;
             UE_LOG(LogTemp, Display, TEXT("DEMON SAVE test-fresh: fresh campaign (completed=0 unlocked=1)"));
             return;
         }

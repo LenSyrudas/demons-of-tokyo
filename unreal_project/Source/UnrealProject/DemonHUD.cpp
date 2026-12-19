@@ -94,13 +94,15 @@ void ADemonHUD::DrawHUD()
     const ADemonCharacter* StatsChar = Ch ? Ch : (Car ? Car->Driver.Get() : nullptr);
     const float Health = StatsChar ? FMath::Max(0.0f, StatsChar->Health) : 100.0f;
     const float Armor = StatsChar ? FMath::Max(0.0f, StatsChar->Armor) : 0.0f;
+    const float MaxHp = StatsChar ? FMath::Max(1.0f, StatsChar->MaxHealth) : 100.0f;
+    const float MaxArmorVal = StatsChar ? FMath::Max(1.0f, StatsChar->MaxArmor) : 50.0f;
     const FVector PlayerLoc = Pawn ? Pawn->GetActorLocation()
                                    : (GS->ActiveMarkerWorld.IsZero() ? FVector::ZeroVector
                                                                      : FVector(GS->ActiveMarkerWorld.X, GS->ActiveMarkerWorld.Y, 0.0f));
 
     // ---------------- Damage feedback: red hurt vignette + low-health pulse ----------------
     {
-        const float Low = (StatsChar && Health < 35.0f && Health > 0.0f)
+        const float Low = (StatsChar && Health < MaxHp * 0.35f && Health > 0.0f)
                               ? (0.18f + 0.10f * FMath::Sin(World->GetTimeSeconds() * 6.0f))
                               : 0.0f;
         const float VAlpha = FMath::Clamp(GS->HurtFlashTimer * 0.55f + Low, 0.0f, 0.70f);
@@ -365,10 +367,11 @@ void ADemonHUD::DrawHUD()
     const float BarH = 14.0f;
     const float BarsY = CY - RadarR - 44.0f;
     DrawRect(FLinearColor(0.02f, 0.02f, 0.02f, 0.70f), BarX, BarsY, BarW, BarH);
-    DrawRect(FLinearColor(0.25f, 0.95f, 0.35f, 0.95f), BarX, BarsY, BarW * FMath::Clamp(Health / 100.0f, 0.0f, 1.0f), BarH);
+    DrawRect(FLinearColor(0.25f, 0.95f, 0.35f, 0.95f), BarX, BarsY, BarW * FMath::Clamp(Health / MaxHp, 0.0f, 1.0f), BarH);
     Text(BarX + BarW + 8.0f, BarsY - 6.0f, FString::Printf(TEXT("%.0f"), Health), FLinearColor::White);
-    DrawRect(FLinearColor(0.02f, 0.02f, 0.02f, 0.70f), BarX, BarsY + BarH + 4.0f, BarW, BarH);
-    DrawRect(FLinearColor(0.25f, 0.55f, 0.98f, 0.95f), BarX, BarsY + BarH + 4.0f, BarW * FMath::Clamp(Armor / 50.0f, 0.0f, 1.0f), BarH);
+    // armor bar
+    DrawRect(FLinearColor(0.12f, 0.16f, 0.25f, 0.75f), BarX, BarsY + BarH + 4.0f, BarW, BarH);
+    DrawRect(FLinearColor(0.25f, 0.55f, 0.98f, 0.95f), BarX, BarsY + BarH + 4.0f, BarW * FMath::Clamp(Armor / MaxArmorVal, 0.0f, 1.0f), BarH);
     Text(BarX + BarW + 8.0f, BarsY + BarH - 2.0f, FString::Printf(TEXT("%.0f"), Armor), FLinearColor::White);
 
     // ---------------- Bottom-right: weapon / speed ammo ----------------
@@ -395,13 +398,17 @@ void ADemonHUD::DrawHUD()
             for (int32 i = DemonWeaponCount() - 1; i >= 0; --i)
             {
                 const FDemonWeaponSpec SlotSpec = GetDemonWeaponSpec(i);
-                const FString Label = FString::Printf(TEXT("%d %s"), i + 1, SlotSpec.Name);
+                const bool bOwned = (C.OwnedWeaponMask & (1 << i)) != 0;
+                const FString Label = bOwned ? FString::Printf(TEXT("%d %s"), i + 1, SlotSpec.Name)
+                                             : FString::Printf(TEXT("%d LOCKED"), i + 1);
                 float TW = 0.0f, TH = 0.0f;
                 Canvas->TextSize(Font, Label, TW, TH);
                 SlotX -= TW;
-                const bool bActive = WIdx == i;
-                Text(SlotX, H - 58.0f, Label,
-                     bActive ? FLinearColor(1.0f, 0.86f, 0.25f, 1.0f) : FLinearColor(0.55f, 0.62f, 0.72f, 0.85f));
+                const bool bActive = bOwned && WIdx == i;
+                const FLinearColor SlotCol = bActive ? FLinearColor(1.0f, 0.86f, 0.25f, 1.0f)
+                                          : (bOwned ? FLinearColor(0.55f, 0.62f, 0.72f, 0.85f)
+                                                    : FLinearColor(0.34f, 0.37f, 0.44f, 0.65f));
+                Text(SlotX, H - 58.0f, Label, SlotCol);
                 SlotX -= 22.0f;
             }
         }
@@ -479,7 +486,7 @@ void ADemonHUD::DrawHUD()
     // ---------------- Bottom-centre control hint (dim) ----------------
     if (C.bShowHints && GS->MenuScreen == DemonMenu::None)
     {
-        const FString Hint = TEXT("WASD move/drive  Space jump/handbrake  RMB aim  LMB shoot/punch  Q melee  1-4/Tab weapon  R reload  F enter/carjack  E exit  Esc pause  Drive-by: RMB aim + LMB fire");
+        const FString Hint = TEXT("WASD move/drive  Space jump/handbrake  RMB aim  LMB shoot/punch  Q melee  1-4/Tab weapon  R reload  F enter/carjack  E exit  B shop  Esc pause  Drive-by: RMB aim + LMB fire");
         Text(W * 0.5f, H - 26.0f, Hint, FLinearColor(0.65f, 0.78f, 0.95f, 0.75f), true);
     }
 
@@ -530,6 +537,19 @@ void ADemonHUD::DrawHUD()
             Title = TEXT("CONTROLS");
             Subtitle = TEXT("GAMEPLAY REFERENCE");
         }
+        else if (Screen == DemonMenu::Shop)
+        {
+            Title = TEXT("BLACK MARKET");
+            int32 OwnedCount = 0;
+            for (int32 i = 0; i < DemonWeaponCount(); ++i)
+            {
+                if (C.OwnedWeaponMask & (1 << i))
+                {
+                    ++OwnedCount;
+                }
+            }
+            Subtitle = FString::Printf(TEXT("CASH: $%d    WEAPONS: %d/4    VITAL: %d/2"), C.Money, OwnedCount, C.VitalLevel);
+        }
         MText(W * 0.5f, P.Y + 18.0f, Title, FLinearColor(1.0f, 0.84f, 0.22f, 1.0f), 1.9f, true);
         MText(W * 0.5f, P.Y + 76.0f, Subtitle, FLinearColor(0.72f, 0.80f, 0.92f, 0.95f), 0.88f, true);
         DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.55f), P.X + 36.0f, P.Y + 108.0f, P.W - 72.0f, 1.5f);
@@ -538,7 +558,7 @@ void ADemonHUD::DrawHUD()
         TArray<FString> Values;
         if (Screen == DemonMenu::Pause)
         {
-            Labels = {TEXT("RESUME"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
+            Labels = {TEXT("RESUME"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("BLACK MARKET"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
             Values.Init(FString(), Labels.Num());
         }
         else if (Screen == DemonMenu::Settings)
@@ -558,12 +578,13 @@ void ADemonHUD::DrawHUD()
             static const TCHAR* Lines[DemonMenu::ControlsInfoLines] = {
                 TEXT("W A S D        Move on foot / drive"),
                 TEXT("Mouse          Look and aim  (wheel zoom, RMB aim)"),
-                TEXT("Shift          Sprint on foot / handbrake"),
-                TEXT("Space          Jump / handbrake"),
-                TEXT("LMB            Fire when aiming / punch on foot"),
-                TEXT("Q / R          Melee attack / reload"),
-                TEXT("1 2 3 4 Tab    Pistol / SMG / Shotgun / Rifle"),
-                TEXT("F / E          Enter or carjack / leave vehicle    Esc pauses"),
+                TEXT("Shift / Space  Sprint / jump (Space = handbrake driving)"),
+                TEXT("LMB / Q / R    Fire or punch / melee / reload"),
+                TEXT("1 2 3 4 Tab    Switch owned weapon (locked slots need shopping)"),
+                TEXT("F / E          Enter or carjack / leave vehicle"),
+                TEXT("B / Pause      Black Market shop / pause menu"),
+                TEXT("Esc / P        Pause menu    F near mission: interact"),
+                TEXT("Drive-by       RMB aim + LMB fire, 1-4/Tab weapons, R reload"),
             };
             for (int32 i = 0; i < DemonMenu::ControlsInfoLines; ++i)
             {
@@ -572,6 +593,24 @@ void ADemonHUD::DrawHUD()
             }
             Labels = {TEXT("BACK")};
             Values.Init(FString(), 1);
+        }
+        else if (Screen == DemonMenu::Shop)
+        {
+            Labels = {TEXT("SMG"), TEXT("SHOTGUN"), TEXT("RIFLE"), TEXT("AMMO REFILL"), TEXT("ARMOR VEST"),
+                      TEXT("TRAUMA KIT"), TEXT("VITAL UPGRADE"), TEXT("GARAGE PASS"), TEXT("REQUEST VEHICLE"), TEXT("BACK")};
+            auto Dollar = [](int32 Price) { return FString::Printf(TEXT("$%d"), Price); };
+            Values.Add((C.OwnedWeaponMask & (1 << 1)) ? FString(TEXT("OWNED")) : Dollar(DemonShop::PriceForItem(DemonShop::BuySmg, C)));
+            Values.Add((C.OwnedWeaponMask & (1 << 2)) ? FString(TEXT("OWNED")) : Dollar(DemonShop::PriceForItem(DemonShop::BuyShotgun, C)));
+            Values.Add((C.OwnedWeaponMask & (1 << 3)) ? FString(TEXT("OWNED")) : Dollar(DemonShop::PriceForItem(DemonShop::BuyRifle, C)));
+            Values.Add((StatsChar && StatsChar->IsAmmoFull()) ? FString(TEXT("FULL")) : Dollar(DemonShop::PriceForItem(DemonShop::AmmoRefill, C)));
+            Values.Add((StatsChar && StatsChar->IsArmorFull()) ? FString(TEXT("FULL")) : Dollar(DemonShop::PriceForItem(DemonShop::ArmorRefill, C)));
+            Values.Add((StatsChar && StatsChar->IsHealthFull()) ? FString(TEXT("FULL")) : Dollar(DemonShop::PriceForItem(DemonShop::TraumaKit, C)));
+            Values.Add(C.VitalLevel >= DemonShop::MaxVitalLevel
+                           ? FString(TEXT("MAXED"))
+                           : FString::Printf(TEXT("$%d  RANK %d/2"), DemonShop::PriceForItem(DemonShop::VitalUpgrade, C), C.VitalLevel));
+            Values.Add(C.bOwnsGarage ? FString(TEXT("OWNED")) : Dollar(DemonShop::PriceForItem(DemonShop::GaragePass, C)));
+            Values.Add(!C.bOwnsGarage ? FString(TEXT("NEEDS GARAGE")) : Dollar(DemonShop::PriceForItem(DemonShop::RequestCar, C)));
+            Values.Add(FString());
         }
 
         for (int32 i = 0; i < Items; ++i)
@@ -592,26 +631,40 @@ void ADemonHUD::DrawHUD()
             }
             const FString& Label = Labels.IsValidIndex(i) ? Labels[i] : FString();
             const FString& Value = Values.IsValidIndex(i) ? Values[i] : FString();
-            MText(R.X + 22.0f, R.Y + 10.0f, Label,
-                  bSel ? FLinearColor(1.0f, 0.95f, 0.78f, 1.0f) : FLinearColor(0.82f, 0.86f, 0.93f, 0.95f), 1.08f);
+            const bool bShop = Screen == DemonMenu::Shop;
+            const float RowTextY = R.Y + (bShop ? 6.0f : 10.0f);
+            const float LabelScale = bShop ? 0.95f : 1.08f;
+            const float ValueScale = bShop ? 0.92f : 1.05f;
+            const bool bOwnedRow = bShop && ((i == 0 && (C.OwnedWeaponMask & (1 << 1))) ||
+                                             (i == 1 && (C.OwnedWeaponMask & (1 << 2))) ||
+                                             (i == 2 && (C.OwnedWeaponMask & (1 << 3))) ||
+                                             (i == 7 && C.bOwnsGarage) || (i == 6 && C.VitalLevel >= DemonShop::MaxVitalLevel));
+            MText(R.X + 22.0f, RowTextY, Label,
+                  bSel ? FLinearColor(1.0f, 0.95f, 0.78f, 1.0f)
+                       : (bShop && bOwnedRow ? FLinearColor(0.52f, 0.68f, 0.58f, 0.95f) : FLinearColor(0.82f, 0.86f, 0.93f, 0.95f)),
+                  LabelScale);
             if (!Value.IsEmpty())
             {
-                MText(R.X + R.W - 22.0f, R.Y + 10.0f, Value,
+                MText(R.X + R.W - 22.0f, RowTextY, Value,
                       bSel ? FLinearColor(1.0f, 0.84f, 0.25f, 1.0f) : FLinearColor(0.66f, 0.72f, 0.82f, 0.95f),
-                      1.05f, false, true);
+                      ValueScale, false, true);
             }
         }
 
         const FString Footer = (Screen == DemonMenu::Pause)
             ? TEXT("W/S or Mouse: Select    Enter / Click: Confirm    Esc / P: Resume")
-            : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back");
+            : (Screen == DemonMenu::Shop
+                   ? TEXT("W/S or Mouse: Select    Enter / Click: Buy    Esc or B: Back")
+                   : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back"));
         MText(W * 0.5f, P.Y + P.H - 44.0f, Footer, FLinearColor(0.62f, 0.72f, 0.86f, 0.9f), 0.72f, true);
 
         if (!GS->MenuNotice.IsEmpty() && World->GetRealTimeSeconds() < GS->MenuNoticeUntil)
         {
             const float Left = GS->MenuNoticeUntil - World->GetRealTimeSeconds();
             const float Alpha = FMath::Clamp(Left / 0.5f, 0.0f, 1.0f);
-            const bool bFailed = GS->MenuNotice.Contains(TEXT("FAILED"));
+            const bool bFailed = GS->MenuNotice.Contains(TEXT("FAILED")) || GS->MenuNotice.Contains(TEXT("NOT ENOUGH")) ||
+                                 GS->MenuNotice.Contains(TEXT("ALREADY")) || GS->MenuNotice.Contains(TEXT("MAXED")) ||
+                                 GS->MenuNotice.Contains(TEXT("REQUIRED"));
             MText(W * 0.5f, P.Y + P.H + 16.0f, GS->MenuNotice,
                   bFailed ? FLinearColor(1.0f, 0.35f, 0.3f, Alpha) : FLinearColor(0.32f, 1.0f, 0.52f, Alpha),
                   1.05f, true);

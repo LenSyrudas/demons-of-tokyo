@@ -5,6 +5,7 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 ## Features
 
 - **Open world campaign** — 8 chapters / 32 missions across Neo-Kyoto, Yakuza_Territory, Underground_Racing, Corporate_Espionage, Coastal_Heist, Mountain_Retreat, Cyber_District and Final_Confrontation.
+- **Black Market progression & economy** — start with the Pistol and buy the SMG ($2,500), Shotgun ($3,200) and Rifle ($5,000), ammo refills ($450), armor vests ($750), trauma kits ($600), two Vital Upgrade ranks (+25 max health/armor each, $4,000/$8,000), Garage Pass ($3,000) and vehicle delivery ($250). Open with `B` or Pause → Black Market. Ownership, equipped weapon, ammo, armor and upgrades persist; pre-v3 saves migrate to the full arsenal.
 - **On-foot combat** — Pistol, SMG, Shotgun and Rifle with distinct damage, spread, pellets, range and audio; melee; aiming, hit markers, hurt vignette, health regeneration and armor.
 - **Vehicles & drive-by combat** — drive, handbrake, carjack/enter/exit, vehicle damage, explosions and wrecks; while driving use `RMB` to aim, `LMB` to fire from the driver window with soft auto-aim, `1–4`/`Tab` to switch weapons and `R` to reload.
 - **Enemy archetypes & bosses** — civilians, yakuza, racers, corporate spies and the final boss with LOS/standoff/strafe/accuracy AI, 50% boss enrage, guard summons and defend-area waves.
@@ -15,7 +16,7 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.0.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.0.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.1.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.1.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 
 The save file is written to:
@@ -41,15 +42,18 @@ Saves are written atomically with a previous-good `.bak` copy; if the primary is
 | Zoom (on foot) / orbit camera (driving) | Mouse wheel / mouse |
 | Enter / carjack | `F` |
 | Exit vehicle | `E` |
+| Black Market shop | `B` (or Pause → Black Market) |
 | Pause menu | `P` or `Esc` |
 | Menu navigation | `W/S` or arrow keys, `Enter`/`Space`, mouse |
 
 ## Save & settings hardening
 
 - Atomic save: serialize → write + verify `.tmp` → rotate a valid primary to `.bak` → replace primary.
-- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/volume/difficulty and validates/dedupes completed mission keys.
+- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/volume/difficulty/armor/vital rank, validates/dedupes completed mission keys and sanitizes owned weapons/ammo/loadout (save_version 3).
+- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo.
 - If the primary is corrupt, the game loads `.bak`, logs the recovery and rebuilds the primary; if no valid backup exists it starts a fresh campaign with a warning.
 - Quit to Desktop saves first; if the save cannot be written the quit is cancelled and a `SAVE FAILED - QUIT CANCELLED` notice is shown.
+- Every successful Black Market purchase deducts cash once, applies immediately, captures the loadout and writes the hardened save.
 
 ## Build from source
 
@@ -93,7 +97,7 @@ UnrealEditor-Cmd.exe .../UnrealProject.uproject \
   -ExecCmds="Automation RunTests Demons;Quit" -unattended -nopause -nullrhi -stdout -FullStdOutLogOutput
 ```
 
-Covers `Demons.Campaign` (8 chapters/32 missions/data-driven race checkpoints), `Demons.Map` (MainMap actor counts + collision floor), `Demons.Sim` (vehicles, NPC behavior, mission tracker types, combat damage, weapons, nav A*) and `Demons.Persistence` (corrupt rejection, clamping, atomic save, backup rotation, corrupt-primary fallback, non-clobber).
+Covers `Demons.Campaign` (8 chapters/32 missions/data-driven race checkpoints), `Demons.Map` (MainMap actor counts + collision floor), `Demons.Sim` (vehicles, NPC behavior, mission tracker types, combat damage, weapons, nav A*) and `Demons.Persistence` (corrupt rejection, clamping, Black Market catalog/prices, v2→v3 migration, v3 progression round-trip, atomic save, backup rotation, corrupt-primary fallback, non-clobber).
 
 Headless gameplay / perf modes (env vars; use `DEMON_TEST_FRESH_SAVE=1` and `DEMON_SAVE_PATH=<scratch>.json` for isolated saves):
 
@@ -101,8 +105,9 @@ Headless gameplay / perf modes (env vars; use `DEMON_TEST_FRESH_SAVE=1` and `DEM
 - `DEMON_COMBAT_TEST=1` — archetype squad, boss enrage + guards; logs `PASS/FAIL` and exits.
 - `DEMON_DRIVEBY_TEST=1` — enters the car, spawns two yakuza ahead, fires the rifle through the real drive-by path; logs `PASS/FAIL` and exits.
 - `DEMON_PERF_TEST=1` — 2 s warmup, 6 s zone1, teleports to zone5 for 5 s, logs frame/FPS and visible actor counts; `DEMON_PERF_OUT=<path>` also appends the summary to a file (works in Shipping).
+- `DEMON_SHOP_TEST=1` — verifies locked-weapon rejection, all purchases/denials, prices, ammo/armor/health refills, vital ranks, garage delivery and save reload; logs `PASS/FAIL` with check count and exits.
 
-Additional live checks performed during hardening: real-input pause/settings, drive-by SMG/shotgun fire, corrupt-primary recovery from backup, corrupt-with-no-backup fresh start, Quit saves progress, and a forced save failure cancels Quit while the process remains alive.
+Additional live checks performed during hardening/progression: real-input pause/settings, drive-by SMG/shotgun fire, Black Market open/buy/deny flow with screenshots, purchased SMG reloading as `owned_mask=3 weapon=SMG`, corrupt-primary recovery from backup, corrupt-with-no-backup fresh start, Quit saves progress, and a forced save failure cancels Quit while the process remains alive.
 
 ## Repository layout
 

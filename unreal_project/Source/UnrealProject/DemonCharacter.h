@@ -46,6 +46,33 @@ public:
     /** True while RMB aim (shoulder camera + strafe facing) is held. */
     bool IsAiming() const { return bAimingState; }
 
+    // ---- Progression & economy (Black Market) ----
+    /** Mask of weapon slots the player owns (bit 0 pistol; bits 1-3 buyable). */
+    int32 GetOwnedWeaponMask() const { return OwnedWeaponMask; }
+    bool OwnsWeapon(int32 Index) const
+    {
+        return Index >= 0 && Index < DemonWeaponCount() && (OwnedWeaponMask & (1 << Index)) != 0;
+    }
+    /** Unlock + fill a weapon slot; auto-equips it when not downed. */
+    bool GrantWeapon(int32 Index);
+    /** Top every owned weapon's magazine + reserve up to cap; returns rounds added. */
+    int32 RefillAllAmmo();
+    bool IsAmmoFull() const;
+    void RefillHealth();
+    void RefillArmor();
+    bool IsHealthFull() const { return Health >= MaxHealth - 0.5f; }
+    bool IsArmorFull() const { return Armor >= MaxArmor - 0.5f; }
+    void SetArmor(float NewArmor) { Armor = FMath::Clamp(NewArmor, 0.0f, MaxArmor); }
+    /** Apply a vital upgrade rank (0..2): +25 max health and +25 max armor per rank. */
+    void ApplyVitalLevel(int32 Level, bool bFillVitals);
+    int32 GetVitalLevel() const { return VitalLevel; }
+    /** Load persisted progression (ownership, ammo, equipped slot, upgrades, armor). */
+    void ApplyProgression(const FDemonCampaign& C);
+    /** Snapshot current progression back into the campaign for saving. */
+    void CaptureProgression(FDemonCampaign& C);
+    /** Switch to the next owned weapon slot (skips locked weapons). */
+    void CycleWeapon();
+
     /** Apply incoming damage (armor absorbs 60%); respawns at 0 health. */
     void TakeHit(float Damage);
 
@@ -86,9 +113,17 @@ public:
     UPROPERTY(BlueprintReadOnly, Category = "Demons")
     float Armor = 50.0f;
 
+    UPROPERTY(BlueprintReadOnly, Category = "Demons")
+    float MaxHealth = 100.0f;
+
+    UPROPERTY(BlueprintReadOnly, Category = "Demons")
+    float MaxArmor = 50.0f;
+
     FDemonWeaponState Weapon;
 
 private:
+    int32 OwnedWeaponMask = 0xF;   // default all (standalone tests); campaign applies real ownership
+    int32 VitalLevel = 0;
     float AttackCooldown = 0.0f;
     float EnterCooldown = 0.0f;
     float FootstepTimer = 0.0f;

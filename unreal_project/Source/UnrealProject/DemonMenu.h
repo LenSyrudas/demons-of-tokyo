@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DemonTypes.h"
 
 /** Shared pause-menu layout + screen ids used by ADemonGameMode (input/hit
  *  testing) and ADemonHUD (drawing). Keep both sides on the same rectangles. */
@@ -11,14 +12,22 @@ namespace DemonMenu
         None = 0,
         Pause = 1,
         Settings = 2,
-        Controls = 3
+        Controls = 3,
+        Shop = 4
     };
 
-    constexpr int32 PauseItemCount = 5;
+    constexpr int32 PauseItemCount = 6;
     constexpr int32 SettingsItemCount = 6;
     constexpr int32 ControlsItemCount = 1;
-    constexpr int32 ControlsInfoLines = 8;
+    constexpr int32 ControlsInfoLines = 9;
+    constexpr int32 ShopItemCount = DemonShop::Count;
     constexpr float RowHeight = 54.0f;
+    constexpr float ShopRowHeight = 44.0f;
+
+    inline float RowHeightFor(int32 Screen)
+    {
+        return Screen == Shop ? ShopRowHeight : RowHeight;
+    }
 
     struct FRect
     {
@@ -43,6 +52,10 @@ namespace DemonMenu
         {
             return ControlsItemCount;
         }
+        if (Screen == Shop)
+        {
+            return ShopItemCount;
+        }
         return Screen == Pause ? PauseItemCount : 0;
     }
 
@@ -60,17 +73,18 @@ namespace DemonMenu
     {
         const int32 Items = ItemCountFor(Screen);
         const float PW = PanelWidth(ViewW);
-        const float PH = 128.0f + ContentOffset(Screen) + Items * RowHeight + 64.0f;
+        const float PH = 128.0f + ContentOffset(Screen) + Items * RowHeightFor(Screen) + 64.0f;
         return FRect{(ViewW - PW) * 0.5f, (ViewH - PH) * 0.5f, PW, PH};
     }
 
     inline FRect ItemRect(float ViewW, float ViewH, int32 Screen, int32 Index)
     {
         const FRect P = PanelRect(ViewW, ViewH, Screen);
+        const float RH = RowHeightFor(Screen);
         return FRect{P.X + 36.0f,
-                     P.Y + 128.0f + ContentOffset(Screen) + Index * RowHeight,
+                     P.Y + 128.0f + ContentOffset(Screen) + Index * RH,
                      P.W - 72.0f,
-                     RowHeight - 8.0f};
+                     RH - 8.0f};
     }
 
     inline FString DifficultyLabel(int32 Difficulty)

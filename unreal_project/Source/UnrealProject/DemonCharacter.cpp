@@ -380,11 +380,12 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         return;
     }
 
-    // Out-of-combat health regeneration up to 50 HP (GTA-style sustain).
+    // Out-of-combat health regeneration up to 50% max HP (GTA-style sustain).
     TimeSinceDamage += DeltaSeconds;
-    if (!bDown && Health > 0.0f && Health < 50.0f && TimeSinceDamage > 5.0f)
+    const float RegenCap = MaxHealth * 0.5f;
+    if (!bDown && Health > 0.0f && Health < RegenCap && TimeSinceDamage > 5.0f)
     {
-        Health = FMath::Min(50.0f, Health + 4.0f * DeltaSeconds);
+        Health = FMath::Min(RegenCap, Health + 4.0f * DeltaSeconds);
     }
 
     // Footsteps while moving on foot.
@@ -616,7 +617,7 @@ void ADemonCharacter::Tick(float DeltaSeconds)
     }
     if (PC->WasInputKeyJustPressed(EKeys::Tab))
     {
-        SwitchWeapon((WeaponIndex + 1) % DemonWeaponCount());
+        CycleWeapon();
     }
     // F enters a car only when standing right beside it (GTA-style context
     // key; short radius so it does not hijack mission F-interactions).
@@ -922,7 +923,7 @@ void ADemonCharacter::VehicleSwitchWeapon(int32 NewIndex)
 
 void ADemonCharacter::VehicleCycleWeapon()
 {
-    SwitchWeapon((WeaponIndex + 1) % DemonWeaponCount());
+    CycleWeapon();
 }
 
 void ADemonCharacter::TakeHit(float Damage)
@@ -1019,6 +1020,12 @@ void ADemonCharacter::SwitchWeapon(int32 NewIndex)
     {
         return;
     }
+    if (!OwnsWeapon(NewIndex))
+    {
+        UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON locked index=%d owned_mask=%d (buy it at the Black Market)"),
+               NewIndex, OwnedWeaponMask);
+        return;
+    }
     WeaponSlots[WeaponIndex] = Weapon;
     WeaponIndex = NewIndex;
     Weapon = WeaponSlots[NewIndex];
@@ -1029,12 +1036,181 @@ void ADemonCharacter::SwitchWeapon(int32 NewIndex)
            *GetWeaponName(), WeaponIndex, Weapon.Ammo, Weapon.Reserve);
 }
 
+void ADemonCharacter::CycleWeapon()
+{
+    if (bDown)
+    {
+        return;
+    }
+    for (int32 Step = 1; Step <= DemonWeaponCount(); ++Step)
+    {
+        const int32 Next = (WeaponIndex + Step) % DemonWeaponCount();
+        if (OwnsWeapon(Next))
+        {
+            SwitchWeapon(Next);
+            return;
+        }
+    }
+}
+
+bool ADemonCharacter::GrantWeapon(int32 Index)
+{
+    if (Index < 0 || Index >= DemonWeaponCount() || OwnsWeapon(Index))
+    {
+        return false;
+    }
+    const FDemonWeaponSpec Spec = GetDemonWeaponSpec(Index);
+    OwnedWeaponMask |= (1 << Index);
+    InitDemonWeaponState(WeaponSlots[Index], Spec);
+    if (!bDown)
+    {
+        WeaponSlots[WeaponIndex] = Weapon;
+        WeaponIndex = Index;
+        Weapon = WeaponSlots[Index];
+        ApplyWeaponVisual();
+        RealPose.PlayOneShot(TEXT("Pistol_Reload"), 0.55f);
+    }
+    DemonAudio::Play(this, TEXT("SW_Pickup"), 0.7f, 0.95f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON unlocked=%s index=%d ammo=%d/%d owned_mask=%d"),
+           Spec.Name, Index, WeaponSlots[Index].Ammo, WeaponSlots[Index].Reserve, OwnedWeaponMask);
+    return true;
+}
+
+int32 ADemonCharacter::RefillAllAmmo()
+{
+    WeaponSlots[WeaponIndex] = Weapon;
+    int32 Added = 0;
+    for (int32 i = 0; i < DemonWeaponCount(); ++i)
+    {
+        if (!OwnsWeapon(i))
+        {
+            continue;
+        }
+        const FDemonWeaponSpec Spec = GetDemonWeaponSpec(i);
+        Added += FMath::Max(0, Spec.MagSize - WeaponSlots[i].Ammo);
+        Added += FMath::Max(0, Spec.MaxReserve - WeaponSlots[i].Reserve);
+        WeaponSlots[i].Ammo = Spec.MagSize;
+        WeaponSlots[i].Reserve = Spec.MaxReserve;
+        WeaponSlots[i].bReloading = false;
+        WeaponSlots[i].ReloadTimer = 0.0f;
+        WeaponSlots[i].Cooldown = 0.0f;
+    }
+    Weapon = WeaponSlots[WeaponIndex];
+    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON ammo_refill added=%d (pistol %d/%d smg %d/%d shotgun %d/%d rifle %d/%d)"),
+           Added, WeaponSlots[0].Ammo, WeaponSlots[0].Reserve, WeaponSlots[1].Ammo, WeaponSlots[1].Reserve,
+           WeaponSlots[2].Ammo, WeaponSlots[2].Reserve, WeaponSlots[3].Ammo, WeaponSlots[3].Reserve);
+    return Added;
+}
+
+bool ADemonCharacter::IsAmmoFull() const
+{
+    for (int32 i = 0; i < DemonWeaponCount(); ++i)
+    {
+        if (!OwnsWeapon(i))
+        {
+            continue;
+        }
+        const FDemonWeaponSpec Spec = GetDemonWeaponSpec(i);
+        if (GetSlotAmmo(i) < Spec.MagSize || GetSlotReserve(i) < Spec.MaxReserve)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void ADemonCharacter::RefillHealth()
+{
+    Health = MaxHealth;
+    TimeSinceDamage = 0.0f;
+    UE_LOG(LogTemp, Display, TEXT("DEMON VITALS health refilled=%.0f/%.0f"), Health, MaxHealth);
+}
+
+void ADemonCharacter::RefillArmor()
+{
+    Armor = MaxArmor;
+    UE_LOG(LogTemp, Display, TEXT("DEMON VITALS armor refilled=%.0f/%.0f"), Armor, MaxArmor);
+}
+
+void ADemonCharacter::ApplyVitalLevel(int32 Level, bool bFillVitals)
+{
+    VitalLevel = FMath::Clamp(Level, 0, DemonShop::MaxVitalLevel);
+    MaxHealth = (float)DemonShop::MaxHealthForLevel(VitalLevel);
+    MaxArmor = (float)DemonShop::MaxArmorForLevel(VitalLevel);
+    Health = FMath::Clamp(Health, 0.0f, MaxHealth);
+    Armor = FMath::Clamp(Armor, 0.0f, MaxArmor);
+    if (bFillVitals)
+    {
+        Health = MaxHealth;
+        Armor = MaxArmor;
+        TimeSinceDamage = 0.0f;
+    }
+    UE_LOG(LogTemp, Display, TEXT("DEMON VITALS level=%d max_health=%.0f max_armor=%.0f health=%.0f armor=%.0f"),
+           VitalLevel, MaxHealth, MaxArmor, Health, Armor);
+}
+
+void ADemonCharacter::ApplyProgression(const FDemonCampaign& C)
+{
+    OwnedWeaponMask = (C.OwnedWeaponMask | 1) & 0xF;
+    for (int32 i = 0; i < DemonWeaponCount(); ++i)
+    {
+        const FDemonWeaponSpec Spec = GetDemonWeaponSpec(i);
+        InitDemonWeaponState(WeaponSlots[i], Spec);
+        if (OwnsWeapon(i))
+        {
+            if (C.WeaponAmmo.IsValidIndex(i)) { WeaponSlots[i].Ammo = FMath::Clamp(C.WeaponAmmo[i], 0, Spec.MagSize); }
+            if (C.WeaponReserve.IsValidIndex(i)) { WeaponSlots[i].Reserve = FMath::Clamp(C.WeaponReserve[i], 0, Spec.MaxReserve); }
+        }
+        else
+        {
+            WeaponSlots[i].Ammo = 0;
+            WeaponSlots[i].Reserve = 0;
+        }
+    }
+    WeaponIndex = FMath::Clamp(C.EquippedWeapon, 0, DemonWeaponCount() - 1);
+    if (!OwnsWeapon(WeaponIndex))
+    {
+        WeaponIndex = 0;
+    }
+    Weapon = WeaponSlots[WeaponIndex];
+    VitalLevel = FMath::Clamp(C.VitalLevel, 0, DemonShop::MaxVitalLevel);
+    MaxHealth = (float)DemonShop::MaxHealthForLevel(VitalLevel);
+    MaxArmor = (float)DemonShop::MaxArmorForLevel(VitalLevel);
+    Health = MaxHealth;
+    Armor = FMath::Clamp(C.SavedArmor, 0.0f, MaxArmor);
+    TimeSinceDamage = 0.0f;
+    ApplyWeaponVisual();
+    UE_LOG(LogTemp, Display,
+           TEXT("DEMON PROGRESSION applied: owned_mask=%d weapon=%s ammo=%d/%d health=%.0f/%.0f armor=%.0f/%.0f vital=%d"),
+           OwnedWeaponMask, *GetWeaponName(), Weapon.Ammo, Weapon.Reserve, Health, MaxHealth, Armor, MaxArmor, VitalLevel);
+}
+
+void ADemonCharacter::CaptureProgression(FDemonCampaign& C)
+{
+    WeaponSlots[WeaponIndex] = Weapon;
+    C.OwnedWeaponMask = (OwnedWeaponMask | 1) & 0xF;
+    C.EquippedWeapon = WeaponIndex;
+    C.WeaponAmmo.SetNum(DemonWeaponCount());
+    C.WeaponReserve.SetNum(DemonWeaponCount());
+    for (int32 i = 0; i < DemonWeaponCount(); ++i)
+    {
+        C.WeaponAmmo[i] = OwnsWeapon(i) ? WeaponSlots[i].Ammo : 0;
+        C.WeaponReserve[i] = OwnsWeapon(i) ? WeaponSlots[i].Reserve : 0;
+    }
+    C.VitalLevel = VitalLevel;
+    C.SavedArmor = FMath::Clamp(Armor, 0.0f, MaxArmor);
+}
+
 void ADemonCharacter::AddAmmoFromKill(int32 ChapterId)
 {
     WeaponSlots[WeaponIndex] = Weapon;   // keep the active slot's live state
     int32 Added = 0;
     for (int32 i = 0; i < DemonWeaponCount(); ++i)
     {
+        if (!OwnsWeapon(i))
+        {
+            continue;
+        }
         const FDemonWeaponSpec Spec = GetDemonWeaponSpec(i);
         int32 Amount = 2;
         if (i == 0) { Amount = 4; }
@@ -1070,8 +1246,8 @@ void ADemonCharacter::Respawn()
         }
     }
     SetActorLocation(StartLoc);
-    Health = 100.0f;
-    Armor = 50.0f;
+    Health = MaxHealth;
+    Armor = FMath::Min(MaxArmor, 50.0f);
     TimeSinceDamage = 0.0f;
     bWasInAir = false;
     RealPose.StopOneShot();

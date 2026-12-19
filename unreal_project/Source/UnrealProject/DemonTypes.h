@@ -261,6 +261,15 @@ struct FDemonCampaign
     bool bInvertY = false;
     bool bShowHints = true;
 
+    // --- Progression & economy (persisted) ---
+    int32 OwnedWeaponMask = 1;                 // bit 0 pistol; bits 1-3 SMG/shotgun/rifle
+    int32 EquippedWeapon = 0;                  // active slot on the character
+    TArray<int32> WeaponAmmo = {12, 0, 0, 0};
+    TArray<int32> WeaponReserve = {60, 0, 0, 0};
+    int32 VitalLevel = 0;                      // 0..2 -> +25 max health and +25 max armor per rank
+    bool bOwnsGarage = false;                  // unlocks vehicle delivery
+    float SavedArmor = 50.0f;                  // armor restored on load
+
     void LoadChapters()
     {
         Chapters.Reset();
@@ -501,6 +510,62 @@ struct FDemonCampaign
         return FString::Printf(TEXT("Chapter %d complete - unlocked chapter %d"), CurrentChapter, UnlockedChapter);
     }
 };
+
+/** Black Market catalog shared by the shop menu, purchase logic and tests. */
+namespace DemonShop
+{
+    enum EShopItem : int32
+    {
+        BuySmg = 0,
+        BuyShotgun = 1,
+        BuyRifle = 2,
+        AmmoRefill = 3,
+        ArmorRefill = 4,
+        TraumaKit = 5,
+        VitalUpgrade = 6,
+        GaragePass = 7,
+        RequestCar = 8,
+        Back = 9,
+        Count = 10
+    };
+
+    inline constexpr int32 MaxVitalLevel = 2;
+    inline constexpr int32 SmgPrice = 2500;
+    inline constexpr int32 ShotgunPrice = 3200;
+    inline constexpr int32 RiflePrice = 5000;
+    inline constexpr int32 AmmoRefillPrice = 450;
+    inline constexpr int32 ArmorRefillPrice = 750;
+    inline constexpr int32 TraumaKitPrice = 600;
+    inline constexpr int32 GaragePassPrice = 3000;
+    inline constexpr int32 RequestCarPrice = 250;
+
+    inline int32 MaxHealthForLevel(int32 Level)
+    {
+        return 100 + 25 * FMath::Clamp(Level, 0, MaxVitalLevel);
+    }
+
+    inline int32 MaxArmorForLevel(int32 Level)
+    {
+        return 50 + 25 * FMath::Clamp(Level, 0, MaxVitalLevel);
+    }
+
+    inline int32 PriceForItem(int32 Item, const FDemonCampaign& C)
+    {
+        switch (Item)
+        {
+        case BuySmg: return SmgPrice;
+        case BuyShotgun: return ShotgunPrice;
+        case BuyRifle: return RiflePrice;
+        case AmmoRefill: return AmmoRefillPrice;
+        case ArmorRefill: return ArmorRefillPrice;
+        case TraumaKit: return TraumaKitPrice;
+        case VitalUpgrade: return C.VitalLevel >= MaxVitalLevel ? 0 : 4000 + C.VitalLevel * 4000;
+        case GaragePass: return C.bOwnsGarage ? 0 : GaragePassPrice;
+        case RequestCar: return C.bOwnsGarage ? RequestCarPrice : 0;
+        default: return 0;
+        }
+    }
+}
 
 /** Armor absorbs 60% of incoming damage until depleted. */
 inline void ApplyDemonDamage(float& Health, float& Armor, float Damage)
@@ -1052,7 +1117,7 @@ inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, floa
 }
 
 /** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
-inline constexpr int32 DemonSaveVersion = 2;
+inline constexpr int32 DemonSaveVersion = 3;
 
 inline FString DemonSaveBackupPath(const FString& Path)
 {
@@ -1072,6 +1137,40 @@ inline void SanitizeDemonCampaign(FDemonCampaign& C)
     C.MouseSensitivity = FMath::Clamp(C.MouseSensitivity, 0.4f, 2.0f);
     C.MasterVolume = FMath::Clamp(C.MasterVolume, 0.0f, 1.0f);
     C.Difficulty = FMath::Clamp(C.Difficulty, 0, 2);
+
+    // Progression/economy fields.
+    C.OwnedWeaponMask = (C.OwnedWeaponMask | 1) & 0xF;
+    C.EquippedWeapon = FMath::Clamp(C.EquippedWeapon, 0, 3);
+    if ((C.OwnedWeaponMask & (1 << C.EquippedWeapon)) == 0)
+    {
+        C.EquippedWeapon = 0;
+        for (int32 i = 0; i < 4; ++i)
+        {
+            if (C.OwnedWeaponMask & (1 << i))
+            {
+                C.EquippedWeapon = i;
+                break;
+            }
+        }
+    }
+    C.VitalLevel = FMath::Clamp(C.VitalLevel, 0, DemonShop::MaxVitalLevel);
+    C.SavedArmor = FMath::Clamp(C.SavedArmor, 0.0f, (float)DemonShop::MaxArmorForLevel(C.VitalLevel));
+    C.WeaponAmmo.SetNum(4);
+    C.WeaponReserve.SetNum(4);
+    for (int32 i = 0; i < 4; ++i)
+    {
+        const FDemonWeaponSpec Spec = GetDemonWeaponSpec(i);
+        if (C.OwnedWeaponMask & (1 << i))
+        {
+            C.WeaponAmmo[i] = FMath::Clamp(C.WeaponAmmo[i], 0, Spec.MagSize);
+            C.WeaponReserve[i] = FMath::Clamp(C.WeaponReserve[i], 0, Spec.MaxReserve);
+        }
+        else
+        {
+            C.WeaponAmmo[i] = 0;
+            C.WeaponReserve[i] = 0;
+        }
+    }
 
     TSet<FString> ValidKeys;
     for (const FDemonChapter& Ch : C.Chapters)
@@ -1118,6 +1217,28 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
     Obj->SetNumberField(TEXT("difficulty"), C.Difficulty);
     Obj->SetBoolField(TEXT("invert_y"), C.bInvertY);
     Obj->SetBoolField(TEXT("show_hints"), C.bShowHints);
+    TArray<TSharedPtr<FJsonValue>> OwnedArr;
+    for (int32 i = 0; i < 4; ++i)
+    {
+        if (C.OwnedWeaponMask & (1 << i))
+        {
+            OwnedArr.Add(MakeShared<FJsonValueNumber>(i));
+        }
+    }
+    Obj->SetArrayField(TEXT("owned_weapons"), OwnedArr);
+    Obj->SetNumberField(TEXT("equipped_weapon"), C.EquippedWeapon);
+    TArray<TSharedPtr<FJsonValue>> AmmoArr;
+    TArray<TSharedPtr<FJsonValue>> ReserveArr;
+    for (int32 i = 0; i < 4; ++i)
+    {
+        AmmoArr.Add(MakeShared<FJsonValueNumber>(C.WeaponAmmo.IsValidIndex(i) ? C.WeaponAmmo[i] : 0));
+        ReserveArr.Add(MakeShared<FJsonValueNumber>(C.WeaponReserve.IsValidIndex(i) ? C.WeaponReserve[i] : 0));
+    }
+    Obj->SetArrayField(TEXT("weapon_ammo"), AmmoArr);
+    Obj->SetArrayField(TEXT("weapon_reserve"), ReserveArr);
+    Obj->SetNumberField(TEXT("vital_level"), C.VitalLevel);
+    Obj->SetBoolField(TEXT("owns_garage"), C.bOwnsGarage);
+    Obj->SetNumberField(TEXT("saved_armor"), C.SavedArmor);
     TArray<TSharedPtr<FJsonValue>> Arr;
     for (const FString& Key : C.CompletedMissions)
     {
@@ -1138,6 +1259,11 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     {
         return false;
     }
+    double SaveVersionNum = 0.0;
+    Obj->TryGetNumberField(TEXT("save_version"), SaveVersionNum);
+    const int32 SaveVersion = FMath::IsFinite(SaveVersionNum)
+                                  ? (int32)FMath::Clamp(SaveVersionNum, 0.0, 1000.0)
+                                  : 0;
     const int32 ChapterCount = FMath::Max(1, C.Chapters.Num() > 0 ? C.Chapters.Num() : 8);
     auto ReadClampedInt = [&Obj](const TCHAR* Field, int32& Out, int32 Lo, int32 Hi)
     {
@@ -1165,6 +1291,88 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     bool bFlag = false;
     if (Obj->TryGetBoolField(TEXT("invert_y"), bFlag)) { C.bInvertY = bFlag; }
     if (Obj->TryGetBoolField(TEXT("show_hints"), bFlag)) { C.bShowHints = bFlag; }
+
+    // Progression & economy fields. Saves written before v3 owned every weapon
+    // unconditionally, so migrate them to the full arsenal + full ammo.
+    bool bHasOwnedField = false;
+    const TArray<TSharedPtr<FJsonValue>>* OwnedArr = nullptr;
+    if (Obj->TryGetArrayField(TEXT("owned_weapons"), OwnedArr) && OwnedArr)
+    {
+        bHasOwnedField = true;
+        int32 Mask = 1;
+        for (const TSharedPtr<FJsonValue>& V : *OwnedArr)
+        {
+            double WNum = 0.0;
+            if (V.IsValid() && V->TryGetNumber(WNum) && FMath::IsFinite(WNum))
+            {
+                const int32 Idx = (int32)FMath::Clamp(WNum, 0.0, 3.0);
+                Mask |= (1 << Idx);
+            }
+        }
+        C.OwnedWeaponMask = Mask;
+    }
+    ReadClampedInt(TEXT("equipped_weapon"), C.EquippedWeapon, 0, 3);
+    ReadClampedInt(TEXT("vital_level"), C.VitalLevel, 0, DemonShop::MaxVitalLevel);
+    bool bGarageFlag = false;
+    if (Obj->TryGetBoolField(TEXT("owns_garage"), bGarageFlag))
+    {
+        C.bOwnsGarage = bGarageFlag;
+    }
+    if (Obj->TryGetNumberField(TEXT("saved_armor"), FNum) && FMath::IsFinite(FNum))
+    {
+        C.SavedArmor = FMath::Clamp((float)FNum, 0.0f, (float)DemonShop::MaxArmorForLevel(C.VitalLevel));
+    }
+    bool bHasAmmoField = false;
+    bool bHasReserveField = false;
+    const TArray<TSharedPtr<FJsonValue>>* AmmoArr = nullptr;
+    if (Obj->TryGetArrayField(TEXT("weapon_ammo"), AmmoArr) && AmmoArr)
+    {
+        bHasAmmoField = true;
+        C.WeaponAmmo.SetNum(4);
+        for (int32 i = 0; i < 4 && i < AmmoArr->Num(); ++i)
+        {
+            double N = 0.0;
+            if ((*AmmoArr)[i].IsValid() && (*AmmoArr)[i]->TryGetNumber(N) && FMath::IsFinite(N))
+            {
+                C.WeaponAmmo[i] = (int32)FMath::Clamp(N, 0.0, 100000.0);
+            }
+        }
+    }
+    const TArray<TSharedPtr<FJsonValue>>* ReserveField = nullptr;
+    if (Obj->TryGetArrayField(TEXT("weapon_reserve"), ReserveField) && ReserveField)
+    {
+        bHasReserveField = true;
+        C.WeaponReserve.SetNum(4);
+        for (int32 i = 0; i < 4 && i < ReserveField->Num(); ++i)
+        {
+            double N = 0.0;
+            if ((*ReserveField)[i].IsValid() && (*ReserveField)[i]->TryGetNumber(N) && FMath::IsFinite(N))
+            {
+                C.WeaponReserve[i] = (int32)FMath::Clamp(N, 0.0, 100000.0);
+            }
+        }
+    }
+    if (SaveVersion < 3 && !bHasOwnedField)
+    {
+        C.OwnedWeaponMask = 0xF;
+        if (!bHasAmmoField)
+        {
+            C.WeaponAmmo.SetNum(4);
+            for (int32 i = 0; i < 4; ++i)
+            {
+                C.WeaponAmmo[i] = GetDemonWeaponSpec(i).MagSize;
+            }
+        }
+        if (!bHasReserveField)
+        {
+            C.WeaponReserve.SetNum(4);
+            for (int32 i = 0; i < 4; ++i)
+            {
+                C.WeaponReserve[i] = GetDemonWeaponSpec(i).StartReserve;
+            }
+        }
+    }
+
     const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
     if (Obj->TryGetArrayField(TEXT("completed_missions"), Arr) && Arr)
     {
