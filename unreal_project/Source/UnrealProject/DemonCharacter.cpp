@@ -437,9 +437,16 @@ void ADemonCharacter::Tick(float DeltaSeconds)
     }
     else if (!FMath::IsNearlyZero(MouseX) || !FMath::IsNearlyZero(MouseY))
     {
+        float LookSens = 1.0f;
+        float InvertY = 1.0f;
+        if (ADemonGameState* LookGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr)
+        {
+            LookSens = LookGS->Campaign.MouseSensitivity;
+            InvertY = LookGS->Campaign.bInvertY ? -1.0f : 1.0f;
+        }
         FRotator CR = PC->GetControlRotation();
-        CR.Yaw += MouseX * 1.6f;
-        CR.Pitch = FMath::Clamp(CR.Pitch + MouseY * 1.6f, -68.0f, 28.0f);
+        CR.Yaw += MouseX * 1.6f * LookSens;
+        CR.Pitch = FMath::Clamp(CR.Pitch + MouseY * 1.6f * LookSens * InvertY, -68.0f, 28.0f);
         CR.Roll = 0.0f;
         PC->SetControlRotation(CR);
         LookIdleTime = 0.0f;
@@ -796,7 +803,9 @@ void ADemonCharacter::TakeHit(float Damage)
         return;
     }
     const float BeforeTotal = Health + Armor;
-    ApplyDemonDamage(Health, Armor, Damage);
+    const ADemonGameState* DiffGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr;
+    const float DiffScale = DemonDifficultyDamageScale(DiffGS ? DiffGS->Campaign.Difficulty : 1);
+    ApplyDemonDamage(Health, Armor, Damage * DiffScale);
     TimeSinceDamage = 0.0f;
     if (Health + Armor < BeforeTotal - 0.01f)
     {

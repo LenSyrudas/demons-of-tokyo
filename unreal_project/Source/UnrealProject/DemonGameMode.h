@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "InputCoreTypes.h"
 #include "DemonTypes.h"
 #include "DemonGameMode.generated.h"
 
@@ -40,6 +41,7 @@ public:
     bool FindNavPath(const FVector2D& From, const FVector2D& To, TArray<FVector2D>& OutPath) const;
     int32 NavBlockedCells() const { return NavGrid.BlockedCount; }
     int32 GetActiveZones() const { return ActiveZones; }
+    bool IsMenuOpen() const;
 
     UPROPERTY(BlueprintReadOnly, Category = "Demons")
     int32 SpawnedNpcs = 0;
@@ -152,4 +154,19 @@ protected:
     void UpdatePolice(APawn* Player, float Dt);
     void UpdateRespawns(float Dt);
     void UpdateZoneStreaming(float Dt, const FVector& PlayerPos);
+
+    /** Pause / settings menu. The game mode ticks while paused so it can read
+     *  keyboard + mouse input; once open, regular gameplay updates are skipped. */
+    void HandleMenuInput(class APlayerController* PC, float Dt);
+    void OpenPauseMenu(class APlayerController* PC);
+    void ClosePauseMenu(class APlayerController* PC);
+    void SetMenuScreen(class APlayerController* PC, int32 Screen);
+    void AdjustMenuValue(int32 Direction, class APlayerController* PC);
+    void ActivateMenuItem(class APlayerController* PC);
+    /** Edge-detected key polling (works while the world is paused, unlike
+     *  PlayerController::WasInputKeyJustPressed which can stick during pause). */
+    bool MenuKeyJustPressed(class APlayerController* PC, const FKey& Key);
+    TMap<FKey, bool> PrevMenuKeys;
+    float LastMenuMouseX = -1.0f;
+    float LastMenuMouseY = -1.0f;
 };

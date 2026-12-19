@@ -67,6 +67,11 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
 
     // Persistence round trip (Saved/DemonsSave.json format)
     {
+        C.MouseSensitivity = 0.6f;
+        C.MasterVolume = 0.5f;
+        C.Difficulty = 2;
+        C.bInvertY = true;
+        C.bShowHints = false;
         const FString Path = FPaths::ProjectSavedDir() / TEXT("DemonsTestSave.json");
         TestTrue(TEXT("save: writes file"), SaveDemonToFile(Path, C));
         FDemonCampaign Loaded;
@@ -77,6 +82,10 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
                  Loaded.CompletedMissions.Num() == C.CompletedMissions.Num() &&
                  Loaded.CompletedMissions.Contains(TEXT("1.1")));
         TestEqual(TEXT("save: unlocked chapter restored"), Loaded.UnlockedChapter, C.UnlockedChapter);
+        TestTrue(TEXT("save: settings restored"),
+                 FMath::IsNearlyEqual(Loaded.MouseSensitivity, 0.6f, 0.001f) &&
+                 FMath::IsNearlyEqual(Loaded.MasterVolume, 0.5f, 0.001f) &&
+                 Loaded.Difficulty == 2 && Loaded.bInvertY && !Loaded.bShowHints);
         IFileManager::Get().Delete(*Path);
     }
     return true;
@@ -191,6 +200,12 @@ bool FDemonSimTest::RunTest(const FString& Parameters)
                  FMath::IsNearlyEqual(Armor, 38.0f) && FMath::IsNearlyEqual(Health, 92.0f));
         ApplyDemonDamage(Health, Armor, 200.0f);
         TestTrue(TEXT("lethal damage drops health <= 0"), Health <= 0.0f);
+        TestTrue(TEXT("easy difficulty reduces incoming damage"),
+                 DemonDifficultyDamageScale(0) < DemonDifficultyDamageScale(1));
+        TestTrue(TEXT("hard difficulty increases incoming damage"),
+                 DemonDifficultyDamageScale(2) > DemonDifficultyDamageScale(1));
+        TestTrue(TEXT("hard difficulty raises enemy accuracy"),
+                 DemonDifficultyAccuracyScale(2) > DemonDifficultyAccuracyScale(0));
     }
 
     // --- Explicit (data-driven) race checkpoints ---

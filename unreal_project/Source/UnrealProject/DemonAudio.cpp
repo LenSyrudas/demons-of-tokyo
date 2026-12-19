@@ -1,5 +1,7 @@
 #include "DemonAudio.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "AudioDevice.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
@@ -90,4 +92,17 @@ UAudioComponent* DemonAudio::CreateLoop(AActor* Owner, USceneComponent* Attach, 
     AC->AttenuationOverrides.FalloffDistance = FMath::Max(200.0f, Radius);
     AC->AttenuationOverrides.AttenuationShapeExtents = FVector(FMath::Max(50.0f, Radius * 0.15f), 0.0f, 0.0f);
     return AC;
+}
+
+void DemonAudio::SetMasterVolume(float Volume)
+{
+    const float V = FMath::Clamp(Volume, 0.0f, 1.0f);
+    if (GEngine)
+    {
+        if (FAudioDevice* Device = GEngine->GetMainAudioDeviceRaw())
+        {
+            Device->SetTransientPrimaryVolume(V);
+        }
+    }
+    UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO master=%.2f"), V);
 }

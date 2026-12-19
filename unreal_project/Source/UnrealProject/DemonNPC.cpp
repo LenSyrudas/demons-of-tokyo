@@ -482,7 +482,14 @@ void ADemonNPC::Tick(float DeltaSeconds)
             DemonAudio::PlayAt(this, Archetype == TEXT("corporate_spy") ? TEXT("SW_ShotSmg") : TEXT("SW_ShotPistol"),
                                Muzzle, 0.38f, FMath::FRandRange(0.88f, 1.06f), 5200.0f);
             const float PlayerSpeed = Player->GetVelocity().Size2D();
-            const float Chance = DemonNpcHitChance(Spec.Accuracy, DistToPlayer, Spec.RangedRange, PlayerSpeed, bEnraged);
+            float DiffAcc = 1.0f;
+            if (ADemonGameState* DiffGS = GetWorld()->GetGameState<ADemonGameState>())
+            {
+                DiffAcc = DemonDifficultyAccuracyScale(DiffGS->Campaign.Difficulty);
+            }
+            const float Chance = FMath::Clamp(
+                DemonNpcHitChance(Spec.Accuracy, DistToPlayer, Spec.RangedRange, PlayerSpeed, bEnraged) * DiffAcc,
+                0.05f, 0.95f);
             const bool bHit = FMath::FRand() <= Chance;
             bool bHitApplied = false;
             const float Dmg = Spec.RangedDamage * (bEnraged ? 1.15f : 1.0f);

@@ -2,6 +2,7 @@
 #include "DemonAudio.h"
 #include "DemonEffects.h"
 #include "DemonCharacter.h"
+#include "DemonGameState.h"
 #include "Components/AudioComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -450,8 +451,15 @@ void ADemonCar::Tick(float DeltaSeconds)
         const bool bSpike = FMath::Abs(MX) > 35.0f || FMath::Abs(MY) > 35.0f;
         if (!bSpike && (!FMath::IsNearlyZero(MX) || !FMath::IsNearlyZero(MY)))
         {
-            OrbitYaw = FMath::Clamp(OrbitYaw - MX * 1.6f, -150.0f, 150.0f);
-            OrbitPitch = FMath::Clamp(OrbitPitch + MY * 1.2f, -18.0f, 30.0f);
+            float DriveSens = 1.0f;
+            float DriveInvertY = 1.0f;
+            if (ADemonGameState* DriveGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr)
+            {
+                DriveSens = DriveGS->Campaign.MouseSensitivity;
+                DriveInvertY = DriveGS->Campaign.bInvertY ? -1.0f : 1.0f;
+            }
+            OrbitYaw = FMath::Clamp(OrbitYaw - MX * 1.6f * DriveSens, -150.0f, 150.0f);
+            OrbitPitch = FMath::Clamp(OrbitPitch + MY * 1.2f * DriveSens * DriveInvertY, -18.0f, 30.0f);
             LookIdleTimer = 0.0f;
         }
         else

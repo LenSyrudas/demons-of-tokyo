@@ -15,6 +15,11 @@ void ADemonGameState::EnsureLoaded()
             Campaign.UnlockedChapter = 1;
             Campaign.CurrentChapter = 1;
             Campaign.CompletedMissions.Reset();
+            Campaign.MouseSensitivity = 1.0f;
+            Campaign.MasterVolume = 1.0f;
+            Campaign.Difficulty = 1;
+            Campaign.bInvertY = false;
+            Campaign.bShowHints = true;
             UE_LOG(LogTemp, Display, TEXT("DEMON SAVE test-fresh: fresh campaign (completed=0 unlocked=1)"));
             return;
         }

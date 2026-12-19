@@ -22,4 +22,7 @@ namespace DemonAudio
     /** Create a looping UAudioComponent attached to Owner/Attach (not started). */
     UAudioComponent* CreateLoop(AActor* Owner, USceneComponent* Attach, const FString& Name,
                                 float Volume = 1.0f, float Radius = 5000.0f);
+
+    /** Engine-wide transient master volume (0..1) driven by the settings menu. */
+    void SetMasterVolume(float Volume);
 }

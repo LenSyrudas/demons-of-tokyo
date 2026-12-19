@@ -253,6 +253,12 @@ struct FDemonCampaign
     int32 CurrentChapter = 1;
     TArray<FString> CompletedMissions;
     bool bLoaded = false;
+    // Player options (persisted alongside the campaign save).
+    float MouseSensitivity = 1.0f;
+    float MasterVolume = 1.0f;
+    int32 Difficulty = 1;        // 0 easy, 1 normal, 2 hard
+    bool bInvertY = false;
+    bool bShowHints = true;
 
     void LoadChapters()
     {
@@ -501,6 +507,17 @@ inline void ApplyDemonDamage(float& Health, float& Armor, float Damage)
     const float Absorbed = FMath::Min(Armor, Damage * 0.6f);
     Armor -= Absorbed;
     Health -= (Damage - Absorbed);
+}
+
+/** Difficulty tuning applied to incoming player damage and enemy accuracy. */
+inline float DemonDifficultyDamageScale(int32 Difficulty)
+{
+    return Difficulty <= 0 ? 0.65f : (Difficulty >= 2 ? 1.35f : 1.0f);
+}
+
+inline float DemonDifficultyAccuracyScale(int32 Difficulty)
+{
+    return Difficulty <= 0 ? 0.85f : (Difficulty >= 2 ? 1.12f : 1.0f);
 }
 
 /** Runtime progress of the active mission, driven by the objective type. */
@@ -1042,6 +1059,11 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
     Obj->SetNumberField(TEXT("wanted"), C.WantedLevel);
     Obj->SetNumberField(TEXT("unlocked_chapter"), C.UnlockedChapter);
     Obj->SetNumberField(TEXT("current_chapter"), C.CurrentChapter);
+    Obj->SetNumberField(TEXT("mouse_sensitivity"), C.MouseSensitivity);
+    Obj->SetNumberField(TEXT("master_volume"), C.MasterVolume);
+    Obj->SetNumberField(TEXT("difficulty"), C.Difficulty);
+    Obj->SetBoolField(TEXT("invert_y"), C.bInvertY);
+    Obj->SetBoolField(TEXT("show_hints"), C.bShowHints);
     TArray<TSharedPtr<FJsonValue>> Arr;
     for (const FString& Key : C.CompletedMissions)
     {
@@ -1068,6 +1090,12 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     if (Obj->TryGetNumberField(TEXT("wanted"), Num)) { C.WantedLevel = (int32)Num; }
     if (Obj->TryGetNumberField(TEXT("unlocked_chapter"), Num)) { C.UnlockedChapter = FMath::Max(1, (int32)Num); }
     if (Obj->TryGetNumberField(TEXT("current_chapter"), Num)) { C.CurrentChapter = FMath::Max(1, (int32)Num); }
+    if (Obj->TryGetNumberField(TEXT("mouse_sensitivity"), Num)) { C.MouseSensitivity = FMath::Clamp((float)Num, 0.4f, 2.0f); }
+    if (Obj->TryGetNumberField(TEXT("master_volume"), Num)) { C.MasterVolume = FMath::Clamp((float)Num, 0.0f, 1.0f); }
+    if (Obj->TryGetNumberField(TEXT("difficulty"), Num)) { C.Difficulty = FMath::Clamp((int32)Num, 0, 2); }
+    bool bFlag = false;
+    if (Obj->TryGetBoolField(TEXT("invert_y"), bFlag)) { C.bInvertY = bFlag; }
+    if (Obj->TryGetBoolField(TEXT("show_hints"), bFlag)) { C.bShowHints = bFlag; }
     const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
     if (Obj->TryGetArrayField(TEXT("completed_missions"), Arr) && Arr)
     {

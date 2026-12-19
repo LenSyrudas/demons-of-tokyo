@@ -3,6 +3,7 @@
 #include "DemonCar.h"
 #include "DemonNPC.h"
 #include "DemonGameState.h"
+#include "DemonMenu.h"
 #include "CanvasItem.h"
 #include "GlobalRenderResources.h"
 #include "Engine/Canvas.h"
@@ -471,8 +472,144 @@ void ADemonHUD::DrawHUD()
     }
 
     // ---------------- Bottom-centre control hint (dim) ----------------
+    if (C.bShowHints && GS->MenuScreen == DemonMenu::None)
     {
-        const FString Hint = TEXT("WASD move  Shift sprint  Space jump  RMB aim + LMB shoot  Q melee  1-4/Tab weapon  wheel zoom  R reload  F enter/carjack  E exit  Drive: W/S  A/D  Space handbrake");
+        const FString Hint = TEXT("WASD move  Shift sprint  Space jump  RMB aim + LMB shoot  Q melee  1-4/Tab weapon  wheel zoom  R reload  F enter/carjack  E exit  Esc pause  Drive: W/S  A/D  Space handbrake");
         Text(W * 0.5f, H - 26.0f, Hint, FLinearColor(0.65f, 0.78f, 0.95f, 0.75f), true);
+    }
+
+    // ---------------- Pause / Settings / Controls overlay ----------------
+    if (GS->MenuScreen != DemonMenu::None)
+    {
+        const int32 Screen = GS->MenuScreen;
+        const int32 Items = DemonMenu::ItemCountFor(Screen);
+        const DemonMenu::FRect P = DemonMenu::PanelRect(W, H, Screen);
+
+        auto MText = [this, Font](float X, float Y, const FString& Str, const FLinearColor& Col,
+                                          float Scale = 1.0f, bool bCentered = false, bool bRight = false)
+        {
+            float TW = 0.0f, TH = 0.0f;
+            Canvas->TextSize(Font, Str, TW, TH);
+            float PX = X;
+            if (bCentered)
+            {
+                PX = X - TW * Scale * 0.5f;
+            }
+            else if (bRight)
+            {
+                PX = X - TW * Scale;
+            }
+            FCanvasTextItem Item(FVector2D(PX, Y), FText::FromString(Str), Font, Col);
+            Item.Scale = FVector2D(Scale, Scale);
+            Canvas->DrawItem(Item);
+        };
+
+        // Dim the world behind the panel; panel with dark fill + gold accents.
+        DrawRect(FLinearColor(0.01f, 0.014f, 0.028f, 0.74f), 0.0f, 0.0f, W, H);
+        DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.55f), P.X + 7.0f, P.Y + 9.0f, P.W, P.H);
+        DrawRect(FLinearColor(0.03f, 0.042f, 0.072f, 0.98f), P.X, P.Y, P.W, P.H);
+        DrawRect(FLinearColor(1.0f, 0.78f, 0.18f, 0.95f), P.X, P.Y, P.W, 3.0f);
+        DrawRect(FLinearColor(1.0f, 0.78f, 0.18f, 0.28f), P.X, P.Y + P.H - 2.0f, P.W, 2.0f);
+        DrawRect(FLinearColor(0.55f, 0.62f, 0.75f, 0.35f), P.X, P.Y, 1.0f, P.H);
+        DrawRect(FLinearColor(0.55f, 0.62f, 0.75f, 0.35f), P.X + P.W - 1.0f, P.Y, 1.0f, P.H);
+
+        FString Title = TEXT("PAUSED");
+        FString Subtitle = TEXT("DEMONS OF TOKYO");
+        if (Screen == DemonMenu::Settings)
+        {
+            Title = TEXT("SETTINGS");
+            Subtitle = TEXT("OPTIONS - changes apply immediately");
+        }
+        else if (Screen == DemonMenu::Controls)
+        {
+            Title = TEXT("CONTROLS");
+            Subtitle = TEXT("GAMEPLAY REFERENCE");
+        }
+        MText(W * 0.5f, P.Y + 18.0f, Title, FLinearColor(1.0f, 0.84f, 0.22f, 1.0f), 1.9f, true);
+        MText(W * 0.5f, P.Y + 76.0f, Subtitle, FLinearColor(0.72f, 0.80f, 0.92f, 0.95f), 0.88f, true);
+        DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.55f), P.X + 36.0f, P.Y + 108.0f, P.W - 72.0f, 1.5f);
+
+        TArray<FString> Labels;
+        TArray<FString> Values;
+        if (Screen == DemonMenu::Pause)
+        {
+            Labels = {TEXT("RESUME"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
+            Values.Init(FString(), Labels.Num());
+        }
+        else if (Screen == DemonMenu::Settings)
+        {
+            const FDemonCampaign& Opt = GS->Campaign;
+            Labels = {TEXT("MOUSE SENSITIVITY"), TEXT("INVERT Y"), TEXT("DIFFICULTY"), TEXT("MASTER VOLUME"),
+                      TEXT("HUD HINTS"), TEXT("BACK")};
+            Values.Add(FString::Printf(TEXT("< %.1fx >"), Opt.MouseSensitivity));
+            Values.Add(Opt.bInvertY ? TEXT("< ON >") : TEXT("< OFF >"));
+            Values.Add(FString::Printf(TEXT("< %s >"), *DemonMenu::DifficultyLabel(Opt.Difficulty)));
+            Values.Add(FString::Printf(TEXT("< %d%% >"), FMath::RoundToInt(Opt.MasterVolume * 100.0f)));
+            Values.Add(Opt.bShowHints ? TEXT("< ON >") : TEXT("< OFF >"));
+            Values.Add(TEXT(""));
+        }
+        else if (Screen == DemonMenu::Controls)
+        {
+            static const TCHAR* Lines[DemonMenu::ControlsInfoLines] = {
+                TEXT("W A S D        Move on foot / drive"),
+                TEXT("Mouse          Look and aim  (wheel zoom, RMB aim)"),
+                TEXT("Shift          Sprint on foot / handbrake"),
+                TEXT("Space          Jump / handbrake"),
+                TEXT("LMB            Fire when aiming / punch on foot"),
+                TEXT("Q / R          Melee attack / reload"),
+                TEXT("1 2 3 4 Tab    Pistol / SMG / Shotgun / Rifle"),
+                TEXT("F / E          Enter or carjack / leave vehicle    Esc pauses"),
+            };
+            for (int32 i = 0; i < DemonMenu::ControlsInfoLines; ++i)
+            {
+                MText(P.X + 46.0f, P.Y + 134.0f + i * 30.0f, Lines[i],
+                      FLinearColor(0.84f, 0.90f, 0.97f, 1.0f), 0.78f);
+            }
+            Labels = {TEXT("BACK")};
+            Values.Init(FString(), 1);
+        }
+
+        for (int32 i = 0; i < Items; ++i)
+        {
+            const DemonMenu::FRect R = DemonMenu::ItemRect(W, H, Screen, i);
+            const bool bSel = GS->MenuIndex == i;
+            DrawRect(bSel ? FLinearColor(0.95f, 0.72f, 0.15f, 0.24f) : FLinearColor(0.065f, 0.085f, 0.13f, 0.78f),
+                     R.X, R.Y, R.W, R.H);
+            if (bSel)
+            {
+                DrawRect(FLinearColor(1.0f, 0.80f, 0.20f, 0.98f), R.X, R.Y, 5.0f, R.H);
+                DrawRect(FLinearColor(1.0f, 0.80f, 0.20f, 0.55f), R.X, R.Y, R.W, 1.5f);
+                DrawRect(FLinearColor(1.0f, 0.80f, 0.20f, 0.55f), R.X, R.Y + R.H - 1.5f, R.W, 1.5f);
+            }
+            else
+            {
+                DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.28f), R.X, R.Y, R.W, 1.0f);
+            }
+            const FString& Label = Labels.IsValidIndex(i) ? Labels[i] : FString();
+            const FString& Value = Values.IsValidIndex(i) ? Values[i] : FString();
+            MText(R.X + 22.0f, R.Y + 10.0f, Label,
+                  bSel ? FLinearColor(1.0f, 0.95f, 0.78f, 1.0f) : FLinearColor(0.82f, 0.86f, 0.93f, 0.95f), 1.08f);
+            if (!Value.IsEmpty())
+            {
+                MText(R.X + R.W - 22.0f, R.Y + 10.0f, Value,
+                      bSel ? FLinearColor(1.0f, 0.84f, 0.25f, 1.0f) : FLinearColor(0.66f, 0.72f, 0.82f, 0.95f),
+                      1.05f, false, true);
+            }
+        }
+
+        const FString Footer = (Screen == DemonMenu::Pause)
+            ? TEXT("W/S or Mouse: Select    Enter / Click: Confirm    Esc / P: Resume")
+            : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back");
+        MText(W * 0.5f, P.Y + P.H - 44.0f, Footer, FLinearColor(0.62f, 0.72f, 0.86f, 0.9f), 0.72f, true);
+
+        if (!GS->MenuNotice.IsEmpty() && World->GetRealTimeSeconds() < GS->MenuNoticeUntil)
+        {
+            const float Left = GS->MenuNoticeUntil - World->GetRealTimeSeconds();
+            const float Alpha = FMath::Clamp(Left / 0.5f, 0.0f, 1.0f);
+            const bool bFailed = GS->MenuNotice.Contains(TEXT("FAILED"));
+            MText(W * 0.5f, P.Y + P.H + 16.0f, GS->MenuNotice,
+                  bFailed ? FLinearColor(1.0f, 0.35f, 0.3f, Alpha) : FLinearColor(0.32f, 1.0f, 0.52f, Alpha),
+                  1.05f, true);
+        }
     }
 }

@@ -30,6 +30,21 @@ public:
     bool bHitMarkerKill = false;
     float HurtFlashTimer = 0.0f;
 
+    /** Pause/settings menu state (0 = gameplay, 1 = pause, 2 = settings, 3 = controls). */
+    int32 MenuScreen = 0;
+    int32 MenuIndex = 0;
+    bool bSettingsDirty = false;
+    FString MenuNotice;
+    float MenuNoticeUntil = 0.0f;
+
+    bool IsMenuOpen() const { return MenuScreen != 0; }
+
+    void ShowMenuNotice(const FString& InText, float NowSeconds, float Seconds = 2.5f)
+    {
+        MenuNotice = InText;
+        MenuNoticeUntil = NowSeconds + Seconds;
+    }
+
     void ShowHitMarker(bool bKill)
     {
         HitMarkerTimer = 0.22f;

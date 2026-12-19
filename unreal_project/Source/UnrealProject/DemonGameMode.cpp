@@ -5,6 +5,7 @@
 #include "DemonNPC.h"
 #include "DemonHUD.h"
 #include "DemonAudio.h"
+#include "DemonMenu.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -15,6 +16,9 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 
 FString ADemonGameMode::ActorLabel(const AActor* Actor)
 {
@@ -55,9 +59,17 @@ namespace
 ADemonGameMode::ADemonGameMode()
 {
     PrimaryActorTick.bCanEverTick = true;
+    // Tick while paused so the pause/settings menu can read menu input.
+    PrimaryActorTick.bTickEvenWhenPaused = true;
     GameStateClass = ADemonGameState::StaticClass();
     DefaultPawnClass = ADemonCharacter::StaticClass();
     HUDClass = ADemonHUD::StaticClass();
+}
+
+bool ADemonGameMode::IsMenuOpen() const
+{
+    const ADemonGameState* GS = GetGameState<ADemonGameState>();
+    return GS && GS->MenuScreen != DemonMenu::None;
 }
 
 void ADemonGameMode::BeginPlay()
@@ -66,6 +78,7 @@ void ADemonGameMode::BeginPlay()
     if (ADemonGameState* GS = GetGameState<ADemonGameState>())
     {
         GS->EnsureLoaded();
+        DemonAudio::SetMasterVolume(GS->Campaign.MasterVolume);
     }
     BuildNavGrid();
     SpawnRuntimeActors();
@@ -787,6 +800,11 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     GS->HurtFlashTimer = FMath::Max(0.0f, GS->HurtFlashTimer - DeltaSeconds);
 
     APlayerController* PC = World->GetFirstPlayerController();
+    HandleMenuInput(PC, DeltaSeconds);
+    if (GS->MenuScreen != DemonMenu::None)
+    {
+        return;   // world is paused; GameMode keeps ticking only for menu input
+    }
     APawn* Player = PC ? PC->GetPawn() : nullptr;
 
     // Keep the is_sky HDRI dome centred on the camera so the sunset sky is
@@ -1446,6 +1464,324 @@ void ADemonGameMode::DriveCombatTest(APawn* Player, float Dt)
             CombatTestPhase = 0;
         }
     }
+}
+
+void ADemonGameMode::OpenPauseMenu(APlayerController* PC)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || !PC || GS->MenuScreen != DemonMenu::None)
+    {
+        return;
+    }
+    GS->MenuScreen = DemonMenu::Pause;
+    GS->MenuIndex = 0;
+    GS->MenuNotice.Reset();
+    GS->MenuNoticeUntil = 0.0f;
+    GS->bSettingsDirty = false;
+    const bool bPaused = UGameplayStatics::SetGamePaused(this, true);
+    PC->bShowMouseCursor = true;
+    FInputModeGameAndUI InputMode;
+    InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    InputMode.SetHideCursorDuringCapture(false);
+    PC->SetInputMode(InputMode);
+    LastMenuMouseX = -1.0f;
+    LastMenuMouseY = -1.0f;
+    UE_LOG(LogTemp, Display, TEXT("DEMON MENU: opened screen=pause paused=%d"), bPaused ? 1 : 0);
+}
+
+void ADemonGameMode::ClosePauseMenu(APlayerController* PC)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS)
+    {
+        return;
+    }
+    if (GS->bSettingsDirty)
+    {
+        GS->SaveCampaign();
+        GS->bSettingsDirty = false;
+    }
+    GS->MenuScreen = DemonMenu::None;
+    GS->MenuIndex = 0;
+    UGameplayStatics::SetGamePaused(this, false);
+    if (PC)
+    {
+        PC->bShowMouseCursor = false;
+        FInputModeGameOnly InputMode;
+        PC->SetInputMode(InputMode);
+    }
+    LastMenuMouseX = -1.0f;
+    LastMenuMouseY = -1.0f;
+    UE_LOG(LogTemp, Display, TEXT("DEMON MENU: closed paused=%d"),
+           UGameplayStatics::IsGamePaused(this) ? 1 : 0);
+}
+
+void ADemonGameMode::SetMenuScreen(APlayerController* PC, int32 Screen)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || !PC)
+    {
+        return;
+    }
+    GS->MenuScreen = Screen;
+    GS->MenuIndex = 0;
+    PC->bShowMouseCursor = true;
+    FInputModeGameAndUI InputMode;
+    InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    InputMode.SetHideCursorDuringCapture(false);
+    PC->SetInputMode(InputMode);
+    LastMenuMouseX = -1.0f;
+    LastMenuMouseY = -1.0f;
+    const TCHAR* ScreenName = Screen == DemonMenu::Settings ? TEXT("settings")
+                               : (Screen == DemonMenu::Controls ? TEXT("controls") : TEXT("pause"));
+    UE_LOG(LogTemp, Display, TEXT("DEMON MENU: screen=%s"), ScreenName);
+}
+
+void ADemonGameMode::AdjustMenuValue(int32 Direction, APlayerController* PC)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || GS->MenuScreen != DemonMenu::Settings || Direction == 0)
+    {
+        return;
+    }
+    FDemonCampaign& C = GS->Campaign;
+    bool bChanged = true;
+    switch (GS->MenuIndex)
+    {
+    case 0:
+        C.MouseSensitivity = FMath::Clamp((float)FMath::RoundToInt((C.MouseSensitivity + Direction * 0.1f) * 10.0f) / 10.0f,
+                                          0.4f, 2.0f);
+        break;
+    case 1:
+        C.bInvertY = !C.bInvertY;
+        break;
+    case 2:
+        C.Difficulty = (C.Difficulty + (Direction > 0 ? 1 : 2)) % 3;
+        break;
+    case 3:
+        C.MasterVolume = FMath::Clamp((float)FMath::RoundToInt((C.MasterVolume + Direction * 0.1f) * 10.0f) / 10.0f,
+                                      0.0f, 1.0f);
+        DemonAudio::SetMasterVolume(C.MasterVolume);
+        break;
+    case 4:
+        C.bShowHints = !C.bShowHints;
+        break;
+    default:
+        bChanged = false;
+        break;
+    }
+    if (!bChanged)
+    {
+        return;
+    }
+    GS->bSettingsDirty = true;
+    DemonAudio::Play(this, TEXT("SW_Interact"), 0.45f, 1.1f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON SETTINGS: sens=%.2f invert=%d difficulty=%d volume=%.2f hints=%d"),
+           C.MouseSensitivity, C.bInvertY ? 1 : 0, C.Difficulty, C.MasterVolume, C.bShowHints ? 1 : 0);
+}
+
+void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || !PC)
+    {
+        return;
+    }
+    const float NowReal = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0f;
+    if (GS->MenuScreen == DemonMenu::Pause)
+    {
+        switch (GS->MenuIndex)
+        {
+        case 0:
+            ClosePauseMenu(PC);
+            break;
+        case 1:
+            SetMenuScreen(PC, DemonMenu::Settings);
+            break;
+        case 2:
+            SetMenuScreen(PC, DemonMenu::Controls);
+            break;
+        case 3:
+            if (GS->SaveCampaign())
+            {
+                GS->ShowMenuNotice(TEXT("GAME SAVED"), NowReal);
+            }
+            else
+            {
+                GS->ShowMenuNotice(TEXT("SAVE FAILED"), NowReal);
+            }
+            UE_LOG(LogTemp, Display, TEXT("DEMON MENU: save requested ok"));
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.2f);
+            break;
+        case 4:
+            UE_LOG(LogTemp, Display, TEXT("DEMON MENU: quit requested"));
+            ClosePauseMenu(PC);
+            FPlatformMisc::RequestExit(false);
+            break;
+        default:
+            break;
+        }
+    }
+    else if (GS->MenuScreen == DemonMenu::Settings)
+    {
+        if (GS->MenuIndex >= DemonMenu::SettingsItemCount - 1)
+        {
+            if (GS->bSettingsDirty)
+            {
+                GS->SaveCampaign();
+                GS->bSettingsDirty = false;
+            }
+            SetMenuScreen(PC, DemonMenu::Pause);
+            GS->MenuIndex = 1;
+        }
+        else
+        {
+            AdjustMenuValue(1, PC);
+        }
+    }
+    else if (GS->MenuScreen == DemonMenu::Controls)
+    {
+        SetMenuScreen(PC, DemonMenu::Pause);
+        GS->MenuIndex = 2;
+    }
+}
+
+bool ADemonGameMode::MenuKeyJustPressed(APlayerController* PC, const FKey& Key)
+{
+    const bool bNow = PC && PC->IsInputKeyDown(Key);
+    bool& Prev = PrevMenuKeys.FindOrAdd(Key, false);
+    const bool bJust = bNow && !Prev;
+    Prev = bNow;
+    return bJust;
+}
+
+void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || !PC)
+    {
+        return;
+    }
+    // Poll every menu key each tick so the edge store stays current.
+    const bool bKeyP = MenuKeyJustPressed(PC, EKeys::P);
+    const bool bKeyEsc = MenuKeyJustPressed(PC, EKeys::Escape);
+    const bool bKeyW = MenuKeyJustPressed(PC, EKeys::W);
+    const bool bKeyUp = MenuKeyJustPressed(PC, EKeys::Up);
+    const bool bKeyS = MenuKeyJustPressed(PC, EKeys::S);
+    const bool bKeyDown = MenuKeyJustPressed(PC, EKeys::Down);
+    const bool bKeyA = MenuKeyJustPressed(PC, EKeys::A);
+    const bool bKeyLeft = MenuKeyJustPressed(PC, EKeys::Left);
+    const bool bKeyD = MenuKeyJustPressed(PC, EKeys::D);
+    const bool bKeyRight = MenuKeyJustPressed(PC, EKeys::Right);
+    const bool bKeyEnter = MenuKeyJustPressed(PC, EKeys::Enter);
+    const bool bKeySpace = MenuKeyJustPressed(PC, EKeys::SpaceBar);
+    const bool bClick = MenuKeyJustPressed(PC, EKeys::LeftMouseButton);
+    const bool bPausePressed = bKeyP || bKeyEsc;
+    if (GS->MenuScreen == DemonMenu::None)
+    {
+        if (bPausePressed)
+        {
+            OpenPauseMenu(PC);
+        }
+        return;
+    }
+    if (bPausePressed)
+    {
+        if (GS->MenuScreen == DemonMenu::Pause)
+        {
+            ClosePauseMenu(PC);
+        }
+        else
+        {
+            if (GS->bSettingsDirty)
+            {
+                GS->SaveCampaign();
+                GS->bSettingsDirty = false;
+            }
+            const int32 ReturnIndex = GS->MenuScreen == DemonMenu::Settings ? 1 : 2;
+            SetMenuScreen(PC, DemonMenu::Pause);
+            GS->MenuIndex = ReturnIndex;
+        }
+        return;
+    }
+    const int32 Screen = GS->MenuScreen;
+    const int32 Count = DemonMenu::ItemCountFor(Screen);
+    if (Count <= 0)
+    {
+        return;
+    }
+    if (bKeyW || bKeyUp)
+    {
+        GS->MenuIndex = (GS->MenuIndex - 1 + Count) % Count;
+        DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+    }
+    if (bKeyS || bKeyDown)
+    {
+        GS->MenuIndex = (GS->MenuIndex + 1) % Count;
+        DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+    }
+
+    int32 ViewX = 0;
+    int32 ViewY = 0;
+    PC->GetViewportSize(ViewX, ViewY);
+    const float W = (float)FMath::Max(1, ViewX);
+    const float H = (float)FMath::Max(1, ViewY);
+    float MouseX = 0.0f;
+    float MouseY = 0.0f;
+    const bool bHasMouse = PC->GetMousePosition(MouseX, MouseY);
+    int32 Hover = -1;
+    if (bHasMouse)
+    {
+        for (int32 i = 0; i < Count; ++i)
+        {
+            if (DemonMenu::ItemRect(W, H, Screen, i).Contains(MouseX, MouseY))
+            {
+                Hover = i;
+                break;
+            }
+        }
+    }
+    if (Hover >= 0)
+    {
+        const bool bMoved = FMath::Abs(MouseX - LastMenuMouseX) > 0.5f || FMath::Abs(MouseY - LastMenuMouseY) > 0.5f;
+        if (bMoved && Hover != GS->MenuIndex)
+        {
+            GS->MenuIndex = Hover;
+            UE_LOG(LogTemp, Display, TEXT("DEMON MENU: hover index=%d"), Hover);
+        }
+        if (bClick)
+        {
+            if (Screen == DemonMenu::Settings && Hover < DemonMenu::SettingsItemCount - 1)
+            {
+                const DemonMenu::FRect R = DemonMenu::ItemRect(W, H, Screen, Hover);
+                const int32 Dir = MouseX < R.X + R.W * 0.5f ? -1 : 1;
+                GS->MenuIndex = Hover;
+                AdjustMenuValue(Dir, PC);
+            }
+            else
+            {
+                GS->MenuIndex = Hover;
+                ActivateMenuItem(PC);
+            }
+        }
+    }
+    if (Screen == DemonMenu::Settings)
+    {
+        if (bKeyA || bKeyLeft)
+        {
+            AdjustMenuValue(-1, PC);
+        }
+        if (bKeyD || bKeyRight)
+        {
+            AdjustMenuValue(1, PC);
+        }
+    }
+    if (bKeyEnter || bKeySpace)
+    {
+        ActivateMenuItem(PC);
+    }
+    LastMenuMouseX = MouseX;
+    LastMenuMouseY = MouseY;
 }
 
 void ADemonGameMode::UpdateRespawns(float Dt)
