@@ -628,6 +628,28 @@ WORLD_MATERIALS_SPEC = {
 }
 WORLD_SLOT_KEYS = ('m_grass', 'm_asphalt', 'm_sidewalk', 'm_water', 'm_rock')
 
+# Linear-space base-colour multipliers applied on top of the ambientCG scans.
+# The raw scans are all warm beige/tan, which made the whole city look like a
+# desert; tinting turns the grass green, the plaza stone cool grey and the
+# asphalt a darker blue-grey without touching the real textures on disk.
+WORLD_TINTS = {
+    'm_grass_world': (0.28, 0.62, 0.20),
+    'm_asphalt_world': (0.78, 0.84, 0.95),
+    'm_sidewalk_world': (0.46, 0.50, 0.58),
+}
+
+# Emissive neon/sign materials for the city-art pass.
+# key -> (material name, sRGB colour, emissive strength)
+NEON_MATERIALS_SPEC = {
+    'm_neon_pink': ('M_NeonPink', (255, 35, 160), 6.0),
+    'm_neon_cyan': ('M_NeonCyan', (25, 220, 255), 6.0),
+    'm_neon_amber': ('M_NeonAmber', (255, 145, 25), 5.0),
+    'm_neon_red': ('M_NeonRed', (255, 38, 42), 5.5),
+    'm_neon_green': ('M_NeonGreen', (45, 255, 125), 4.5),
+    'm_neon_warm': ('M_NeonWarm', (255, 196, 110), 2.2),
+    'm_neon_board': ('M_NeonBoard', (14, 10, 18), 0.0),
+}
+
 # PBR overrides per kit key (roughness / metallic / specular / emissive glow).
 # Emissive entries are (r, g, b, strength): headlights and street lamps glow.
 KIT_PBR = {
@@ -678,7 +700,7 @@ KIT_PBR = {
 WORLD_PBR = {
     'm_grass_world': {'roughness': 0.92, 'metallic': 0.0, 'specular': 0.25},
     'm_asphalt_world': {'roughness': 0.84, 'metallic': 0.0, 'specular': 0.38},
-    'm_sidewalk_world': {'roughness': 0.8, 'metallic': 0.0, 'specular': 0.42},
+    'm_sidewalk_world': {'roughness': 0.68, 'metallic': 0.0, 'specular': 0.45},
     'm_water_world': {'roughness': 0.03, 'metallic': 0.0, 'specular': 0.9},
     'm_rock_world': {'roughness': 0.9, 'metallic': 0.0, 'specular': 0.3},
 }
@@ -1025,6 +1047,39 @@ def _set_material_emissive(mat, rgb, strength):
         return False
 
 
+def _apply_texture_tint(mat, tint):
+    """Multiply a texture-driven material's base colour by a linear RGB tint.
+
+    Works in place for already-referenced world materials (first upgrade wires
+    TextureSample -> Multiply -> BaseColor; later builds see the Multiply node
+    and leave it alone). Returns True only when the graph changed.
+    """
+    if tint is None:
+        return False
+    try:
+        mel = unreal.MaterialEditingLibrary
+        prop = unreal.MaterialProperty.MP_BASE_COLOR
+        node = mel.get_material_property_input_node(mat, prop)
+        if node is None or isinstance(node, unreal.MaterialExpressionMultiply):
+            return False
+        if not isinstance(node, unreal.MaterialExpressionTextureSample):
+            return False
+        mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+        col = mel.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector)
+        col.set_editor_property('constant', unreal.LinearColor(
+            float(tint[0]), float(tint[1]), float(tint[2]), 1.0))
+        mel.connect_material_expressions(node, 'RGB', mul, 'A')
+        mel.connect_material_expressions(col, '', mul, 'B')
+        if not mel.connect_material_property(mul, '', prop):
+            unreal.log_warning(f'texture tint connect failed for {mat.get_name()}')
+            return False
+        unreal.log(f'Tinted material base colour: {mat.get_name()} -> {tint}')
+        return True
+    except Exception as exc:
+        unreal.log_warning(f'texture tint failed for {mat.get_name()}: {exc}')
+        return False
+
+
 def apply_pbr_parameters(mat, roughness=None, metallic=None, specular=None,
                          emissive=None, emissive_strength=1.0):
     """Apply PBR scalar/emissive parameters to an existing material graph."""
@@ -1194,7 +1249,7 @@ def create_material(name: str, path: str, r: int, g: int, b: int, a: int = 255, 
 
 def create_world_material(name: str, path: str, texture, normal_texture,
                           tile_cm: float, roughness: float, roughness_texture=None,
-                          metallic=None, specular=None):
+                          metallic=None, specular=None, tint=None):
     """Texture material whose UVs are world XY / tile_cm (no UV stretching)."""
     full_path = f'{path}/{name}'
     if unreal.EditorAssetLibrary.does_asset_exist(full_path):
@@ -1237,6 +1292,8 @@ def create_world_material(name: str, path: str, texture, normal_texture,
                                         None if roughness_texture is not None else roughness,
                                         metallic, specular):
                     changed = True
+                if _apply_texture_tint(existing, tint):
+                    changed = True
                 if changed:
                     unreal.MaterialEditingLibrary.recompile_material(existing)
                     unreal.EditorAssetLibrary.save_asset(full_path)
@@ -1275,6 +1332,8 @@ def create_world_material(name: str, path: str, texture, normal_texture,
     tex_node.set_editor_property('texture', texture)
     unreal.MaterialEditingLibrary.connect_material_expressions(mul, '', tex_node, 'UVs')
     unreal.MaterialEditingLibrary.connect_material_property(tex_node, 'RGB', unreal.MaterialProperty.MP_BASE_COLOR)
+    if tint is not None:
+        _apply_texture_tint(mat, tint)
 
     if normal_texture is not None:
         normal_node = unreal.MaterialEditingLibrary.create_material_expression(
@@ -1320,7 +1379,16 @@ def build_kit_materials():
         pbr = dict(WORLD_PBR.get(key, {}))
         if tex is not None:
             out[key] = create_world_material(name, '/Game/Materials', tex, ntex, tile_cm,
-                                             pbr.pop('roughness', roughness), roughness_texture=rtex, **pbr)
+                                             pbr.pop('roughness', roughness), roughness_texture=rtex,
+                                             tint=WORLD_TINTS.get(key), **pbr)
+    # Emissive neon sign materials for the world art pass.
+    for key, (name, rgb, strength) in NEON_MATERIALS_SPEC.items():
+        out[key] = create_material(name, '/Game/Materials', rgb[0], rgb[1], rgb[2],
+                                   roughness=0.25 if strength > 0.0 else 0.55,
+                                   metallic=0.0 if strength > 0.0 else 0.35,
+                                   specular=0.5,
+                                   emissive=rgb if strength > 0.0 else None,
+                                   emissive_strength=strength)
     ensure_audio()
     # Sweep every material in /Game/Materials for the SkeletalMesh usage flag:
     # character slots reference some legacy flat assets (e.g. M_Metal) that are
@@ -1615,13 +1683,14 @@ def spawn_directional_light(rotation_x=-33.0, rotation_y=0.0, rotation_z=40.0):
     component = actor.get_component_by_class(unreal.DirectionalLightComponent)
     if component is None:
         raise RuntimeError("DirectionalLight has no DirectionalLightComponent")
-    # Late-afternoon golden sun: warm colour, slanted light for long shadows.
-    component.set_editor_property('light_color', unreal.Color(r=255, g=240, b=222, a=255))
+    # Late-afternoon golden hour: warm slanted sun, slightly lower intensity
+    # so the neon signs and lit shop windows read against the facades.
+    component.set_editor_property('light_color', unreal.Color(r=255, g=234, b=212, a=255))
     try:
         component.set_editor_property('mobility', unreal.ComponentMobility.MOVABLE)
     except Exception as exc:
         unreal.log_warning(f'DirectionalLight mobility failed: {exc}')
-    for prop, val in (('intensity', 7.5), ('atmosphere_sun_light', True),
+    for prop, val in (('intensity', 6.2), ('atmosphere_sun_light', True),
                       ('enable_light_shaft_occlusion', True)):
         try:
             component.set_editor_property(prop, val)
@@ -1660,7 +1729,7 @@ def spawn_environment():
                             comp.set_editor_property('source_type', unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
                             comp.set_editor_property('cubemap', hdri_cube)
                             comp.set_editor_property('real_time_capture', False)
-                            comp.set_editor_property('intensity', 1.05)
+                            comp.set_editor_property('intensity', 0.95)
                             comp.set_editor_property('indirect_lighting_intensity', 1.0)
                             unreal.log('SkyLight using real HDRI cubemap /Game/Sky/SkyHDRI')
                         else:
@@ -1711,11 +1780,11 @@ def spawn_environment():
                 overrides = (
                     ('motion_blur_amount', 0.0),
                     ('auto_exposure_bias', -0.85),
-                    ('bloom_intensity', 0.35),
+                    ('bloom_intensity', 0.60),
                     ('bloom_threshold', -1.0),
                     ('ambient_occlusion_intensity', 0.55),
                     ('ambient_occlusion_radius', 90.0),
-                    ('color_saturation', unreal.Vector4(1.04, 1.04, 1.04, 1.0)),
+                    ('color_saturation', unreal.Vector4(1.08, 1.08, 1.08, 1.0)),
                     ('color_contrast', unreal.Vector4(1.07, 1.07, 1.07, 1.0)),
                     ('color_gain', unreal.Vector4(1.0, 1.0, 1.0, 1.0)),
                     ('white_temp', 6500.0),
@@ -2100,8 +2169,310 @@ def spawn_promenade_dressing(kit) -> int:
                 set_actor_collision_profile(a, 'NoCollision')
                 count += 1
         x += 900.0
+    # Zebra crossings at four points along the promenade.
+    for cw_i, cx in enumerate((-27000.0, -9000.0, 9000.0, 27000.0)):
+        for stripe in range(7):
+            sx = cx + (stripe - 3) * 58.0
+            a = spawn_static_mesh_actor(sx, 0.0, 15.8, cube,
+                                        label=f'World_Crosswalk_{cw_i}_{stripe}',
+                                        scale_x=0.30, scale_y=6.4, scale_z=0.012,
+                                        material=kit.get('m_roadline'))
+            if a is not None:
+                set_actor_collision_profile(a, 'NoCollision')
+                count += 1
     unreal.log(f'Spawned promenade road marking actors: {count}')
     return count
+
+
+# ---------------------------------------------------------------------------
+# World art pass: neon signs, storefront awnings/windows, promenade kiosks,
+# neon arches, torii gate landmarks. All cubes reuse /Engine/BasicShapes/Cube
+# and emissive / flat kit materials, so no extra meshes/textures are needed.
+# ---------------------------------------------------------------------------
+WORLD_ART_AWNING_KEYS = ('m_accentred', 'm_accentyellow', 'm_accentblue', 'm_accentgreen')
+WORLD_ART_NEON_KEYS = ('m_neon_pink', 'm_neon_cyan', 'm_neon_amber', 'm_neon_red', 'm_neon_green')
+
+
+def _art_cube(kit, x, y, z, width, depth, height, material_key, yaw, label):
+    """Spawn a coloured box (width/depth/height in cm, z = box centre in cm)."""
+    cube = unreal.EditorAssetLibrary.load_asset('/Engine/BasicShapes/Cube.Cube')
+    material = kit.get(material_key) if isinstance(material_key, str) else material_key
+    if cube is None or material is None:
+        return None
+    a = spawn_static_mesh_actor(x, y, z, cube,
+                                scale_x=float(width) / 100.0,
+                                scale_y=float(depth) / 100.0,
+                                scale_z=float(height) / 100.0,
+                                material=material, label=label, yaw=yaw)
+    if a is not None:
+        set_actor_collision_profile(a, 'NoCollision')
+    return a
+
+
+def spawn_promenade_art(kit) -> dict:
+    """Street-level market kiosks and neon gateway arches along the promenade."""
+    counts = {'kiosks': 0, 'arches': 0, 'elements': 0}
+    if not kit:
+        return counts
+    ground = 14.0
+    # Midpoints between the 24 m tree row (trees sit at -13200 + 2400*k) so
+    # the kiosks are not hidden directly behind a canopy.
+    kiosk_xs = (-12000.0, -4800.0, 4800.0, 12000.0)
+    k = 0
+    for side in (-1.0, 1.0):
+        side_tag = 'N' if side > 0 else 'S'
+        yaw = 0.0 if side < 0 else 180.0
+        ny = -side   # kiosk front faces the promenade centreline
+        for x in kiosk_xs:
+            y = side * 1450.0
+            base = f'World_Kiosk_{side_tag}_{k:02d}'
+            # body + roof
+            _art_cube(kit, x, y, ground + 150.0, 520.0, 280.0, 300.0,
+                      'm_concrete_dark', yaw, base + '_Body')
+            _art_cube(kit, x, y, ground + 311.0, 580.0, 330.0, 22.0,
+                      'm_roof', yaw, base + '_Roof')
+            # warm lit shop window on the road-facing wall
+            _art_cube(kit, x, y + ny * 143.0, ground + 188.0, 360.0, 8.0, 170.0,
+                      'm_neon_warm', yaw, base + '_Window')
+            # fabric awning over the window
+            awning_key = WORLD_ART_AWNING_KEYS[(k + (0 if side < 0 else 1)) % len(WORLD_ART_AWNING_KEYS)]
+            _art_cube(kit, x, y + ny * 205.0, ground + 282.0, 500.0, 150.0, 15.0,
+                      awning_key, yaw, base + '_Awning')
+            # roof-edge sign board + neon bars
+            _art_cube(kit, x, y + ny * 158.0, ground + 366.0, 420.0, 14.0, 90.0,
+                      'm_neon_board', yaw, base + '_SignBoard')
+            neon1 = WORLD_ART_NEON_KEYS[(k * 2) % len(WORLD_ART_NEON_KEYS)]
+            neon2 = WORLD_ART_NEON_KEYS[(k * 2 + 2) % len(WORLD_ART_NEON_KEYS)]
+            _art_cube(kit, x, y + ny * 168.0, ground + 384.0, 300.0, 6.0, 12.0,
+                      neon1, yaw, base + '_NeonA')
+            _art_cube(kit, x, y + ny * 168.0, ground + 350.0, 190.0, 6.0, 11.0,
+                      neon2, yaw, base + '_NeonB')
+            counts['kiosks'] += 1
+            counts['elements'] += 7
+            k += 1
+
+    # Neon gateway arches spanning the promenade (tree gaps: -19200,-7200,
+    # 7200 and 19200 lie midway between the tree canopies).
+    arch_xs = (-19200.0, -4800.0, 4800.0, 19200.0)
+    for ai, ax in enumerate(arch_xs):
+        neon1 = WORLD_ART_NEON_KEYS[(ai * 2) % len(WORLD_ART_NEON_KEYS)]
+        neon2 = WORLD_ART_NEON_KEYS[(ai * 2 + 1) % len(WORLD_ART_NEON_KEYS)]
+        base = f'World_NeonArch_{ai}'
+        for side in (-1.0, 1.0):
+            _art_cube(kit, ax, side * 690.0, 10.0 + 310.0, 55.0, 55.0, 620.0,
+                      'm_metal', 0.0, f'{base}_Post{"N" if side > 0 else "S"}')
+        _art_cube(kit, ax, 0.0, 10.0 + 620.0 + 27.0, 58.0, 1460.0, 54.0,
+                  'm_neon_board', 0.0, base + '_Beam')
+        beam_z = 10.0 + 620.0 + 27.0
+        for face, nx in (('F', -33.0), ('B', 33.0)):
+            _art_cube(kit, ax + nx, 0.0, beam_z + 15.0, 8.0, 1320.0, 11.0,
+                      neon1, 0.0, f'{base}_{face}NeonTop')
+            _art_cube(kit, ax + nx, 0.0, beam_z - 15.0, 8.0, 1240.0, 10.0,
+                      neon2, 0.0, f'{base}_{face}NeonBot')
+        counts['arches'] += 1
+        counts['elements'] += 7
+    unreal.log(f'Spawned promenade art: kiosks={counts["kiosks"]} arches={counts["arches"]} '
+               f'boxes={counts["elements"]}')
+    return counts
+
+
+def spawn_park_lawns(kit, trees, props) -> int:
+    """Raised green lawn ribbons with a second tree row and park benches on
+    both flanks of the central plaza (fills the huge bare apron with a park)."""
+    if not kit:
+        return 0
+    count = 0
+    tree_order = []
+    if trees:
+        tree_order = [trees.get(n) for n in ('tree_elm', 'tree_sycamore', 'tree_oak',
+                                             'tree_palm', 'tree_elm', 'tree_oak') if trees.get(n)]
+    bench = props.get('park_bench') if props else None
+    for side in (-1.0, 1.0):
+        tag = 'N' if side > 0 else 'S'
+        y = side * 3400.0
+        if _art_cube(kit, 0.0, y, 20.0, 68400.0, 2160.0, 12.0,
+                     'm_concrete_dark', 0.0, f'World_ParkCurb_{tag}') is not None:
+            count += 1
+        if _art_cube(kit, 0.0, y, 31.0, 68000.0, 1980.0, 12.0,
+                     'm_grass_world', 0.0, f'World_ParkLawn_{tag}') is not None:
+            count += 1
+        if tree_order:
+            idx = 0
+            for k in range(15):
+                x = -33600.0 + k * 4800.0
+                mesh = tree_order[(idx + (0 if side < 0 else 2)) % len(tree_order)]
+                s = 0.78 + ((idx * 31 + (7 if side > 0 else 0)) % 19) * 0.015
+                a = spawn_static_mesh_actor(
+                    x, y, 36.0, mesh, label=f'World_ParkTree_{tag}_{idx:02d}',
+                    scale_x=s, scale_y=s, scale_z=s, yaw=float((idx * 53 + 20) % 360))
+                if a is not None:
+                    set_actor_collision_profile(a, 'NoCollision')
+                    count += 1
+                idx += 1
+        if bench is not None:
+            for bi in range(8):
+                bx = -30000.0 + bi * 8200.0
+                a = spawn_static_mesh_actor(bx, side * 2080.0, 0.0, bench,
+                                            label=f'World_ParkBench_{tag}_{bi}',
+                                            yaw=0.0 if side > 0 else 180.0)
+                if a is not None:
+                    set_actor_collision_profile(a, 'NoCollision')
+                    count += 1
+    unreal.log(f'Spawned plaza park lawns/trees/benches: {count} actors')
+    return count
+
+
+def spawn_landmark_gates(kit) -> int:
+    """Vermilion torii gates straddling each chapter zone centre."""
+    if not kit:
+        return 0
+    cyl = unreal.EditorAssetLibrary.load_asset('/Engine/BasicShapes/Cylinder.Cylinder')
+    red = kit.get('m_accentred')
+    dark = kit.get('m_shoes') or kit.get('m_roof')
+    if cyl is None or red is None:
+        return 0
+    count = 0
+    for ch in CHAPTER_ZONES:
+        # Sit 22 m past the zone centre so the player spawns in front of the
+        # full gate framing the road rather than underneath its pillars.
+        cx = ch['x'] * CM_PER_KM + 2200.0
+        cy = ch['y'] * CM_PER_KM
+        zid = ch['id']
+        ground = 10.0
+        # Two round vermilion pillars (690 cm tall, 42 cm diameter).
+        for side in (-1.0, 1.0):
+            tag = 'L' if side < 0 else 'R'
+            a = spawn_static_mesh_actor(cx, cy + side * 390.0, ground + 345.0, cyl,
+                                        scale_x=0.42, scale_y=0.42, scale_z=6.90,
+                                        material=red, label=f'World_Torii_{zid}_{tag}')
+            if a is not None:
+                set_actor_collision_profile(a, 'NoCollision')
+        _art_cube(kit, cx, cy, ground + 690.0 + 21.0, 46.0, 1040.0, 42.0,
+                  'm_accentred', 0.0, f'World_Torii_{zid}_TopBeam')
+        _art_cube(kit, cx, cy, ground + 545.0, 28.0, 960.0, 26.0,
+                  'm_accentred', 0.0, f'World_Torii_{zid}_TieBeam')
+        _art_cube(kit, cx, cy, ground + 690.0 + 42.0 + 9.0, 68.0, 1160.0, 18.0,
+                  dark, 0.0, f'World_Torii_{zid}_Cap')
+        # Two warm glowing shrine lanterns hung beneath the tie beam.
+        for side in (-1.0, 1.0):
+            tag = 'L' if side < 0 else 'R'
+            _art_cube(kit, cx, cy + side * 255.0, ground + 545.0 - 13.0 - 38.0,
+                      58.0, 58.0, 76.0, 'm_lamp', 0.0, f'World_Torii_{zid}_Lantern{tag}')
+        count += 1
+    unreal.log(f'Spawned landmark torii gates: {count}')
+    return count
+
+
+def spawn_city_storefronts(building_actors, kit) -> dict:
+    """Dress the buildings facing each district centre with neon shop signs,
+    awnings, lit shop windows and tall vertical blade signs."""
+    import math
+    counts = {'storefronts': 0, 'blade_signs': 0, 'elements': 0}
+    if not kit or not building_actors:
+        return counts
+    zone_by_id = {ch['id']: ch for ch in CHAPTER_ZONES}
+    for ch in CHAPTER_ZONES:
+        zone_id = ch['id']
+        cx = ch['x'] * CM_PER_KM
+        cy = ch['y'] * CM_PER_KM
+        cand = []
+        for actor, p in building_actors:
+            if p.get('zone') != zone_id:
+                continue
+            if p.get('type') not in ('shop', 'midrise', 'apartment', 'tower'):
+                continue
+            bx = float(p['x']) * 100.0
+            by = float(p['y']) * 100.0
+            dist = math.hypot(bx - cx, by - cy)
+            if 1000.0 < dist <= 72000.0:
+                cand.append((math.atan2(by - cy, bx - cx), dist, actor, p))
+        cand.sort(key=lambda t: t[0])
+        max_per_zone = 24
+        if len(cand) > max_per_zone:
+            step = len(cand) / float(max_per_zone)
+            chosen = [cand[int(i * step)] for i in range(max_per_zone)]
+        else:
+            chosen = cand
+        for k, (_ang, _dist, actor, p) in enumerate(chosen):
+            try:
+                origin, extent = actor.get_actor_bounds(False)
+            except Exception as exc:
+                unreal.log_warning(f'storefront bounds failed for {p.get("index")}: {exc}')
+                continue
+            bcx, bcy = float(origin.x), float(origin.y)
+            ex, ey = float(extent.x), float(extent.y)
+            height = float(extent.z) * 2.0
+            ux, uy = cx - bcx, cy - bcy
+            d = math.hypot(ux, uy)
+            if d < 100.0:
+                continue
+            ux /= d
+            uy /= d
+            # Where the ray from the building centre to the district centre
+            # exits the building's axis-aligned footprint box.
+            tx = ex / abs(ux) if abs(ux) > 1e-4 else 1e9
+            ty = ey / abs(uy) if abs(uy) > 1e-4 else 1e9
+            tface = min(tx, ty)
+            fx = bcx + ux * tface
+            fy = bcy + uy * tface
+            theta = math.degrees(math.atan2(uy, ux))
+            yaw = theta - 90.0        # local X = facade tangent, local Y = outward normal
+            tvx, tvy = -uy, ux         # facade tangent
+            face_half = ey if abs(ux) > abs(uy) else ex
+            board_w = max(260.0, min(520.0, face_half * 0.60))
+            board_h = 105.0 if height > 1500.0 else 90.0
+            sign_z = 585.0
+            neon1 = WORLD_ART_NEON_KEYS[(zone_id * 2 + k) % len(WORLD_ART_NEON_KEYS)]
+            neon2 = WORLD_ART_NEON_KEYS[(zone_id * 2 + k + 2) % len(WORLD_ART_NEON_KEYS)]
+            awning_key = WORLD_ART_AWNING_KEYS[(k + zone_id) % len(WORLD_ART_AWNING_KEYS)]
+            base = f'World_ShopSign_{zone_id}_{k:02d}'
+            board_depth = 14.0
+            off_board = board_depth * 0.5 + 2.0
+            _art_cube(kit, fx + ux * off_board, fy + uy * off_board, sign_z,
+                      board_w, board_depth, board_h, 'm_neon_board', yaw, base + '_Board')
+            off_neon = off_board + board_depth * 0.5 + 3.0
+            nx = fx + ux * off_neon
+            ny = fy + uy * off_neon
+            # horizontal neon "text" bars
+            _art_cube(kit, nx, ny, sign_z + board_h * 0.20, board_w * 0.68, 6.0, 13.0,
+                      neon1, yaw, base + '_NeonTop')
+            _art_cube(kit, nx + tvx * (-board_w * 0.08), ny + tvy * (-board_w * 0.08),
+                      sign_z - board_h * 0.16, board_w * 0.46, 6.0, 11.0,
+                      neon2, yaw, base + '_NeonBot')
+            # vertical neon bar near the right edge
+            _art_cube(kit, nx + tvx * (board_w * 0.38), ny + tvy * (board_w * 0.38),
+                      sign_z + board_h * 0.04, 12.0, 6.0, board_h * 0.48,
+                      neon1, yaw, base + '_NeonVert')
+            # awning over the ground floor
+            aw_w = min(board_w + 60.0, face_half * 1.1)
+            aw_d = 120.0
+            _art_cube(kit, fx + ux * (4.0 + aw_d * 0.5), fy + uy * (4.0 + aw_d * 0.5),
+                      385.0, aw_w, aw_d, 15.0, awning_key, yaw, base + '_Awning')
+            # warm lit shop window
+            _art_cube(kit, fx + ux * 5.0, fy + uy * 5.0, 215.0, board_w * 0.82, 5.0, 165.0,
+                      'm_neon_warm', yaw, base + '_Window')
+            counts['storefronts'] += 1
+            counts['elements'] += 6
+            # Tall vertical blade sign on midrise / apartment / tower facades.
+            if height > 2000.0 and k % 2 == 0:
+                blade_w, blade_d, blade_h = 95.0, 22.0, 420.0
+                blade_z = 1450.0
+                tang_off = face_half * 0.72
+                bx = fx + ux * (blade_d * 0.5 + 4.0) + tvx * tang_off
+                by = fy + uy * (blade_d * 0.5 + 4.0) + tvy * tang_off
+                bbase = f'World_BladeSign_{zone_id}_{k:02d}'
+                _art_cube(kit, bx, by, blade_z, blade_w, blade_d, blade_h,
+                          'm_neon_board', yaw, bbase + '_Board')
+                bn = blade_d * 0.5 + 3.0
+                _art_cube(kit, bx + ux * bn + tvx * (-22.0), by + uy * bn + tvy * (-22.0),
+                          blade_z, 10.0, 5.0, blade_h * 0.80, neon1, yaw, bbase + '_NeonL')
+                _art_cube(kit, bx + ux * bn + tvx * 22.0, by + uy * bn + tvy * 22.0,
+                          blade_z, 10.0, 5.0, blade_h * 0.80, neon2, yaw, bbase + '_NeonR')
+                counts['blade_signs'] += 1
+                counts['elements'] += 3
+    unreal.log(f'Spawned city storefront art: storefronts={counts["storefronts"]} '
+               f'blade_signs={counts["blade_signs"]} elements={counts["elements"]}')
+    return counts
 
 
 def spawn_gameplay_content(assets, manifest):
@@ -2154,6 +2525,9 @@ def spawn_gameplay_content(assets, manifest):
     spawn_promenade_dressing(assets.get('materials', {}))
     spawn_real_street_trees(assets.get('real_trees', {}))
     spawn_real_street_props(assets.get('real_props', {}))
+    spawn_park_lawns(assets.get('materials', {}), assets.get('real_trees', {}), assets.get('real_props', {}))
+    spawn_promenade_art(assets.get('materials', {}))
+    spawn_landmark_gates(assets.get('materials', {}))
 
     # UI widget blueprint (the UIManager contract asset)
     ensure_directory('/Game/UI')
@@ -2169,6 +2543,7 @@ def spawn_gameplay_content(assets, manifest):
 
     # Building kit from the Blender manifest layout
     buildings = 0
+    building_actors = []
     for p in manifest.get('building_placements', []):
         mesh = assets['buildings'].get(p['type'])
         if mesh is None:
@@ -2177,7 +2552,9 @@ def spawn_gameplay_content(assets, manifest):
                                           label=f"Building_{p['zone']}_{p['index']}_{p['type']}",
                                           yaw=float(p.get('rot', 0)))
         apply_building_variation(b_actor, mesh, kit, p)
+        building_actors.append((b_actor, p))
         buildings += 1
+    spawn_city_storefronts(building_actors, kit)
 
     car_meshes = assets['car_meshes']
     npc_lookup = _npc_mesh_map(assets['npc_meshes'])
