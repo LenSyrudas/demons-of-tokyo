@@ -8,6 +8,7 @@
 #include "DemonMenu.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -138,6 +139,13 @@ void ADemonGameMode::BeginPlay()
         DriveByTestTimer = 2.0f;
         UE_LOG(LogTemp, Display, TEXT("DEMON DRIVEBY TEST: armed"));
     }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_PERF_TEST")).Len() > 0)
+    {
+        PerfPhase = 1;
+        PerfStartReal = FPlatformTime::Seconds();
+        PerfLastReal = PerfStartReal;
+        UE_LOG(LogTemp, Display, TEXT("DEMON PERF TEST: armed (warmup 2s, zone1 6s, zone5 5s)"));
+    }
     if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_CAMPAIGN_TEST")).Len() > 0)
     {
         CampaignTestPhase = 1;  // headless 32-mission campaign playthrough audit
@@ -248,6 +256,8 @@ void ADemonGameMode::SpawnRuntimeActors()
     MissionMarkers.Reset();
     ZoneBuildings.Reset();
     ZoneRuntimeActors.Reset();
+    CentralWorldActors.Reset();
+    bCentralWorldActive = true;
 
     for (TActorIterator<AActor> It(World); It; ++It)
     {
@@ -276,6 +286,30 @@ void ADemonGameMode::SpawnRuntimeActors()
             Label.ParseIntoArray(Parts, TEXT("_"));
             const int32 Zone = Parts.Num() >= 2 ? FCString::Atoi(*Parts[1]) : 0;
             ZoneBuildings.FindOrAdd(Zone).Add(Actor);
+        }
+        else if (Label.StartsWith(TEXT("World_")))
+        {
+            // Storefront/blade signs and torii gates belong to their district
+            // (streamed with its buildings); the rest of the promenade art is
+            // only streamed while the player is near the central plaza.
+            if (Label.StartsWith(TEXT("World_ShopSign_")) || Label.StartsWith(TEXT("World_BladeSign_")) ||
+                Label.StartsWith(TEXT("World_Torii_")))
+            {
+                TArray<FString> Parts;
+                Label.ParseIntoArray(Parts, TEXT("_"));
+                const int32 Zone = Parts.Num() >= 3 ? FCString::Atoi(*Parts[2]) : 0;
+                if (Zone >= 1 && Zone <= 8)
+                {
+                    ZoneBuildings.FindOrAdd(Zone).Add(Actor);
+                }
+            }
+            else if (Label.StartsWith(TEXT("World_City_")) || Label.StartsWith(TEXT("World_Promenade")) ||
+                     Label.StartsWith(TEXT("World_Crosswalk_")) || Label.StartsWith(TEXT("World_RealTree_")) ||
+                     Label.StartsWith(TEXT("World_RealProp_")) || Label.StartsWith(TEXT("World_Park")) ||
+                     Label.StartsWith(TEXT("World_Kiosk_")) || Label.StartsWith(TEXT("World_NeonArch_")))
+            {
+                CentralWorldActors.Add(Actor);
+            }
         }
         else if (Label.StartsWith(TEXT("Chapter_")))
         {
@@ -813,6 +847,11 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     }
     APawn* Player = PC ? PC->GetPawn() : nullptr;
 
+    if (PerfPhase > 0)
+    {
+        DrivePerfTest(Player, PC);
+    }
+
     // Keep the is_sky HDRI dome centred on the camera so the sunset sky is
     // visible everywhere on the 21 km map (sky pass, unaffected by fog/clip).
     if (!SkyDomeActor || !IsValid(SkyDomeActor))
@@ -1087,6 +1126,20 @@ void ADemonGameMode::UpdateZoneStreaming(float Dt, const FVector& PlayerPos)
         return;
     }
     StreamTimer = 0.5f;
+    const bool bCentralActive = FVector2D::Distance(FVector2D(PlayerPos.X, PlayerPos.Y), FVector2D(0.0f, 0.0f)) < 160000.0f;
+    if (bCentralActive != bCentralWorldActive)
+    {
+        bCentralWorldActive = bCentralActive;
+        for (AActor* A : CentralWorldActors)
+        {
+            if (A)
+            {
+                A->SetActorHiddenInGame(!bCentralActive);
+            }
+        }
+        UE_LOG(LogTemp, Display, TEXT("DEMON STREAM: central_world active=%d actors=%d"),
+               bCentralActive ? 1 : 0, CentralWorldActors.Num());
+    }
     int32 Active = 0;
     for (const TPair<int32, FVector>& Pair : ZoneCenters)
     {
@@ -1133,7 +1186,7 @@ void ADemonGameMode::UpdateZoneStreaming(float Dt, const FVector& PlayerPos)
                 }
             }
         }
-        UE_LOG(LogTemp, Display, TEXT("DEMON STREAM: zone=%d active=%d buildings=%d runtime=%d"),
+        UE_LOG(LogTemp, Display, TEXT("DEMON STREAM: zone=%d active=%d statics=%d runtime=%d"),
                Zone, bActive ? 1 : 0, List ? List->Num() : 0, RuntimeCount);
     }
     if (Active != ActiveZones)
@@ -1383,7 +1436,7 @@ void ADemonGameMode::DriveDriveByTest(APawn* Player, APlayerController* PC, floa
             return;
         }
         PC->Possess(FirstCar);
-        Ch->VehicleSwitchWeapon(1);   // SMG for sustained automatic fire
+        Ch->VehicleSwitchWeapon(3);   // rifle: accurate, high-damage drive-by round
         DriveByTestNpcs.Reset();
         UStaticMesh* Mesh = DefaultNpcMesh;
         if (TObjectPtr<UStaticMesh>* Found = ArchetypeMesh.Find(TEXT("yakuza")))
@@ -1905,6 +1958,140 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     }
     LastMenuMouseX = MouseX;
     LastMenuMouseY = MouseY;
+}
+
+void ADemonGameMode::LogPerfSegment(const TCHAR* Segment)
+{
+    UWorld* World = GetWorld();
+    int32 VisibleBuildings = 0;
+    int32 VisibleWorld = 0;
+    int32 VisibleNpcs = 0;
+    int32 TickingNpcs = 0;
+    int32 VisibleCars = 0;
+    int32 VisiblePoseables = 0;
+    if (World)
+    {
+        for (TActorIterator<AActor> It(World); It; ++It)
+        {
+            AActor* Actor = *It;
+            if (!Actor || Actor->IsHidden())
+            {
+                continue;
+            }
+            const FString Label = ActorLabel(Actor);
+            if (Label.StartsWith(TEXT("Building_")))
+            {
+                ++VisibleBuildings;
+            }
+            else if (Label.StartsWith(TEXT("World_")))
+            {
+                ++VisibleWorld;
+            }
+            if (ADemonNPC* Npc = Cast<ADemonNPC>(Actor))
+            {
+                ++VisibleNpcs;
+                if (Npc->IsActorTickEnabled())
+                {
+                    ++TickingNpcs;
+                }
+            }
+            if (Cast<ADemonCar>(Actor))
+            {
+                ++VisibleCars;
+            }
+            TInlineComponentArray<UPoseableMeshComponent*> Poseables(Actor);
+            for (UPoseableMeshComponent* P : Poseables)
+            {
+                if (P && P->IsVisible())
+                {
+                    ++VisiblePoseables;
+                }
+            }
+        }
+    }
+    const double AvgMs = PerfFrames > 0 ? PerfSumMs / (double)PerfFrames : 0.0;
+    const FString Summary = FString::Printf(
+        TEXT("DEMON PERF: segment=%s frames=%d avg_fps=%.1f avg_ms=%.2f min_ms=%.2f max_ms=%.2f active_zones=%d visible_buildings=%d visible_world=%d visible_npcs=%d ticking_npcs=%d visible_cars=%d visible_poseables=%d"),
+        Segment, PerfFrames, AvgMs > 0.01 ? 1000.0 / AvgMs : 0.0, AvgMs,
+        PerfMinMs < 1.0e8 ? PerfMinMs : 0.0, PerfMaxMs, ActiveZones,
+        VisibleBuildings, VisibleWorld, VisibleNpcs, TickingNpcs, VisibleCars, VisiblePoseables);
+    UE_LOG(LogTemp, Display, TEXT("%s"), *Summary);
+    const FString OutPath = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_PERF_OUT"));
+    if (!OutPath.IsEmpty())
+    {
+        FFileHelper::SaveStringToFile(Summary + LINE_TERMINATOR, *OutPath,
+                                      FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,
+                                      &IFileManager::Get(), FILEWRITE_Append);
+    }
+}
+
+void ADemonGameMode::DrivePerfTest(APawn* Player, APlayerController* PC)
+{
+    (void)PC;
+    const double Now = FPlatformTime::Seconds();
+    const double FrameMs = (Now - PerfLastReal) * 1000.0;
+    PerfLastReal = Now;
+    const double T = Now - PerfStartReal;
+    auto ResetSample = [this]()
+    {
+        PerfFrames = 0;
+        PerfSumMs = 0.0;
+        PerfMinMs = 1.0e9;
+        PerfMaxMs = 0.0;
+    };
+    if (PerfPhase == 1)
+    {
+        if (T >= 2.0)
+        {
+            ResetSample();
+            PerfPhase = 2;
+            UE_LOG(LogTemp, Display, TEXT("DEMON PERF: segment=zone1 begin (player=%d)"), Player ? 1 : 0);
+        }
+        return;
+    }
+    if (PerfPhase == 2)
+    {
+        if (T >= 8.0)
+        {
+            LogPerfSegment(TEXT("zone1"));
+            if (Player)
+            {
+                if (const FVector* Z = ZoneCenters.Find(5))
+                {
+                    Player->SetActorLocation(FVector(Z->X, Z->Y, 220.0f), false, nullptr, ETeleportType::TeleportPhysics);
+                    UE_LOG(LogTemp, Display, TEXT("DEMON PERF: teleported to zone5 at (%.0f, %.0f)"), Z->X, Z->Y);
+                }
+            }
+            ResetSample();
+            PerfPhase = 3;
+            return;
+        }
+        if (FrameMs > 0.0 && FrameMs < 500.0)
+        {
+            ++PerfFrames;
+            PerfSumMs += FrameMs;
+            PerfMinMs = FMath::Min(PerfMinMs, FrameMs);
+            PerfMaxMs = FMath::Max(PerfMaxMs, FrameMs);
+        }
+        return;
+    }
+    if (PerfPhase == 3)
+    {
+        if (T >= 13.5)
+        {
+            LogPerfSegment(TEXT("zone5"));
+            PerfPhase = 0;
+            FPlatformMisc::RequestExit(false);
+            return;
+        }
+        if (T >= 8.5 && FrameMs > 0.0 && FrameMs < 500.0)
+        {
+            ++PerfFrames;
+            PerfSumMs += FrameMs;
+            PerfMinMs = FMath::Min(PerfMinMs, FrameMs);
+            PerfMaxMs = FMath::Max(PerfMaxMs, FrameMs);
+        }
+    }
 }
 
 void ADemonGameMode::UpdateRespawns(float Dt)

@@ -65,6 +65,9 @@ private:
     float PathTimer = 0.0f;
     float StrafeTimer = 0.0f;
     float StrafeDir = 1.0f;
+    float AppliedTickInterval = -1.0f;
+    float AnimAccum = 0.0f;
+    FVector2D LastAnimPos = FVector2D(0.0f, 0.0f);
     TArray<FVector2D> PathPoints;
 
     UPROPERTY()

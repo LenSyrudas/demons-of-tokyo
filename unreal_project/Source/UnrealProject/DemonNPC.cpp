@@ -140,6 +140,9 @@ void ADemonNPC::InitFromMarker(int32 InChapterId, const FString& InArchetype, co
     PathTimer = 0.0f;
     StrafeTimer = FMath::FRandRange(1.0f, 2.5f);
     StrafeDir = FMath::RandBool() ? 1.0f : -1.0f;
+    AppliedTickInterval = -1.0f;
+    AnimAccum = 0.0f;
+    LastAnimPos = HomePos;
     PathPoints.Reset();
 
     if (Archetype == TEXT("yakuza"))
@@ -418,6 +421,21 @@ void ADemonNPC::Tick(float DeltaSeconds)
     // perception-driven transitions.
     const bool bPassive = DemonArchetypeIsPassive(Archetype);
     const FDemonEnemySpec Spec = GetDemonEnemySpec(Archetype);
+
+    // Crowd LOD: passive pedestrians far from the player tick at 20-30 Hz
+    // (cheaper AI + 80-bone pose updates) and snap back to full rate nearby.
+    const float LodDist = FVector2D::Distance(MyPos, PlayerPos);
+    float WantInterval = 0.0f;
+    if (bPassive && (Behavior == EDemonBehavior::Idle || Behavior == EDemonBehavior::Wander ||
+                     Behavior == EDemonBehavior::Flee))
+    {
+        WantInterval = LodDist > 2600.0f ? 0.05f : (LodDist > 1200.0f ? 0.0333f : 0.0f);
+    }
+    if (FMath::Abs(WantInterval - AppliedTickInterval) > 0.001f)
+    {
+        AppliedTickInterval = WantInterval;
+        SetActorTickInterval(WantInterval);
+    }
     // Passive pedestrians never aggro: they wander/idle and only switch to Flee
     // (via TakeHit or nearby gunfire) which must stick instead of being run
     // through ChooseNPCBehavior (that would turn a nearby Flee into Chase).
@@ -592,7 +610,8 @@ void ADemonNPC::Tick(float DeltaSeconds)
         PathTimer -= DeltaSeconds;
         if (PathTimer <= 0.0f)
         {
-            PathTimer = FMath::FRandRange(0.8f, 1.4f);
+            // Passive wanderers re-path less often; hostile pursuit reacts quickly.
+            PathTimer = bPassive ? FMath::FRandRange(2.6f, 4.2f) : FMath::FRandRange(0.8f, 1.4f);
             if (!GM->FindNavPath(MyPos, Target, PathPoints))
             {
                 PathPoints.Reset();
@@ -610,5 +629,28 @@ void ADemonNPC::Tick(float DeltaSeconds)
 
     const FVector2D NewPos = StepNPCMove(MyPos, MoveTarget, NPCSpeed, DeltaSeconds);
     SetActorLocation(FVector(NewPos.X, NewPos.Y, MyLoc.Z));
-    UpdateSkeletalAnim(MyPos, NewPos, DeltaSeconds);
+    // Pose LOD: far avatars refresh at 10-20 Hz instead of rewriting 80 bones
+    // every frame; animation time still advances by the accumulated delta.
+    float PoseInterval = 0.0f;
+    if (bUsingReal)
+    {
+        const float PoseDist = FVector2D::Distance(MyPos, PlayerPos);
+        if (PoseDist > 4200.0f)
+        {
+            PoseInterval = 0.1f;
+        }
+        else if (PoseDist > 1800.0f)
+        {
+            PoseInterval = 0.05f;
+        }
+    }
+    AnimAccum += DeltaSeconds;
+    if (PoseInterval <= 0.0f || AnimAccum >= PoseInterval)
+    {
+        const FVector2D PrevPos = LastAnimPos;
+        LastAnimPos = NewPos;
+        const float StepDt = FMath::Max(DeltaSeconds, AnimAccum);
+        AnimAccum = 0.0f;
+        UpdateSkeletalAnim(PrevPos, NewPos, StepDt);
+    }
 }

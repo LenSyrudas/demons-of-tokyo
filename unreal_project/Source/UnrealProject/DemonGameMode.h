@@ -119,6 +119,18 @@ protected:
     TArray<TObjectPtr<class ADemonNPC>> DriveByTestNpcs;
     void DriveDriveByTest(APawn* Player, APlayerController* PC, float Dt);
 
+    /** Performance telemetry (env DEMON_PERF_TEST): logs real frame time/FPS
+     *  plus visible actor counts at the spawn plaza and a second district. */
+    int32 PerfPhase = 0;
+    double PerfStartReal = 0.0;
+    double PerfLastReal = 0.0;
+    int32 PerfFrames = 0;
+    double PerfSumMs = 0.0;
+    double PerfMinMs = 1.0e9;
+    double PerfMaxMs = 0.0;
+    void DrivePerfTest(APawn* Player, APlayerController* PC);
+    void LogPerfSegment(const TCHAR* Segment);
+
     /** Audio: looping city ambience + mission progress blips. */
     UPROPERTY()
     TObjectPtr<class UAudioComponent> AmbienceAudio;
@@ -152,6 +164,8 @@ protected:
     TMap<int32, TArray<AActor*>> ZoneRuntimeActors;
     TMap<int32, FVector> ZoneCenters;
     TMap<int32, bool> ZoneActiveCache;
+    TArray<AActor*> CentralWorldActors;
+    bool bCentralWorldActive = true;
     float StreamTimer = 0.0f;
     int32 ActiveZones = 0;
 
