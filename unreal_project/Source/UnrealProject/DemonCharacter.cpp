@@ -811,11 +811,7 @@ void ADemonCharacter::Respawn()
             {
                 continue;
             }
-#if WITH_EDITOR
-            const FString Label = A->GetActorLabel();
-#else
-            const FString Label = A->GetName();
-#endif
+            const FString Label = ADemonGameMode::ActorLabel(A);
             if (Label.StartsWith(TEXT("PlayerStart")))
             {
                 StartLoc = A->GetActorLocation();

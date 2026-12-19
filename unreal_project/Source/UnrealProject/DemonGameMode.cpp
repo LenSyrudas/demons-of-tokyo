@@ -16,17 +16,29 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputCoreTypes.h"
 
+FString ADemonGameMode::ActorLabel(const AActor* Actor)
+{
+    if (!Actor)
+    {
+        return FString();
+    }
+    for (const FName& Tag : Actor->Tags)
+    {
+        const FString TagText = Tag.ToString();
+        if (TagText.StartsWith(TEXT("DemonLabel:")))
+        {
+            return TagText.RightChop(11);
+        }
+    }
+#if WITH_EDITOR
+    return Actor->GetActorLabel();
+#else
+    return Actor->GetName();
+#endif
+}
+
 namespace
 {
-    FString DemonActorLabel(const AActor* Actor)
-    {
-#if WITH_EDITOR
-        return Actor ? Actor->GetActorLabel() : FString();
-#else
-        return Actor ? Actor->GetName() : FString();
-#endif
-    }
-
     UStaticMesh* DemonMarkerMesh(AActor* Actor)
     {
         if (AStaticMeshActor* SMA = Cast<AStaticMeshActor>(Actor))
@@ -219,7 +231,7 @@ void ADemonGameMode::SpawnRuntimeActors()
         {
             continue;
         }
-        const FString Label = DemonActorLabel(Actor);
+        const FString Label = ActorLabel(Actor);
         if (Label.StartsWith(TEXT("Vehicle_")))
         {
             TArray<FString> Parts;
@@ -748,7 +760,7 @@ void ADemonGameMode::Tick(float DeltaSeconds)
         SkyDomeActor = nullptr;
         for (TActorIterator<AActor> It(World); It; ++It)
         {
-            if (It->GetActorNameOrLabel() == TEXT("SkyDome"))
+            if (ActorLabel(*It) == TEXT("SkyDome"))
             {
                 SkyDomeActor = *It;
                 break;

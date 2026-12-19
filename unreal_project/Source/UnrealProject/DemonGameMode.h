@@ -17,6 +17,10 @@ class UNREALPROJECT_API ADemonGameMode : public AGameModeBase
 public:
     ADemonGameMode();
 
+    /** Stable logical label for a level actor. Packaged builds have no editor
+     *  labels, so build_unreal.py also stores the label in an actor tag. */
+    static FString ActorLabel(const AActor* Actor);
+
     virtual void BeginPlay() override;
     virtual void Tick(float DeltaSeconds) override;
 

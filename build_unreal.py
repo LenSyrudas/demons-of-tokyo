@@ -1562,6 +1562,28 @@ def _import_skeletal_fbx(fbx_rel: str, dest_dir: str, with_anim: bool, skeleton=
     return out
 
 
+def set_actor_identity(actor, label):
+    """Set the editor label and persist it in the actor's Tags.
+
+    Editor labels are stripped from packaged games, so runtime code reads the
+    DemonLabel:<label> tag instead (ADemonGameMode::ActorLabel).
+    """
+    if actor is None or not label:
+        return
+    try:
+        actor.set_actor_label(label)
+    except Exception as exc:
+        unreal.log_warning(f'set_actor_label {label} failed: {exc}')
+    try:
+        tags = [str(t) for t in actor.get_editor_property('tags')]
+        tag = f'DemonLabel:{label}'
+        if tag not in tags:
+            tags.append(tag)
+            actor.set_editor_property('tags', tags)
+    except Exception as exc:
+        unreal.log_warning(f'DemonLabel tag {label} failed: {exc}')
+
+
 def spawn_static_mesh_actor(x, y, z, mesh, scale_x=1.0, scale_y=1.0, scale_z=1.0,
                             material=None, label=None, yaw=0.0):
     location = _clamp_to_map(unreal.Vector(x, y, z))
@@ -1580,7 +1602,7 @@ def spawn_static_mesh_actor(x, y, z, mesh, scale_x=1.0, scale_y=1.0, scale_z=1.0
     if material is not None:
         component.set_material(0, material)
     if label:
-        actor.set_actor_label(label)
+        set_actor_identity(actor, label)
     return actor
 
 
@@ -1613,7 +1635,7 @@ def spawn_directional_light(rotation_x=-33.0, rotation_y=0.0, rotation_z=40.0):
     rot.yaw = float(rotation_z)
     rot.roll = 0.0
     actor.set_actor_rotation(rot, True)
-    actor.set_actor_label('SunLight')
+    set_actor_identity(actor, 'SunLight')
     return actor
 
 
@@ -1628,7 +1650,7 @@ def spawn_environment():
         try:
             actor = unreal.EditorLevelLibrary.spawn_actor_from_class(cls, unreal.Vector(*loc))
             if actor is not None:
-                actor.set_actor_label(label)
+                set_actor_identity(actor, label)
                 if cls is unreal.SkyLight:
                     try:
                         comp = actor.get_component_by_class(unreal.SkyLightComponent)
@@ -1682,7 +1704,7 @@ def spawn_environment():
         ppv = unreal.EditorLevelLibrary.spawn_actor_from_class(
             unreal.PostProcessVolume, unreal.Vector(0, 0, 0))
         if ppv is not None:
-            ppv.set_actor_label('World_PostProcess')
+            set_actor_identity(ppv, 'World_PostProcess')
             ppv.set_editor_property('unbound', True)
             try:
                 settings = ppv.get_editor_property('settings')
@@ -1738,7 +1760,7 @@ def spawn_collision_floor():
             actor.set_actor_hidden_in_game(True)
         except Exception:
             pass
-    actor.set_actor_label('World_CollisionFloor')
+    set_actor_identity(actor, 'World_CollisionFloor')
     # Characters (Pawn) and traces collide with the floor; simulated cars
     # (PhysicsBody) are held above it by their suspension and must not rest
     # on it -> the DemonsFloor profile (Config/DefaultEngine.ini) blocks
@@ -2143,7 +2165,7 @@ def spawn_gameplay_content(assets, manifest):
     )
     if ps is None:
         raise RuntimeError("Failed to spawn PlayerStart")
-    ps.set_actor_label('PlayerStart')
+    set_actor_identity(ps, 'PlayerStart')
 
     # Building kit from the Blender manifest layout
     buildings = 0

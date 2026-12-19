@@ -6,6 +6,10 @@ unreal_project/DerivedDataCache/
 unreal_project/.vs/
 unreal_project/*.sln
 unreal_project/*.suo
+unreal_project/Build/
+
+# Packaged game builds (BuildCookRun output)
+Dist/
 
 # Python caches / lint caches
 __pycache__/
