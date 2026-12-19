@@ -349,7 +349,7 @@ void ADemonNPC::TakeHit(float Damage)
     {
         if (bUsingReal)
         {
-            RealPose.PlayOneShot(TEXT("Hit_Chest"), 0.35f);
+            RealPose.PlayOneShot(TEXT("Hit_Knockback"), 0.45f);
         }
         // GTA-style crowd: ordinary citizens panic and run when hit, hostile
         // archetypes turn on the player.

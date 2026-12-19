@@ -312,7 +312,8 @@ void ADemonCharacter::UpdateRealAvatarPose(float Dt)
     {
         return;
     }
-    RealPose.Apply(RealMesh, this, Dt, GetVelocity().Size2D(), bAimingState && !bDown);
+    RealPose.Apply(RealMesh, this, Dt, GetVelocity().Size2D(), bAimingState && !bDown,
+                   GetCharacterMovement() && GetCharacterMovement()->IsFalling());
 }
 
 void ADemonCharacter::UpdateLocomotionAnim()
@@ -365,6 +366,17 @@ void ADemonCharacter::UpdateLocomotionAnim()
 void ADemonCharacter::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    // Jump / landing transitions: one-shot takeoff & landing, looping air pose
+    // handled by FRealAvatarPose while CharacterMovement reports falling.
+    if (UCharacterMovementComponent* AirMove = GetCharacterMovement())
+    {
+        const bool bInAirNow = AirMove->IsFalling();
+        if (!bDown && bInAirNow != bWasInAir)
+        {
+            RealPose.PlayOneShot(bInAirNow ? TEXT("Jump_Start") : TEXT("Jump_Land"), bInAirNow ? 0.28f : 0.36f);
+        }
+        bWasInAir = bInAirNow;
+    }
     UpdateLocomotionAnim();
 
     // WASTED / BUSTED: input is frozen while the banner plays, then respawn.
@@ -743,6 +755,7 @@ void ADemonCharacter::TakeHit(float Damage)
         bDown = true;
         bDownBusted = false;
         DownTimer = 3.0f;
+        RealPose.PlayOneShot(TEXT("Death01"), 2.75f);
         DemonAudio::Play(this, TEXT("SW_Wasted"), 0.9f);
         if (UCharacterMovementComponent* Move = GetCharacterMovement())
         {
@@ -822,6 +835,8 @@ void ADemonCharacter::Respawn()
     SetActorLocation(StartLoc);
     Health = 100.0f;
     Armor = 50.0f;
+    bWasInAir = false;
+    RealPose.StopOneShot();
     if (GetWorld())
     {
         if (ADemonGameMode* GM = GetWorld()->GetAuthGameMode<ADemonGameMode>())

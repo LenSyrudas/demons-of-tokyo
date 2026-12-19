@@ -87,6 +87,7 @@ private:
     bool bWasAiming = false;
     bool bAimingState = false;
     bool bWasSprinting = false;
+    bool bWasInAir = false;
     float MoveLogTimer = 0.0f;
     float LookIdleTime = 0.0f;
     float CamArm = 600.0f;

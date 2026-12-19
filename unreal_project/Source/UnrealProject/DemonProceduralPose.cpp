@@ -270,36 +270,66 @@ void FRealAvatarPose::PlayOneShot(const FString& ClipName, float Duration)
     CurrentClipName.Reset();
 }
 
-void FRealAvatarPose::ApplyPoseClip(UPoseableMeshComponent* Mesh, const FDemonAnimClip& Clip, float Time)
+void FRealAvatarPose::StopOneShot()
 {
-    if (!Mesh || Clip.Frames <= 0 || Clip.BoneCount <= 0 || BoneOrder.Num() == 0)
+    if (OneShotTime > 0.0f)
+    {
+        OneShotTime = 0.0f;
+        OneShotClip.Reset();
+        CurrentClipName.Reset();
+    }
+}
+
+static bool DemonIsUpperBodyBone(const FName& Name)
+{
+    const FString S = Name.ToString();
+    return !(S.Contains(TEXT("Pelvis")) || S.Contains(TEXT("Thigh")) ||
+             S.Contains(TEXT("Calf")) || S.Contains(TEXT("Foot")) ||
+             S.Contains(TEXT("Toe")));
+}
+
+void FRealAvatarPose::EvalPose(const FDemonAnimClip& Clip, float Time, const FDemonAnimClip* Overlay, float OverlayTime)
+{
+    if (Clip.Frames <= 0 || Clip.BoneCount <= 0 || BoneOrder.Num() == 0)
     {
         return;
     }
     const float Fps = GAnimLibrary.Fps > 0.0f ? GAnimLibrary.Fps : 30.0f;
-    float T = Time * Fps;
-    int32 Frame = 0;
-    if (Clip.bLoop)
+    auto FrameIndex = [Fps](const FDemonAnimClip& C, float T)
     {
-        Frame = FMath::FloorToInt(FMath::Fmod(FMath::Max(0.0f, T), static_cast<float>(Clip.Frames)));
-    }
-    else
-    {
-        Frame = FMath::Clamp(FMath::FloorToInt(T), 0, Clip.Frames - 1);
-    }
-    Frame = FMath::Clamp(Frame, 0, Clip.Frames - 1);
-
+        int32 Frame = 0;
+        if (C.bLoop)
+        {
+            Frame = FMath::FloorToInt(FMath::Fmod(FMath::Max(0.0f, T * Fps), static_cast<float>(C.Frames)));
+        }
+        else
+        {
+            Frame = FMath::Clamp(FMath::FloorToInt(T * Fps), 0, C.Frames - 1);
+        }
+        return FMath::Clamp(Frame, 0, C.Frames - 1);
+    };
+    const int32 Frame = FrameIndex(Clip, Time);
     const int32 Num = BoneOrder.Num();
     const float PelvisZ = Rest.FindChecked(PelvisName).GetLocation().Z;
     const FVector PelvisDelta = Clip.PelvisDeltas[Frame] * PelvisZ;
     const int32 Base = Frame * Clip.BoneCount;
+    const bool bOverlay = Overlay != nullptr && Overlay->Frames > 0 && Overlay->BoneCount > 0;
+    const int32 OverBase = bOverlay ? FrameIndex(*Overlay, OverlayTime) * Overlay->BoneCount : 0;
 
     for (int32 i = 0; i < Num; ++i)
     {
         const FName Name = BoneOrder[i];
         const FTransform& RestT = Rest.FindChecked(Name);
         int32 ClipBone = Clip.BoneOrderMap.IsValidIndex(i) ? Clip.BoneOrderMap[i] : INDEX_NONE;
-        const FQuat D = ClipBone >= 0 ? Clip.BoneDeltas[Base + ClipBone] : FQuat::Identity;
+        FQuat D = ClipBone >= 0 ? Clip.BoneDeltas[Base + ClipBone] : FQuat::Identity;
+        if (bOverlay && DemonIsUpperBodyBone(Name) && Overlay->BoneOrderMap.IsValidIndex(i))
+        {
+            const int32 OverBone = Overlay->BoneOrderMap[i];
+            if (OverBone >= 0 && Overlay->BoneDeltas.IsValidIndex(OverBase + OverBone))
+            {
+                D = Overlay->BoneDeltas[OverBase + OverBone];
+            }
+        }
         const FQuat Desired = (D * RestT.GetRotation()).GetNormalized();
         const int32 PIdx = ParentIndex[i];
         FVector Pos;
@@ -318,31 +348,28 @@ void FRealAvatarPose::ApplyPoseClip(UPoseableMeshComponent* Mesh, const FDemonAn
         }
         WorkRot[i] = Desired;
         WorkPos[i] = Pos;
-        const FTransform Pose(Desired, Pos, RestT.GetScale3D());
-        Mesh->SetBoneTransformByName(Name, Pose, EBoneSpaces::ComponentSpace);
-    }
-    Mesh->MarkRefreshTransformDirty();
-    static bool bDbgLogged = false;
-    if (!bDbgLogged && FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_ANIM_DEBUG")).Len() > 0)
-    {
-        bDbgLogged = true;
-        for (const TCHAR* BN : { TEXT("Bip01-Pelvis"), TEXT("Bip01-Spine"), TEXT("Bip01-L-Thigh"), TEXT("Bip01-Head"), TEXT("Bip01-R-Hand") })
-        {
-            const int32 Idx = BoneOrder.IndexOfByKey(FName(BN));
-            if (Idx >= 0)
-            {
-                int32 CB = Clip.BoneOrderMap.IsValidIndex(Idx) ? Clip.BoneOrderMap[Idx] : INDEX_NONE;
-                const FQuat D = CB >= 0 ? Clip.BoneDeltas[Base + CB] : FQuat::Identity;
-                const FVector P = WorkPos[Idx];
-                const FQuat Q = WorkRot[Idx];
-                UE_LOG(LogTemp, Display, TEXT("DEMON POSE DBG pose %s frame=%d D=(%.3f,%.3f,%.3f,%.3f) pos=(%.1f,%.1f,%.1f) rot=(%.3f,%.3f,%.3f,%.3f)"),
-                       BN, Frame, D.X, D.Y, D.Z, D.W, P.X, P.Y, P.Z, Q.X, Q.Y, Q.Z, Q.W);
-            }
-        }
     }
 }
 
-void FRealAvatarPose::Apply(UPoseableMeshComponent* Mesh, const AActor* Owner, float Dt, float Speed, bool bAiming)
+void FRealAvatarPose::WritePose(UPoseableMeshComponent* Mesh)
+{
+    if (!Mesh)
+    {
+        return;
+    }
+    const int32 Num = BoneOrder.Num();
+    for (int32 i = 0; i < Num; ++i)
+    {
+        const FName Name = BoneOrder[i];
+        const FTransform& RestT = Rest.FindChecked(Name);
+        Mesh->SetBoneTransformByName(Name, FTransform(WorkRot[i], WorkPos[i], RestT.GetScale3D()),
+                                     EBoneSpaces::ComponentSpace);
+    }
+    Mesh->MarkRefreshTransformDirty();
+}
+
+void FRealAvatarPose::Apply(UPoseableMeshComponent* Mesh, const AActor* Owner, float Dt, float Speed, bool bAiming,
+                            bool bInAir)
 {
     if (!Mesh || !Owner || !EnsureCached(Mesh))
     {
@@ -380,21 +407,31 @@ void FRealAvatarPose::Apply(UPoseableMeshComponent* Mesh, const AActor* Owner, f
     const float Sp = FMath::Max(0.0f, Speed);
     FString Want;
     float Rate = 1.0f;
-    if (OneShotTime > 0.0f)
+    bool bOneShotActive = OneShotTime > 0.0f;
+    if (bOneShotActive)
     {
         OneShotTime -= Dt;
-        Want = OneShotClip;
-        Rate = 1.0f;
-        if (OneShotTime <= 0.0f)
+        if (OneShotTime > 0.0f)
+        {
+            Want = OneShotClip;
+        }
+        else
         {
             OneShotClip.Reset();
+            OneShotTime = 0.0f;
             Current = nullptr;
             CurrentClipName.Reset();
+            bOneShotActive = false;
         }
     }
-    else
+    if (!bOneShotActive)
     {
-        if (bAiming && Sp < 60.0f)
+        if (bInAir)
+        {
+            Want = TEXT("Jump_Loop");
+            Rate = 1.0f;
+        }
+        else if (bAiming && Sp < 15.0f)
         {
             Want = TEXT("Pistol_Idle_Loop");
             Rate = 1.0f;
@@ -422,6 +459,7 @@ void FRealAvatarPose::Apply(UPoseableMeshComponent* Mesh, const AActor* Owner, f
     }
     if (CurrentClipName != Want || Current == nullptr)
     {
+        const bool bHadPose = bHasLastPose;
         CurrentClipName = Want;
         Current = Lib.Clips.Find(Want);
         if (!Current)
@@ -430,6 +468,10 @@ void FRealAvatarPose::Apply(UPoseableMeshComponent* Mesh, const AActor* Owner, f
             CurrentClipName = TEXT("Idle_Loop");
         }
         ClipTime = 0.0f;
+        if (bHadPose)
+        {
+            BlendRemaining = BlendDuration;
+        }
     }
     if (!Current)
     {
@@ -440,16 +482,50 @@ void FRealAvatarPose::Apply(UPoseableMeshComponent* Mesh, const AActor* Owner, f
     if (!Current->bLoop)
     {
         const float Length = static_cast<float>(Current->Frames) / FMath::Max(1.0f, Lib.Fps);
-        if (OneShotTime > 0.0f)
-        {
-            ClipTime = FMath::Min(ClipTime, Length * 0.999f);
-        }
-        else if (ClipTime > Length)
-        {
-            ClipTime = Length * 0.999f;
-        }
+        ClipTime = FMath::Min(ClipTime, Length * 0.999f);
     }
-    ApplyPoseClip(Mesh, *Current, ClipTime);
+
+    // While aiming and moving, keep the walk/jog leg cycle but drive the
+    // upper body (spine/arms/head/fingers) from the pistol hold clip.
+    const FDemonAnimClip* Overlay = nullptr;
+    if (!bOneShotActive && !bInAir && bAiming && Sp > 15.0f &&
+        (CurrentClipName == TEXT("Walk_Loop") || CurrentClipName == TEXT("Jog_Fwd_Loop") ||
+         CurrentClipName == TEXT("Sprint_Loop")))
+    {
+        Overlay = Lib.Clips.Find(TEXT("Pistol_Idle_Loop"));
+    }
+    if (Overlay)
+    {
+        AimOverlayTime += Dt;
+    }
+    else
+    {
+        AimOverlayTime = 0.0f;
+    }
+
+    EvalPose(*Current, ClipTime, Overlay, AimOverlayTime);
+
+    // Cross-fade from the previous frame's pose whenever the active clip
+    // changes (idle<->walk<->jog<->sprint, one-shots and back).
+    const int32 Num = BoneOrder.Num();
+    if (bHasLastPose && BlendRemaining > 0.0f && LastRot.Num() == Num && LastPos.Num() == Num)
+    {
+        const float Alpha = 1.0f - FMath::Clamp(BlendRemaining / FMath::Max(BlendDuration, 0.01f), 0.0f, 1.0f);
+        for (int32 i = 0; i < Num; ++i)
+        {
+            WorkRot[i] = FQuat::Slerp(LastRot[i], WorkRot[i], Alpha).GetNormalized();
+            WorkPos[i] = FMath::Lerp(LastPos[i], WorkPos[i], Alpha);
+        }
+        BlendRemaining = FMath::Max(0.0f, BlendRemaining - Dt);
+    }
+    else
+    {
+        BlendRemaining = 0.0f;
+    }
+    WritePose(Mesh);
+    LastRot = WorkRot;
+    LastPos = WorkPos;
+    bHasLastPose = true;
 }
 
 // ---------------------------------------------------------------------------

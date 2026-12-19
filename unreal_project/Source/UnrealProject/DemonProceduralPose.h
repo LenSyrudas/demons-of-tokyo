@@ -33,6 +33,14 @@ struct FRealAvatarPose
     float ClipTime = 0.0f;
     FString OneShotClip;
     float OneShotTime = 0.0f;
+    float AimOverlayTime = 0.0f;
+
+    // Snapshot of the previous frame's pose used to cross-fade clip changes.
+    TArray<FQuat> LastRot;
+    TArray<FVector> LastPos;
+    float BlendRemaining = 0.0f;
+    float BlendDuration = 0.14f;
+    bool bHasLastPose = false;
 
     // Procedural fallback state (used only when the mocap library is missing).
     float Phase = 0.0f;
@@ -54,6 +62,11 @@ struct FRealAvatarPose
         ClipTime = 0.0f;
         OneShotClip.Reset();
         OneShotTime = 0.0f;
+        AimOverlayTime = 0.0f;
+        LastRot.Reset();
+        LastPos.Reset();
+        BlendRemaining = 0.0f;
+        bHasLastPose = false;
         Phase = 0.0f;
         IdleTime = 0.0f;
     }
@@ -61,9 +74,12 @@ struct FRealAvatarPose
     bool EnsureCached(UPoseableMeshComponent* Mesh);
     void SetIdleClip(const FString& ClipName) { IdleClip = ClipName; }
     void PlayOneShot(const FString& ClipName, float Duration);
-    void Apply(UPoseableMeshComponent* Mesh, const AActor* Owner, float Dt, float Speed, bool bAiming);
+    void StopOneShot();
+    void Apply(UPoseableMeshComponent* Mesh, const AActor* Owner, float Dt, float Speed, bool bAiming,
+               bool bInAir = false);
 
 private:
-    void ApplyPoseClip(UPoseableMeshComponent* Mesh, const FDemonAnimClip& Clip, float Time);
+    void EvalPose(const FDemonAnimClip& Clip, float Time, const FDemonAnimClip* Overlay, float OverlayTime);
+    void WritePose(UPoseableMeshComponent* Mesh);
     void ApplyProcedural(UPoseableMeshComponent* Mesh, const AActor* Owner, float Dt, float Speed, bool bAiming);
 };
