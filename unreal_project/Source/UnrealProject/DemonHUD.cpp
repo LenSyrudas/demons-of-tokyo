@@ -141,6 +141,13 @@ void ADemonHUD::DrawHUD()
     {
         Text(36.0f, 110.0f, GS->SideJobText, FLinearColor(1.0f, 0.62f, 0.16f, 1.0f));
     }
+    if (GS->bHasWaypoint)
+    {
+        const float WpDist = FVector2D::Distance(FVector2D(PlayerLoc.X, PlayerLoc.Y), GS->WaypointWorld);
+        const FString CleanWp = GS->WaypointName.Replace(TEXT("_"), TEXT(" ")).ToUpper();
+        Text(36.0f, 138.0f, FString::Printf(TEXT("WAYPOINT: %s  %.0f m"), *CleanWp, WpDist / 100.0f),
+             FLinearColor(0.25f, 0.9f, 1.0f, 1.0f));
+    }
 
     // ---------------- Top-right: money, XP, wanted stars ----------------
     Text(W - 36.0f, 24.0f, FString::Printf(TEXT("$%d"), C.Money),
@@ -252,6 +259,16 @@ void ADemonHUD::DrawHUD()
     if (!GS->SideJobText.IsEmpty())
     {
         Blip(GS->SideJobMarkerWorld, FLinearColor(1.0f, 0.55f, 0.1f, 1.0f), 10.0f, true);
+    }
+    if (GS->bHasWaypoint)
+    {
+        FVector2D Wp;
+        if (RadarPoint(GS->WaypointWorld, true, Wp))
+        {
+            DrawLine(CX, CY, Wp.X, Wp.Y, FLinearColor(0.2f, 0.85f, 1.0f, 0.5f), 1.5f);
+            DrawRect(FLinearColor(0.18f, 0.85f, 1.0f, 1.0f), Wp.X - 6.0f, Wp.Y - 6.0f, 12.0f, 12.0f);
+            DrawRect(FLinearColor(0.02f, 0.08f, 0.12f, 0.9f), Wp.X - 2.5f, Wp.Y - 2.5f, 5.0f, 5.0f);
+        }
     }
     for (const FVector2D& Cp : GS->ActiveCheckpoints)
     {
@@ -496,7 +513,7 @@ void ADemonHUD::DrawHUD()
     // ---------------- Bottom-centre control hint (dim) ----------------
     if (C.bShowHints && GS->MenuScreen == DemonMenu::None)
     {
-        const FString Hint = TEXT("WASD move/drive  Space jump/handbrake  RMB aim  LMB shoot/punch  Q melee  1-4/Tab weapon  R reload  F enter/carjack  E exit  B shop  J jobs  Esc pause  Drive-by: RMB aim + LMB fire");
+        const FString Hint = TEXT("WASD move/drive  Space jump/handbrake  RMB aim  LMB shoot/punch  Q melee  1-4/Tab weapon  R reload  F enter/carjack  E exit  B shop  J jobs  M map  Esc pause  Drive-by: RMB aim + LMB fire");
         Text(W * 0.5f, H - 26.0f, Hint, FLinearColor(0.65f, 0.78f, 0.95f, 0.75f), true);
     }
 
@@ -565,6 +582,21 @@ void ADemonHUD::DrawHUD()
             Title = TEXT("SIDE JOBS");
             Subtitle = FString::Printf(TEXT("COMPLETED: %d    REPEATABLE WORK - PAID ON SUCCESS"), C.SideJobsCompleted);
         }
+        else if (Screen == DemonMenu::Map)
+        {
+            Title = TEXT("CITY MAP");
+            int32 OpenDistricts = 0;
+            for (const FDemonChapter& Chap : C.Chapters)
+            {
+                if (Chap.Id <= C.UnlockedChapter)
+                {
+                    ++OpenDistricts;
+                }
+            }
+            Subtitle = FString::Printf(TEXT("WORLD %.2f x %.2f KM    DISTRICTS %d/%d OPEN    TRANSIT $%d"),
+                                       DemonWorld::MapSizeKm, DemonWorld::MapSizeKm, OpenDistricts,
+                                       C.Chapters.Num(), DemonWorld::FastTravelCost);
+        }
         MText(W * 0.5f, P.Y + 18.0f, Title, FLinearColor(1.0f, 0.84f, 0.22f, 1.0f), 1.9f, true);
         MText(W * 0.5f, P.Y + 76.0f, Subtitle, FLinearColor(0.72f, 0.80f, 0.92f, 0.95f), 0.88f, true);
         DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.55f), P.X + 36.0f, P.Y + 108.0f, P.W - 72.0f, 1.5f);
@@ -573,7 +605,7 @@ void ADemonHUD::DrawHUD()
         TArray<FString> Values;
         if (Screen == DemonMenu::Pause)
         {
-            Labels = {TEXT("RESUME"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("BLACK MARKET"), TEXT("SIDE JOBS"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
+            Labels = {TEXT("RESUME"), TEXT("CITY MAP"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("BLACK MARKET"), TEXT("SIDE JOBS"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
             Values.Init(FString(), Labels.Num());
         }
         else if (Screen == DemonMenu::Settings)
@@ -599,6 +631,7 @@ void ADemonHUD::DrawHUD()
                 TEXT("F / E          Enter or carjack / leave vehicle"),
                 TEXT("B / Pause      Black Market shop / pause menu"),
                 TEXT("J / Pause      Side Jobs (taxi, courier, race, hit, rampage)"),
+                TEXT("M / Pause      City map - waypoint + fast travel ($150)"),
                 TEXT("Esc / P        Pause menu    F near mission: interact"),
                 TEXT("Drive-by       RMB aim + LMB fire, 1-4/Tab weapons, R reload"),
             };
@@ -638,6 +671,156 @@ void ADemonHUD::DrawHUD()
             Values.Add(FString());
         }
 
+        if (Screen == DemonMenu::Map)
+        {
+            // Left: district selection rows. Right: metro map square + legend.
+            const float LX = P.X + 36.0f;
+            const float LY = P.Y + 132.0f;
+            const float LW = 300.0f;
+            const float RowH = 48.0f;
+            for (int32 i = 0; i < DemonMenu::MapDistrictCount; ++i)
+            {
+                const FDemonChapter* D = C.Chapters.IsValidIndex(i) ? &C.Chapters[i] : nullptr;
+                const bool bOpen = D && D->Id <= C.UnlockedChapter;
+                const bool bSel = GS->MenuIndex == i;
+                const bool bWp = GS->bHasWaypoint && D && GS->WaypointName == D->Name;
+                const float RY = LY + i * RowH;
+                DrawRect(bSel ? FLinearColor(0.95f, 0.72f, 0.15f, 0.26f) : FLinearColor(0.065f, 0.085f, 0.13f, 0.82f),
+                         LX, RY, LW, RowH - 6.0f);
+                if (bSel)
+                {
+                    DrawRect(FLinearColor(1.0f, 0.80f, 0.20f, 0.98f), LX, RY, 5.0f, RowH - 6.0f);
+                }
+                else
+                {
+                    DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.28f), LX, RY, LW, 1.0f);
+                }
+                const FString DName = D ? D->Name.Replace(TEXT("_"), TEXT(" ")).ToUpper() : FString(TEXT("UNKNOWN"));
+                MText(LX + 16.0f, RY + 10.0f, FString::Printf(TEXT("%d  %s"), i + 1, *DName),
+                      bSel ? FLinearColor(1.0f, 0.95f, 0.78f, 1.0f)
+                           : (bOpen ? FLinearColor(0.84f, 0.89f, 0.96f, 0.96f) : FLinearColor(0.48f, 0.52f, 0.6f, 0.85f)),
+                      0.78f);
+                const TCHAR* Tag = !bOpen ? TEXT("LOCKED") : (bWp ? TEXT("WAYPOINT") : TEXT("OPEN"));
+                MText(LX + LW - 12.0f, RY + 13.0f, Tag,
+                      !bOpen ? FLinearColor(0.55f, 0.56f, 0.6f, 0.9f)
+                             : (bWp ? FLinearColor(0.25f, 0.9f, 1.0f, 0.98f) : FLinearColor(0.42f, 0.85f, 0.58f, 0.95f)),
+                      0.60f, false, true);
+            }
+
+            const float MX = LX + LW + 24.0f;
+            const float MY = LY;
+            const float MS = FMath::Min(P.H - 132.0f - 88.0f, P.W - 72.0f - LW - 24.0f - 150.0f);
+            const float RangeKm = 4.6f;
+            DrawRect(FLinearColor(0.02f, 0.032f, 0.055f, 0.98f), MX, MY, MS, MS);
+            DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.65f), MX, MY, MS, 1.5f);
+            DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.65f), MX, MY + MS - 1.5f, MS, 1.5f);
+            DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.65f), MX, MY, 1.5f, MS);
+            DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.65f), MX + MS - 1.5f, MY, 1.5f, MS);
+            auto MapPoint = [&](const FVector2D& WorldCm) -> FVector2D
+            {
+                const float Kx = WorldCm.X / DemonWorld::CmPerKm;
+                const float Ky = WorldCm.Y / DemonWorld::CmPerKm;
+                return FVector2D(MX + MS * 0.5f + (Kx / RangeKm) * MS * 0.5f,
+                                 MY + MS * 0.5f - (Ky / RangeKm) * MS * 0.5f);
+            };
+            for (int32 G = -4; G <= 4; ++G)
+            {
+                const float GP = MS * 0.5f * ((float)G / RangeKm);
+                const FLinearColor GridCol = G == 0 ? FLinearColor(0.25f, 0.45f, 0.65f, 0.35f)
+                                                    : FLinearColor(0.22f, 0.30f, 0.42f, 0.22f);
+                DrawLine(MX + MS * 0.5f + GP, MY, MX + MS * 0.5f + GP, MY + MS, GridCol, 1.0f);
+                DrawLine(MX, MY + MS * 0.5f + GP, MX + MS, MY + MS * 0.5f + GP, GridCol, 1.0f);
+            }
+
+            // District zones (selected = gold border, waypoint = cyan border).
+            for (int32 i = 0; i < DemonMenu::MapDistrictCount; ++i)
+            {
+                const FDemonChapter* D = C.Chapters.IsValidIndex(i) ? &C.Chapters[i] : nullptr;
+                if (!D)
+                {
+                    continue;
+                }
+                const bool bOpen = D->Id <= C.UnlockedChapter;
+                const bool bSel = GS->MenuIndex == i;
+                const bool bWp = GS->bHasWaypoint && GS->WaypointName == D->Name;
+                const FVector2D ZC = MapPoint(D->ZoneKm * DemonWorld::CmPerKm);
+                const float Half = (0.58f / RangeKm) * MS * 0.5f;
+                DrawRect(bOpen ? FLinearColor(0.10f, 0.22f, 0.36f, 0.88f) : FLinearColor(0.10f, 0.11f, 0.14f, 0.88f),
+                         ZC.X - Half, ZC.Y - Half, Half * 2.0f, Half * 2.0f);
+                const FLinearColor Edge = bSel ? FLinearColor(1.0f, 0.80f, 0.20f, 1.0f)
+                                               : (bWp ? FLinearColor(0.25f, 0.9f, 1.0f, 1.0f)
+                                                      : FLinearColor(0.25f, 0.45f, 0.62f, 0.7f));
+                const float ET = bSel ? 2.5f : 1.5f;
+                DrawRect(Edge, ZC.X - Half, ZC.Y - Half, Half * 2.0f, ET);
+                DrawRect(Edge, ZC.X - Half, ZC.Y + Half - ET, Half * 2.0f, ET);
+                DrawRect(Edge, ZC.X - Half, ZC.Y - Half, ET, Half * 2.0f);
+                DrawRect(Edge, ZC.X + Half - ET, ZC.Y - Half, ET, Half * 2.0f);
+                const FString DName = D->Name.Replace(TEXT("_"), TEXT(" ")).ToUpper();
+                MText(ZC.X, ZC.Y + Half + 4.0f, DName,
+                      bOpen ? FLinearColor(0.88f, 0.92f, 0.98f, 0.95f) : FLinearColor(0.5f, 0.52f, 0.58f, 0.85f),
+                      0.55f, true);
+            }
+
+            // Waypoint route line from the player, then markers.
+            const FVector2D Player2D(PlayerLoc.X, PlayerLoc.Y);
+            const FVector2D PlayerMp = MapPoint(Player2D);
+            if (GS->bHasWaypoint)
+            {
+                const FVector2D WpMp = MapPoint(GS->WaypointWorld);
+                DrawLine(PlayerMp.X, PlayerMp.Y, WpMp.X, WpMp.Y, FLinearColor(0.2f, 0.85f, 1.0f, 0.55f), 2.0f);
+            }
+            for (const FVector2D& Mk : GS->MinimapMarkers)
+            {
+                const FVector2D P2 = MapPoint(Mk);
+                if (P2.X >= MX && P2.X <= MX + MS && P2.Y >= MY && P2.Y <= MY + MS)
+                {
+                    DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 0.7f), P2.X - 2.0f, P2.Y - 2.0f, 4.0f, 4.0f);
+                }
+            }
+            if (!GS->ActiveMarkerWorld.IsNearlyZero())
+            {
+                const FVector2D MP = MapPoint(GS->ActiveMarkerWorld);
+                DrawRect(FLinearColor(1.0f, 0.85f, 0.08f, 1.0f), MP.X - 4.5f, MP.Y - 4.5f, 9.0f, 9.0f);
+                MText(MP.X + 7.0f, MP.Y - 7.0f, TEXT("M"), FLinearColor(1.0f, 0.85f, 0.08f, 1.0f), 0.55f);
+            }
+            if (!GS->SideJobText.IsEmpty())
+            {
+                const FVector2D SP = MapPoint(GS->SideJobMarkerWorld);
+                DrawRect(FLinearColor(1.0f, 0.55f, 0.1f, 1.0f), SP.X - 4.5f, SP.Y - 4.5f, 9.0f, 9.0f);
+                MText(SP.X + 7.0f, SP.Y - 7.0f, TEXT("S"), FLinearColor(1.0f, 0.55f, 0.1f, 1.0f), 0.55f);
+            }
+            if (GS->bHasWaypoint)
+            {
+                const FVector2D WP = MapPoint(GS->WaypointWorld);
+                DrawRect(FLinearColor(0.25f, 0.9f, 1.0f, 1.0f), WP.X - 6.0f, WP.Y - 6.0f, 12.0f, 12.0f);
+                DrawRect(FLinearColor(0.02f, 0.08f, 0.12f, 0.95f), WP.X - 2.5f, WP.Y - 2.5f, 5.0f, 5.0f);
+            }
+            DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.85f), PlayerMp.X - 6.0f, PlayerMp.Y - 6.0f, 12.0f, 12.0f);
+            DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f), PlayerMp.X - 4.0f, PlayerMp.Y - 4.0f, 8.0f, 8.0f);
+            MText(PlayerMp.X + 8.0f, PlayerMp.Y - 8.0f, TEXT("YOU"), FLinearColor(1.0f, 1.0f, 1.0f, 1.0f), 0.55f);
+
+            // Legend column to the right of the map.
+            const float LegX = MX + MS + 14.0f;
+            float LegY = MY + 8.0f;
+            auto Legend = [&](const FLinearColor& Col, const TCHAR* Label)
+            {
+                DrawRect(Col, LegX, LegY + 4.0f, 10.0f, 10.0f);
+                MText(LegX + 17.0f, LegY, Label, FLinearColor(0.80f, 0.86f, 0.94f, 0.95f), 0.58f);
+                LegY += 27.0f;
+            };
+            Legend(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f), TEXT("YOU"));
+            Legend(FLinearColor(1.0f, 0.85f, 0.08f, 1.0f), TEXT("MISSION"));
+            Legend(FLinearColor(1.0f, 0.55f, 0.1f, 1.0f), TEXT("SIDE JOB"));
+            Legend(FLinearColor(0.25f, 0.9f, 1.0f, 1.0f), TEXT("WAYPOINT"));
+            Legend(FLinearColor(0.10f, 0.22f, 0.36f, 1.0f), TEXT("OPEN"));
+            Legend(FLinearColor(0.16f, 0.17f, 0.2f, 1.0f), TEXT("LOCKED"));
+            LegY += 8.0f;
+            MText(LegX, LegY, TEXT("N ^"), FLinearColor(0.55f, 0.75f, 0.9f, 0.9f), 0.62f);
+            LegY += 24.0f;
+            MText(LegX, LegY, FString::Printf(TEXT("TRANSIT $%d"), DemonWorld::FastTravelCost), FLinearColor(1.0f, 0.78f, 0.25f, 0.95f), 0.62f);
+        }
+        if (Screen != DemonMenu::Map)
+        {
         for (int32 i = 0; i < Items; ++i)
         {
             const DemonMenu::FRect R = DemonMenu::ItemRect(W, H, Screen, i);
@@ -675,14 +858,17 @@ void ADemonHUD::DrawHUD()
                       ValueScale, false, true);
             }
         }
+        }
 
         const FString Footer = (Screen == DemonMenu::Pause)
             ? TEXT("W/S or Mouse: Select    Enter / Click: Confirm    Esc / P: Resume")
-            : (Screen == DemonMenu::Shop
-                   ? TEXT("W/S or Mouse: Select    Enter / Click: Buy    Esc or B: Back")
-                   : (Screen == DemonMenu::SideJobs
-                          ? TEXT("W/S or Mouse: Select    Enter / Click: Start Job    Esc or J: Back")
-                          : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back")));
+            : (Screen == DemonMenu::Map
+                   ? TEXT("W/S or A/D: Select District    Enter: Set / Clear Waypoint    T: Fast Travel ($150)    M: Close    Esc: Back")
+                   : (Screen == DemonMenu::Shop
+                          ? TEXT("W/S or Mouse: Select    Enter / Click: Buy    Esc or B: Back")
+                          : (Screen == DemonMenu::SideJobs
+                                 ? TEXT("W/S or Mouse: Select    Enter / Click: Start Job    Esc or J: Back")
+                                 : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back"))));
         MText(W * 0.5f, P.Y + P.H - 44.0f, Footer, FLinearColor(0.62f, 0.72f, 0.86f, 0.9f), 0.72f, true);
 
         if (!GS->MenuNotice.IsEmpty() && World->GetRealTimeSeconds() < GS->MenuNoticeUntil)
@@ -691,10 +877,12 @@ void ADemonHUD::DrawHUD()
             const float Alpha = FMath::Clamp(Left / 0.5f, 0.0f, 1.0f);
             const bool bFailed = GS->MenuNotice.Contains(TEXT("FAILED")) || GS->MenuNotice.Contains(TEXT("NOT ENOUGH")) ||
                                  GS->MenuNotice.Contains(TEXT("ALREADY")) || GS->MenuNotice.Contains(TEXT("MAXED")) ||
-                                 GS->MenuNotice.Contains(TEXT("REQUIRED"));
-            MText(W * 0.5f, P.Y + P.H + 16.0f, GS->MenuNotice,
+                                 GS->MenuNotice.Contains(TEXT("REQUIRED")) || GS->MenuNotice.Contains(TEXT("LOCKED")) ||
+                                 GS->MenuNotice.Contains(TEXT("BLOCKED")) || GS->MenuNotice.Contains(TEXT("CAN NOT"));
+            const float NoticeY = Screen == DemonMenu::Map ? P.Y + P.H - 70.0f : P.Y + P.H + 16.0f;
+            MText(W * 0.5f, NoticeY, GS->MenuNotice,
                   bFailed ? FLinearColor(1.0f, 0.35f, 0.3f, Alpha) : FLinearColor(0.32f, 1.0f, 0.52f, Alpha),
-                  1.05f, true);
+                  Screen == DemonMenu::Map ? 0.88f : 1.05f, true);
         }
     }
 }

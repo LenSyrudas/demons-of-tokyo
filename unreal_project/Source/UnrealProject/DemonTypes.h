@@ -14,6 +14,8 @@ namespace DemonWorld
     constexpr float MapSizeKm = 20.97152f;
     constexpr float HalfMapCm = 1048576.0f;
     constexpr float CmPerKm = 100000.0f;
+    constexpr int32 FastTravelCost = 150;   // Tokyo Metro fare per district jump
+    constexpr int32 DistrictCount = 8;
 }
 
 enum class EDemonBehavior : uint8

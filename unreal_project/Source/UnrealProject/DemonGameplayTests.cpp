@@ -82,6 +82,22 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("campaign includes deliver_vehicle missions"), bDeliver);
         TestTrue(TEXT("campaign includes gather_intel missions"), bGather);
     }
+    // World traversal: eight districts with distinct centres inside the max map.
+    {
+        TestEqual(TEXT("campaign has eight districts"), C.Chapters.Num(), DemonWorld::DistrictCount);
+        TestTrue(TEXT("world map remains the 20.97 km maximum"), FMath::IsNearlyEqual(DemonWorld::MapSizeKm, 20.97152f, 0.001f));
+        TSet<FString> Centres;
+        bool bAllInBounds = true;
+        for (const FDemonChapter& Ch : C.Chapters)
+        {
+            Centres.Add(FString::Printf(TEXT("%.1f,%.1f"), Ch.ZoneKm.X, Ch.ZoneKm.Y));
+            bAllInBounds = bAllInBounds && FMath::Abs(Ch.ZoneKm.X) * DemonWorld::CmPerKm < DemonWorld::HalfMapCm &&
+                           FMath::Abs(Ch.ZoneKm.Y) * DemonWorld::CmPerKm < DemonWorld::HalfMapCm;
+        }
+        TestEqual(TEXT("every district has a unique map centre"), Centres.Num(), 8);
+        TestTrue(TEXT("district centres are inside the world bounds"), bAllInBounds);
+        TestTrue(TEXT("fast-travel fare is positive"), DemonWorld::FastTravelCost > 0);
+    }
 
     // Persistence round trip (Saved/DemonsSave.json format)
     {

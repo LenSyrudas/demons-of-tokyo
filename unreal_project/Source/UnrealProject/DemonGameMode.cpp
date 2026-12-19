@@ -164,6 +164,12 @@ void ADemonGameMode::BeginPlay()
         SideJobTestTimer = 2.5f;
         UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB TEST: armed"));
     }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_TRAVEL_TEST")).Len() > 0)
+    {
+        TravelTestPhase = 1;    // headless map / fast-travel self-test
+        TravelTestTimer = 2.5f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON TRAVEL TEST: armed"));
+    }
 }
 
 void ADemonGameMode::BuildNavGrid()
@@ -925,6 +931,10 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     if (SideJobTestPhase > 0)
     {
         DriveSideJobTest(Player, PC, DeltaSeconds);
+    }
+    if (TravelTestPhase > 0)
+    {
+        DriveTravelTest(Player, PC, DeltaSeconds);
     }
 
     const int32 Kills = KillsThisTick;
@@ -2643,6 +2653,244 @@ void ADemonGameMode::DriveSideJobTest(APawn* Player, APlayerController* PC, floa
     }
 }
 
+bool ADemonGameMode::ToggleWaypointDistrict(int32 DistrictIndex, FString& OutMessage)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || !GS->Campaign.Chapters.IsValidIndex(DistrictIndex))
+    {
+        OutMessage = TEXT("UNKNOWN DISTRICT");
+        return false;
+    }
+    const FDemonChapter& Ch = GS->Campaign.Chapters[DistrictIndex];
+    const FString Clean = Ch.Name.Replace(TEXT("_"), TEXT(" ")).ToUpper();
+    const FVector2D Center = Ch.ZoneKm * DemonWorld::CmPerKm;
+    if (GS->bHasWaypoint && GS->WaypointName == Ch.Name)
+    {
+        GS->bHasWaypoint = false;
+        GS->WaypointWorld = FVector2D(0.0f, 0.0f);
+        GS->WaypointName.Reset();
+        OutMessage = FString::Printf(TEXT("WAYPOINT CLEARED: %s"), *Clean);
+        UE_LOG(LogTemp, Display, TEXT("DEMON MAP: waypoint cleared district=%d name=%s"), DistrictIndex + 1, *Ch.Name);
+        return true;
+    }
+    GS->bHasWaypoint = true;
+    GS->WaypointWorld = Center;
+    GS->WaypointName = Ch.Name;
+    OutMessage = FString::Printf(TEXT("WAYPOINT SET: %s"), *Clean);
+    UE_LOG(LogTemp, Display, TEXT("DEMON MAP: waypoint set district=%d name=%s at (%.0f, %.0f)"),
+           DistrictIndex + 1, *Ch.Name, Center.X, Center.Y);
+    return true;
+}
+
+bool ADemonGameMode::TryFastTravelDistrict(int32 DistrictIndex, APlayerController* PC, FString& OutMessage)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    UWorld* World = GetWorld();
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (!GS || !World || !Pawn || !GS->Campaign.Chapters.IsValidIndex(DistrictIndex))
+    {
+        OutMessage = TEXT("CAN NOT TRAVEL RIGHT NOW");
+        return false;
+    }
+    const FDemonChapter& Ch = GS->Campaign.Chapters[DistrictIndex];
+    const FString Clean = Ch.Name.Replace(TEXT("_"), TEXT(" ")).ToUpper();
+    if (Ch.Id > GS->Campaign.UnlockedChapter)
+    {
+        OutMessage = FString::Printf(TEXT("DISTRICT LOCKED: %s"), *Clean);
+        return false;
+    }
+    if (ActiveSideJob != DemonSideJob::None)
+    {
+        OutMessage = TEXT("SIDE JOB ACTIVE - FAST TRAVEL BLOCKED");
+        return false;
+    }
+    if (GS->Campaign.WantedLevel > 0)
+    {
+        OutMessage = TEXT("HEAT ACTIVE - FAST TRAVEL BLOCKED");
+        return false;
+    }
+    const FVector2D Dest = Ch.ZoneKm * DemonWorld::CmPerKm;
+    const FVector PL = Pawn->GetActorLocation();
+    if (FVector2D::Distance(FVector2D(PL.X, PL.Y), Dest) < 25000.0f)
+    {
+        OutMessage = FString::Printf(TEXT("ALREADY IN %s"), *Clean);
+        return false;
+    }
+    const int32 Cost = DemonWorld::FastTravelCost;
+    if (GS->Campaign.Money < Cost)
+    {
+        OutMessage = FString::Printf(TEXT("NOT ENOUGH CASH - TRANSIT NEEDS $%d"), Cost);
+        return false;
+    }
+
+    if (GS->MenuScreen != DemonMenu::None)
+    {
+        ClosePauseMenu(PC);
+    }
+    bool bVehicle = false;
+    if (ADemonCar* Car = Cast<ADemonCar>(Pawn))
+    {
+        Car->State.Speed = 0.0f;
+        Car->State.Pos = FVector2D(Dest.X, Dest.Y);
+        Car->SetActorLocation(FVector(Dest.X, Dest.Y, 52.0f), false, nullptr, ETeleportType::TeleportPhysics);
+        Car->SetActorRotation(FRotator::ZeroRotator);
+        if (Car->Driver)
+        {
+            Car->Driver->GetCharacterMovement()->StopMovementImmediately();
+        }
+        PC->SetControlRotation(FRotator::ZeroRotator);
+        bVehicle = true;
+    }
+    else if (ADemonCharacter* ChPawn = Cast<ADemonCharacter>(Pawn))
+    {
+        ChPawn->GetCharacterMovement()->StopMovementImmediately();
+        ChPawn->SetActorLocation(FVector(Dest.X, Dest.Y, 110.0f), false, nullptr, ETeleportType::TeleportPhysics);
+        PC->SetControlRotation(FRotator::ZeroRotator);
+    }
+    else
+    {
+        OutMessage = TEXT("CAN NOT TRAVEL RIGHT NOW");
+        return false;
+    }
+
+    GS->Campaign.Money -= Cost;
+    UpdateZoneStreaming(0.0f, FVector(Dest.X, Dest.Y, 110.0f));
+    if (ADemonCharacter* SyncCh = GetShopCharacter(PC))
+    {
+        SyncProgression(SyncCh, GS);
+    }
+    const bool bSaved = GS->SaveCampaign();
+    GS->ShowBanner(FString::Printf(TEXT("FAST TRAVEL: %s   -$%d"), *Clean, Cost), 0, 2.8f);
+    DemonAudio::Play(this, TEXT("SW_MissionPass"), 0.55f, 1.3f);
+    OutMessage = FString::Printf(TEXT("ARRIVED: %s (-$%d)"), *Clean, Cost);
+    UE_LOG(LogTemp, Display,
+           TEXT("DEMON TRAVEL: fast-travel district=%d name=%s cost=%d money=%d pos=(%.0f, %.0f) vehicle=%d saved=%d"),
+           Ch.Id, *Ch.Name, Cost, GS->Campaign.Money, Dest.X, Dest.Y, bVehicle ? 1 : 0, bSaved ? 1 : 0);
+    return true;
+}
+
+void ADemonGameMode::DriveTravelTest(APawn* Player, APlayerController* PC, float Dt)
+{
+    if (TravelTestPhase == 1)
+    {
+        TravelTestTimer -= Dt;
+        if (TravelTestTimer > 0.0f)
+        {
+            return;
+        }
+        ADemonGameState* GS = GetGameState<ADemonGameState>();
+        int32 Checks = 0;
+        FString Fail;
+        auto Check = [&](bool bCond, const TCHAR* Desc)
+        {
+            ++Checks;
+            if (!bCond)
+            {
+                if (Fail.IsEmpty())
+                {
+                    Fail = Desc;
+                }
+                UE_LOG(LogTemp, Error, TEXT("DEMON TRAVEL TEST: check failed: %s"), Desc);
+            }
+        };
+        ADemonCharacter* Ch = Cast<ADemonCharacter>(Player);
+        Check(GS != nullptr && PC != nullptr && Player != nullptr && Ch != nullptr, TEXT("test state and player"));
+        if (GS && PC && Player && Ch)
+        {
+            const int32 Money0 = GS->Campaign.Money;
+            FString Msg;
+            const FVector2D Start2D(Player->GetActorLocation().X, Player->GetActorLocation().Y);
+            Check(GS->Campaign.Chapters.Num() == 8, TEXT("eight districts loaded"));
+            Check(ToggleWaypointDistrict(1, Msg), TEXT("waypoint set"));
+            Check(GS->bHasWaypoint, TEXT("waypoint active"));
+            Check(GS->Campaign.Chapters.IsValidIndex(1) &&
+                  GS->WaypointName == GS->Campaign.Chapters[1].Name, TEXT("waypoint stores district name"));
+            Check(GS->Campaign.Chapters.IsValidIndex(1) &&
+                  FVector2D::Distance(GS->WaypointWorld, GS->Campaign.Chapters[1].ZoneKm * DemonWorld::CmPerKm) < 100.0f,
+                  TEXT("waypoint at district centre"));
+
+            GS->Campaign.UnlockedChapter = 1;
+            GS->Campaign.WantedLevel = 0;
+            Check(!TryFastTravelDistrict(1, PC, Msg), TEXT("locked district rejects travel"));
+            Check(GS->Campaign.Money == Money0, TEXT("locked rejection is free"));
+
+            GS->Campaign.UnlockedChapter = 8;
+            GS->Campaign.WantedLevel = 2;
+            Check(!TryFastTravelDistrict(1, PC, Msg), TEXT("wanted level blocks travel"));
+            Check(GS->Campaign.Money == Money0, TEXT("wanted rejection is free"));
+            GS->Campaign.WantedLevel = 0;
+
+            Check(StartSideJob(DemonSideJob::Courier, PC), TEXT("start side job for travel block"));
+            Check(!TryFastTravelDistrict(1, PC, Msg), TEXT("active side job blocks travel"));
+            Check(GS->Campaign.Money == Money0, TEXT("side job rejection is free"));
+            FailSideJob(TEXT("travel test cleanup"));
+            Check(ActiveSideJob == DemonSideJob::None && GS->SideJobText.IsEmpty(), TEXT("side job cleaned up"));
+
+            GS->Campaign.Money = 50;
+            Check(!TryFastTravelDistrict(1, PC, Msg), TEXT("insufficient cash rejects travel"));
+            Check(GS->Campaign.Money == 50, TEXT("cash rejection does not charge"));
+            GS->Campaign.Money = Money0;
+
+            Check(!TryFastTravelDistrict(0, PC, Msg), TEXT("current district rejects travel"));
+
+            const FVector2D Dest2 = GS->Campaign.Chapters[1].ZoneKm * DemonWorld::CmPerKm;
+            Check(TryFastTravelDistrict(1, PC, Msg), TEXT("fast travel on foot succeeds"));
+            const FVector PL2 = Player->GetActorLocation();
+            Check(FVector2D::Distance(FVector2D(PL2.X, PL2.Y), Dest2) < 250.0f, TEXT("character teleports to district 2"));
+            Check(FVector2D::Distance(FVector2D(PL2.X, PL2.Y), Start2D) > 100000.0f, TEXT("fast travel moves across the city"));
+            Check(GS->Campaign.Money == Money0 - DemonWorld::FastTravelCost, TEXT("on-foot travel charges once"));
+
+            Check(ToggleWaypointDistrict(1, Msg), TEXT("waypoint toggle clears"));
+            Check(!GS->bHasWaypoint && GS->WaypointName.IsEmpty(), TEXT("waypoint cleared state"));
+
+            const FVector Near = Player->GetActorLocation();
+            if (FirstCar && !FirstCar->Driver)
+            {
+                FirstCar->SetActorLocation(FVector(Near.X + 300.0f, Near.Y, 60.0f), false, nullptr, ETeleportType::TeleportPhysics);
+                FirstCar->EnterVehicle(Ch);
+                PC->Possess(FirstCar);
+            }
+            Check(Cast<ADemonCar>(PC->GetPawn()) != nullptr, TEXT("entered vehicle for travel"));
+            const int32 MoneyBeforeCar = GS->Campaign.Money;
+            const FVector2D Dest3 = GS->Campaign.Chapters[2].ZoneKm * DemonWorld::CmPerKm;
+            Check(TryFastTravelDistrict(2, PC, Msg), TEXT("fast travel in vehicle succeeds"));
+            ADemonCar* Car = Cast<ADemonCar>(PC->GetPawn());
+            Check(Car && FVector2D::Distance(FVector2D(Car->GetActorLocation().X, Car->GetActorLocation().Y), Dest3) < 300.0f,
+                  TEXT("vehicle teleports to district 3"));
+            Check(Car && Car->State.Speed == 0.0f, TEXT("arriving vehicle speed reset"));
+            Check(GS->Campaign.Money == MoneyBeforeCar - DemonWorld::FastTravelCost, TEXT("vehicle travel charges once"));
+
+            FDemonCampaign Reload;
+            Reload.LoadChapters();
+            bool bUsedBackup = false;
+            bool bPrimaryCorrupt = false;
+            const bool bReload = LoadDemonFromFile(ADemonGameState::DefaultSavePath(), Reload, &bUsedBackup, &bPrimaryCorrupt);
+            Check(bReload && !bUsedBackup && !bPrimaryCorrupt, TEXT("travel save reloads cleanly"));
+            Check(Reload.Money == GS->Campaign.Money, TEXT("travel cash persisted"));
+            Check(Reload.UnlockedChapter == 8, TEXT("unlocked districts persisted"));
+        }
+        const bool bPass = Fail.IsEmpty();
+        UE_LOG(LogTemp, Display,
+               TEXT("DEMON TRAVEL TEST: %s checks=%d money=%d unlocked=%d vehicle=%d saved_money=%d waypoint_cleared=%d"),
+               bPass ? TEXT("PASS") : TEXT("FAIL"), Checks,
+               GS ? GS->Campaign.Money : -1, GS ? GS->Campaign.UnlockedChapter : -1,
+               (PC && Cast<ADemonCar>(PC->GetPawn())) ? 1 : 0,
+               GS ? GS->Campaign.Money : -1, GS ? (GS->bHasWaypoint ? 0 : 1) : -1);
+        TravelTestPhase = 4;
+        TravelTestTimer = 1.0f;
+        return;
+    }
+    if (TravelTestPhase == 4)
+    {
+        TravelTestTimer -= Dt;
+        if (TravelTestTimer <= 0.0f)
+        {
+            TravelTestPhase = 0;
+            FPlatformMisc::RequestExit(false);
+        }
+    }
+}
+
 void ADemonGameMode::OpenPauseMenu(APlayerController* PC)
 {
     ADemonGameState* GS = GetGameState<ADemonGameState>();
@@ -2716,7 +2964,8 @@ void ADemonGameMode::SetMenuScreen(APlayerController* PC, int32 Screen)
     const TCHAR* ScreenName = Screen == DemonMenu::Settings ? TEXT("settings")
                                : (Screen == DemonMenu::Controls ? TEXT("controls")
                                : (Screen == DemonMenu::Shop ? TEXT("shop")
-                               : (Screen == DemonMenu::SideJobs ? TEXT("sidejobs") : TEXT("pause"))));
+                               : (Screen == DemonMenu::SideJobs ? TEXT("sidejobs")
+                               : (Screen == DemonMenu::Map ? TEXT("map") : TEXT("pause")))));
     UE_LOG(LogTemp, Display, TEXT("DEMON MENU: screen=%s"), ScreenName);
 }
 
@@ -2779,20 +3028,25 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
             ClosePauseMenu(PC);
             break;
         case 1:
-            SetMenuScreen(PC, DemonMenu::Settings);
+            SetMenuScreen(PC, DemonMenu::Map);
+            GS->MenuIndex = FMath::Clamp(GS->Campaign.CurrentChapter - 1, 0, DemonMenu::MapDistrictCount - 1);
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.15f);
             break;
         case 2:
-            SetMenuScreen(PC, DemonMenu::Controls);
+            SetMenuScreen(PC, DemonMenu::Settings);
             break;
         case 3:
+            SetMenuScreen(PC, DemonMenu::Controls);
+            break;
+        case 4:
             SetMenuScreen(PC, DemonMenu::Shop);
             DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.15f);
             break;
-        case 4:
+        case 5:
             SetMenuScreen(PC, DemonMenu::SideJobs);
             DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.1f);
             break;
-        case 5:
+        case 6:
             {
                 if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
                 {
@@ -2804,7 +3058,7 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
                 DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.2f);
             }
             break;
-        case 6:
+        case 7:
             {
                 // Production hardening: persist free-roam progress before exit and
                 // refuse to quit if the save cannot be written, so quitting never
@@ -2836,7 +3090,7 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
         if (GS->MenuIndex >= DemonShop::Back)
         {
             SetMenuScreen(PC, DemonMenu::Pause);
-            GS->MenuIndex = 3;
+            GS->MenuIndex = 4;
         }
         else
         {
@@ -2848,7 +3102,7 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
         if (GS->MenuIndex >= DemonMenu::SideJobsItemCount - 1)
         {
             SetMenuScreen(PC, DemonMenu::Pause);
-            GS->MenuIndex = 4;
+            GS->MenuIndex = 5;
         }
         else
         {
@@ -2860,6 +3114,13 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
                 UE_LOG(LogTemp, Warning, TEXT("DEMON SIDEJOB: failed to start kind=%d"), Kind);
             }
         }
+    }
+    else if (GS->MenuScreen == DemonMenu::Map)
+    {
+        FString Msg;
+        ToggleWaypointDistrict(GS->MenuIndex, Msg);
+        GS->ShowMenuNotice(Msg, NowReal);
+        DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.15f);
     }
     else if (GS->MenuScreen == DemonMenu::Settings)
     {
@@ -2910,6 +3171,8 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     const bool bKeyEsc = MenuKeyJustPressed(PC, EKeys::Escape);
     const bool bKeyB = MenuKeyJustPressed(PC, EKeys::B);
     const bool bKeyJ = MenuKeyJustPressed(PC, EKeys::J);
+    const bool bKeyM = MenuKeyJustPressed(PC, EKeys::M);
+    const bool bKeyT = MenuKeyJustPressed(PC, EKeys::T);
     const bool bKeyW = MenuKeyJustPressed(PC, EKeys::W);
     const bool bKeyUp = MenuKeyJustPressed(PC, EKeys::Up);
     const bool bKeyS = MenuKeyJustPressed(PC, EKeys::S);
@@ -2940,6 +3203,14 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
             UE_LOG(LogTemp, Display, TEXT("DEMON MENU: side jobs hotkey opened screen=sidejobs"));
             return;
         }
+        if (bKeyM)
+        {
+            OpenPauseMenu(PC);
+            SetMenuScreen(PC, DemonMenu::Map);
+            GS->MenuIndex = FMath::Clamp(GS->Campaign.CurrentChapter - 1, 0, DemonMenu::MapDistrictCount - 1);
+            UE_LOG(LogTemp, Display, TEXT("DEMON MENU: map hotkey opened screen=map index=%d"), GS->MenuIndex);
+            return;
+        }
         if (bPausePressed)
         {
             OpenPauseMenu(PC);
@@ -2963,9 +3234,10 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
                 GS->SaveCampaign();
                 GS->bSettingsDirty = false;
             }
-            const int32 ReturnIndex = GS->MenuScreen == DemonMenu::Settings ? 1
-                                       : (GS->MenuScreen == DemonMenu::Controls ? 2
-                                       : (GS->MenuScreen == DemonMenu::Shop ? 3 : 4));
+            const int32 ReturnIndex = GS->MenuScreen == DemonMenu::Map ? 1
+                                       : (GS->MenuScreen == DemonMenu::Settings ? 2
+                                       : (GS->MenuScreen == DemonMenu::Controls ? 3
+                                       : (GS->MenuScreen == DemonMenu::Shop ? 4 : 5)));
             SetMenuScreen(PC, DemonMenu::Pause);
             GS->MenuIndex = ReturnIndex;
         }
@@ -2974,16 +3246,60 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     if (GS->MenuScreen == DemonMenu::Shop && bKeyB)
     {
         SetMenuScreen(PC, DemonMenu::Pause);
-        GS->MenuIndex = 3;
+        GS->MenuIndex = 4;
         return;
     }
     if (GS->MenuScreen == DemonMenu::SideJobs && bKeyJ)
     {
         SetMenuScreen(PC, DemonMenu::Pause);
-        GS->MenuIndex = 4;
+        GS->MenuIndex = 5;
+        return;
+    }
+    if (GS->MenuScreen == DemonMenu::Map && bKeyM)
+    {
+        ClosePauseMenu(PC);
         return;
     }
     const int32 Screen = GS->MenuScreen;
+    if (Screen == DemonMenu::Map)
+    {
+        int32 Delta = 0;
+        if (bKeyW || bKeyUp || bKeyA || bKeyLeft)
+        {
+            Delta = -1;
+        }
+        if (bKeyS || bKeyDown || bKeyD || bKeyRight)
+        {
+            Delta = 1;
+        }
+        if (Delta != 0)
+        {
+            const int32 CountMap = DemonMenu::MapDistrictCount;
+            GS->MenuIndex = (GS->MenuIndex + Delta + CountMap) % CountMap;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+            UE_LOG(LogTemp, Display, TEXT("DEMON MAP: selected district=%d"), GS->MenuIndex + 1);
+        }
+        if (bKeyEnter || bKeySpace)
+        {
+            ActivateMenuItem(PC);
+        }
+        if (bKeyT)
+        {
+            FString Msg;
+            const float NowReal = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0f;
+            if (TryFastTravelDistrict(GS->MenuIndex, PC, Msg))
+            {
+                UE_LOG(LogTemp, Display, TEXT("DEMON TRAVEL: hotkey ok district=%d msg=%s"), GS->MenuIndex + 1, *Msg);
+            }
+            else
+            {
+                GS->ShowMenuNotice(Msg, NowReal);
+                UE_LOG(LogTemp, Display, TEXT("DEMON TRAVEL: denied district=%d msg=%s"), GS->MenuIndex + 1, *Msg);
+                DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 0.55f);
+            }
+        }
+        return;
+    }
     const int32 Count = DemonMenu::ItemCountFor(Screen);
     if (Count <= 0)
     {

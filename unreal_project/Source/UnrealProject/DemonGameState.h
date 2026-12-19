@@ -24,6 +24,11 @@ public:
     FString SideJobText;
     FVector2D SideJobMarkerWorld = FVector2D(0.0f, 0.0f);
 
+    /** World-map waypoint (runtime only; shown on map, radar and HUD). */
+    bool bHasWaypoint = false;
+    FVector2D WaypointWorld = FVector2D(0.0f, 0.0f);
+    FString WaypointName;
+
     /** GTA-style centre-screen banner ("MISSION PASSED!", "WASTED", "BUSTED"). */
     FString BannerText;
     int32 BannerStyle = 0;   // 0 = gold, 1 = red (wasted), 2 = blue (busted)

@@ -28,6 +28,9 @@ void ADemonGameState::EnsureLoaded()
             Campaign.bOwnsGarage = false;
             Campaign.SavedArmor = 50.0f;
             Campaign.SideJobsCompleted = 0;
+            bHasWaypoint = false;
+            WaypointWorld = FVector2D(0.0f, 0.0f);
+            WaypointName.Reset();
             UE_LOG(LogTemp, Display, TEXT("DEMON SAVE test-fresh: fresh campaign (completed=0 unlocked=1)"));
             return;
         }

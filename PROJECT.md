@@ -5,7 +5,7 @@
 **Demons of Tokyo** — a GTA-style open-world action game built with **Unreal Engine 5.8** and a Blender → Unreal pipeline. The map is **20.97152 × 20.97152 km** (Unreal's per-level maximum) with 8 chapters / 32 missions:
 Neo-Kyoto, Yakuza_Territory, Underground_Racing, Corporate_Espionage, Coastal_Heist, Mountain_Retreat, Cyber_District, Final_Confrontation.
 
-Status: **playable and packaged (v1.2.0)**. Shipping build succeeds; campaign automation passes 32/32 across 10 objective types; live input paths (pause/settings, weapons, vehicles, drive-by, Black Market progression/economy, Side Jobs, save recovery, quit) are verified.
+Status: **playable and packaged (v1.3.0)**. Shipping build succeeds; campaign automation passes 32/32 across 10 objective types; live input paths (pause/settings, weapons, vehicles, drive-by, Black Market progression/economy, Side Jobs, City Map/waypoints/fast travel, save recovery, quit) are verified.
 
 ## Architecture
 
@@ -16,12 +16,12 @@ Status: **playable and packaged (v1.2.0)**. Shipping build succeeds; campaign au
   `build_unreal.py`.
 - `build_unreal.py` is the authoritative level builder: terrain, roads/buildings (2459 building actors), signage/storefronts, torii, promenade/park art, real trees/props, sky/HDRI/fog/PPV, neon materials, markers and the `MainMap` save. World data is 8 chapters / 32 missions from `Content/Data/chapters.json` with procedural fallback; 10 objective types (reach_location, pickup_item, hack_terminal, race, defeat_enemies, defeat_boss, defend_area, escape_timer + new deliver_vehicle, gather_intel).
 - C++ runtime (`unreal_project/Source/UnrealProject`):
-  - `DemonGameMode` — game loop, campaign mission tracker, zones/streaming, traffic/police/ambient spawns, pause/settings/shop/side-jobs menu, pause/respawn, side-activity state machine (Taxi, Courier, Street Race, Hit Contract, Rampage), headless test + perf/shop/side-job hooks, quit/save hardening, Black Market purchase logic + garage delivery.
-  - `DemonGameState` — campaign state, JSON persistence (`DefaultSavePath()` = `%LOCALAPPDATA%/UnrealProject/Saved/DemonsSave.json` in Shipping; `DEMON_SAVE_PATH` override for tests), menu/banner/hit feedback overlays.
+  - `DemonGameMode` — game loop, campaign mission tracker, zones/streaming, traffic/police/ambient spawns, pause/settings/shop/side-jobs/map menu, pause/respawn, side-activity state machine (Taxi, Courier, Street Race, Hit Contract, Rampage), world traversal (waypoint toggle + fare-gated fast travel for player/vehicle, district validation), headless test + perf/shop/side-job/travel hooks, quit/save hardening, Black Market purchase logic + garage delivery.
+  - `DemonGameState` — campaign state, JSON persistence (`DefaultSavePath()` = `%LOCALAPPDATA%/UnrealProject/Saved/DemonsSave.json` in Shipping; `DEMON_SAVE_PATH` override for tests), runtime waypoint/side-job overlays, menu/banner/hit feedback overlays.
   - `DemonCharacter` — possessed on-foot controller/combat: 80-bone real-mesh poseable avatar + Quaternius mocap one-shots/procedural weapon poses, four weapons (Pistol/SMG/Shotgun/Rifle), **owned-weapon mask + loadout/progression capture/apply, ammo/armor/health refill and vital upgrades**, health/armor/regen, drive-by methods, camera sensitivity/invert-Y.
   - `DemonCar` — arcade vehicle physics, camera orbit, traffic/police chase AI, damage/explosion/wreck, radio/siren/engine audio, drive-by input path (`FireDriveBy`).
   - `DemonNPC` — PoseableMesh real avatars, archetype combat AI (LOS/standoff/strafe/accuracy), boss health/enrage/guards, crowd panic, crowd/pose LOD, nav A* steering.
-  - `DemonHUD` — canvas HUD: radar disc (mission/checkpoint/side-job blips), objective + orange side-job line, health/armor (max-aware), weapon/ammo strip with LOCKED slots (also while driving with km/h), side-job counter, crosshair/hit markers/hurt vignette, enemy/boss bars, banners, pause/settings/controls/Black Market/Side Jobs overlays.
+  - `DemonHUD` — canvas HUD: radar disc (mission/checkpoint/side-job/waypoint blips + cyan GPS waypoint line), objective + orange side-job + cyan waypoint lines, health/armor (max-aware), weapon/ammo strip with LOCKED slots (also while driving with km/h), side-job counter, crosshair/hit markers/hurt vignette, enemy/boss bars, banners, pause/settings/controls/Black Market/Side Jobs/City Map overlays (district list, 4.6 km grid, district zones, player/mission/side-job/waypoint markers, legend).
   - `DemonTypes.h` — shared specs/math/campaign logic, `DemonShop`/`DemonSideJob` catalogs, extended `FDemonMissionTracker` (deliver_vehicle, gather_intel), and **hardened save/load** (atomic `.tmp` write + verify, `.bak` rotation, corrupt-primary fallback, value clamping/mission-key validation, `save_version=4`, v2→v3 full-arsenal migration, v3→v4 side-job default).
   - `DemonGameplayTests.cpp` — automation tests `Demons.Campaign`, `Demons.Map`, `Demons.Sim`, `Demons.Persistence`.
 - Streaming/perf: buildings + storefront/blade signs + torii are keyed to districts (`ZoneBuildings`); central promenade art (`CentralWorldActors`) hides beyond 1.6 km; passive pedestrians use 20–30 Hz tick and 10–20 Hz pose LOD; TAA + `r.VolumetricFog=0` default render path.
@@ -29,7 +29,15 @@ Status: **playable and packaged (v1.2.0)**. Shipping build succeeds; campaign au
 
 ## Controls
 
-`WASD` move/drive, `Shift` sprint, `Space` jump/handbrake, `RMB` aim, `LMB` shoot/punch, `Q` melee, `1-4`/`Tab` owned weapons, `R` reload, mouse wheel zoom/vehicle orbit, `F` enter/carjack, `E` exit, `B` Black Market shop, `J` Side Jobs, `P`/`Esc` pause. Pause items: Resume, Settings, Controls, Black Market, Side Jobs, Save Game, Quit to Desktop. Settings: sensitivity, invert Y, difficulty (Easy/Normal/Hard), master volume, hints.
+`WASD` move/drive, `Shift` sprint, `Space` jump/handbrake, `RMB` aim, `LMB` shoot/punch, `Q` melee, `1-4`/`Tab` owned weapons, `R` reload, mouse wheel zoom/vehicle orbit, `F` enter/carjack, `E` exit, `B` Black Market shop, `J` Side Jobs, `M` City Map, `P`/`Esc` pause. Pause items: Resume, City Map, Settings, Controls, Black Market, Side Jobs, Save Game, Quit to Desktop. Settings: sensitivity, invert Y, difficulty (Easy/Normal/Hard), master volume, hints.
+
+## World traversal decisions
+
+- **City Map (`M` / Pause → City Map)** pauses the game and shows a custom panel: left column lists all 8 districts with `OPEN` / `LOCKED` / `WAYPOINT` tags; right side is a 4.6 km-radius grid map plotting the 8 district zones (selected = gold border, waypoint = cyan border), player square (`YOU`), mission marker (`M`), side-job marker (`S`), all mission target dots and a cyan route line to the waypoint. Legend column lists marker colours, `N ^` and `TRANSIT $150`. Subtitle reports world size 20.97 × 20.97 km, open districts count and fare.
+- Map controls: W/S or A/D (and arrows) cycle districts; Enter/Space toggles a waypoint at the selected district centre; T fast-travels; Esc/P returns to Pause; M closes the map directly. Selecting a district while a waypoint exists replaces it.
+- **Waypoint** is runtime state (`bHasWaypoint`, `WaypointWorld`, `WaypointName`): drawn as a cyan blip + line from player on radar with edge clamping, cyan route line on the map, and a cyan `WAYPOINT: <NAME>  <distance>` HUD line below the objective/side-job lines. A waypoint can be set on locked districts for guidance.
+- **Fast travel rules**: destination must be unlocked (`Chapter.Id <= UnlockedChapter`), no active side job, `WantedLevel == 0`, player must not already be within 250 m of the district centre, and cash must cover the $150 fare. Any denial returns a red notice (`DISTRICT LOCKED`, `SIDE JOB ACTIVE - FAST TRAVEL BLOCKED`, `HEAT ACTIVE - FAST TRAVEL BLOCKED`, `ALREADY IN ...`, `NOT ENOUGH CASH - TRANSIT NEEDS $150`) and never charges or teleports. Success closes the menu, charges once, stops player/vehicle motion, resets vehicle `State.Speed` to 0 and places it at the district centre (`z=52` in a car, `z=110` on foot), immediately updates zone streaming, captures loadout, saves the campaign, shows `FAST TRAVEL: <NAME>  -$150` and plays the arrival cue. Works on foot or while driving your current car; districts are not persisted as "visited" — unlock state alone gates transit.
+- `DEMON_TRAVEL_TEST=1` self-test covers 31 checks (waypoint set/clear, locked/wanted/side-job/cash/same-district denials free, on-foot teleport + charge, vehicle teleport + speed reset + charge, save/reload).
 
 ## Mission variety & side activities decisions
 
@@ -61,9 +69,10 @@ Status: **playable and packaged (v1.2.0)**. Shipping build succeeds; campaign au
 - Drive-by: `DEMON_DRIVEBY_TEST=1` → `PASS targets=2 killed=2 weapon=RIFLE`.
 - Shop/progression: `DEMON_TEST_FRESH_SAVE=1 DEMON_SAVE_PATH=<scratch>.json DEMON_SHOP_TEST=1` → `DEMON SHOP TEST: PASS checks=66 money=2250 owned_mask=15 equipped=3 vital=2 garage=1`.
 - Side jobs: `DEMON_TEST_FRESH_SAVE=1 DEMON_SAVE_PATH=<scratch>.json DEMON_SIDEJOB_TEST=1` → `DEMON SIDEJOB TEST: PASS checks=20 money=15115 xp=833 side_jobs=5 reload=5` (all five jobs completed, timeout failure pays nothing, saved count reloads).
+- World traversal: `DEMON_TEST_FRESH_SAVE=1 DEMON_SAVE_PATH=<scratch>.json DEMON_TRAVEL_TEST=1` → `DEMON TRAVEL TEST: PASS checks=31 money=4700 unlocked=8 vehicle=1 saved_money=4700 waypoint_cleared=1` (on-foot + in-vehicle fast travel each cost $150; all denial paths free).
 - Perf: `DEMON_PERF_TEST=1` + optional `DEMON_PERF_OUT`; packaged Shipping measured ~349–425 fps zone1 / ~433–539 fps zone5 at 1600×900.
 - Gate: `verify_gta_workspace.py` → `PASS: all checks satisfied`.
-- Packaged: `Dist/Windows/UnrealProject.exe` + zip `Dist/DemonsOfTokyo-Windows-Ship-v1.2.0.zip`; packaged campaign save verified 32/32 unlocked=8 wanted=5.
+- Packaged: `Dist/Windows/UnrealProject.exe` + zip `Dist/DemonsOfTokyo-Windows-Ship-v1.3.0.zip`; packaged campaign save verified 32/32 unlocked=8 wanted=5.
 
 ## Gotchas
 

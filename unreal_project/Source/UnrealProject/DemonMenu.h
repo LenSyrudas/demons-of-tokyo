@@ -14,15 +14,17 @@ namespace DemonMenu
         Settings = 2,
         Controls = 3,
         Shop = 4,
-        SideJobs = 5
+        SideJobs = 5,
+        Map = 6
     };
 
-    constexpr int32 PauseItemCount = 7;
+    constexpr int32 PauseItemCount = 8;
     constexpr int32 SettingsItemCount = 6;
     constexpr int32 ControlsItemCount = 1;
-    constexpr int32 ControlsInfoLines = 10;
+    constexpr int32 ControlsInfoLines = 11;
     constexpr int32 ShopItemCount = DemonShop::Count;
     constexpr int32 SideJobsItemCount = DemonSideJob::JobCount + 1;
+    constexpr int32 MapDistrictCount = DemonWorld::DistrictCount;
     constexpr float RowHeight = 54.0f;
     constexpr float ShopRowHeight = 44.0f;
 
@@ -62,6 +64,10 @@ namespace DemonMenu
         {
             return SideJobsItemCount;
         }
+        if (Screen == Map)
+        {
+            return MapDistrictCount;
+        }
         return Screen == Pause ? PauseItemCount : 0;
     }
 
@@ -77,6 +83,12 @@ namespace DemonMenu
 
     inline FRect PanelRect(float ViewW, float ViewH, int32 Screen)
     {
+        if (Screen == Map)
+        {
+            const float PW = FMath::Clamp(ViewW * 0.74f, 960.0f, 1240.0f);
+            const float PH = FMath::Clamp(ViewH - 100.0f, 640.0f, 790.0f);
+            return FRect{(ViewW - PW) * 0.5f, (ViewH - PH) * 0.5f, PW, PH};
+        }
         const int32 Items = ItemCountFor(Screen);
         const float PW = PanelWidth(ViewW);
         const float PH = 128.0f + ContentOffset(Screen) + Items * RowHeightFor(Screen) + 64.0f;

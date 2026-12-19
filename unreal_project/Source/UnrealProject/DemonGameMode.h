@@ -221,6 +221,14 @@ protected:
     int32 SideJobTestDoneBefore = 0;
     void DriveSideJobTest(class APawn* Player, class APlayerController* PC, float Dt);
 
+    /** World map / fast travel: district selection, waypoint + transit. */
+    bool ToggleWaypointDistrict(int32 DistrictIndex, FString& OutMessage);
+    bool TryFastTravelDistrict(int32 DistrictIndex, class APlayerController* PC, FString& OutMessage);
+    /** World-traversal self-test (env DEMON_TRAVEL_TEST). */
+    int32 TravelTestPhase = 0;
+    float TravelTestTimer = 0.0f;
+    void DriveTravelTest(class APawn* Player, class APlayerController* PC, float Dt);
+
     void SpawnRuntimeActors();
     void BuildNavGrid();
     void PrepareActiveMission();
