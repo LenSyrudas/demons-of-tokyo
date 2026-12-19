@@ -75,7 +75,8 @@ CAR_KIT_ORDER = ('car_sedan', 'car_sports', 'car_truck', 'car_police')
 REAL_MODELS_DIR = os.path.join(WORKSPACE_ROOT, 'models', 'real') if WORKSPACE_ROOT else 'models/real'
 REAL_CAR_NAMES = ('car_sedan', 'car_sports', 'car_truck', 'car_police')
 REAL_TREE_NAMES = ('tree_elm', 'tree_oak', 'tree_sycamore', 'tree_palm',
-                   'tree_ph_island_a', 'tree_ph_island_b')
+                   'tree_ph_island_a', 'tree_ph_island_b',
+                   'tree_ph_island_a_far', 'tree_ph_island_b_far')
 REAL_AVATAR_NAMES = ('avatar_player', 'avatar_civilian', 'avatar_yakuza', 'avatar_racer', 'avatar_boss')
 REAL_PROP_NAMES = (
     'street_lamp', 'park_bench', 'public_trash_can', 'parking_meter',
@@ -1374,10 +1375,11 @@ def create_ph_leaf_material(name, diff_tex, norm_tex):
 
 
 def apply_ph_tree_leaf_material(mesh, asset):
-    if mesh is None or asset not in ('tree_ph_island_a', 'tree_ph_island_b'):
+    if mesh is None or not asset.startswith('tree_ph_island_'):
         return
-    suffix = 'A' if asset.endswith('_a') else 'B'
-    tex_asset = 'island_tree_01' if asset.endswith('_a') else 'island_tree_02'
+    is_a = '_a' in asset
+    suffix = 'A' if is_a else 'B'
+    tex_asset = 'island_tree_01' if is_a else 'island_tree_02'
     base = f'/Game/Models/Trees/{asset}/{asset}'
     diff = unreal.EditorAssetLibrary.load_asset(f'{base}/Textures/{tex_asset}_leaves_diff_1k')
     norm = unreal.EditorAssetLibrary.load_asset(f'{base}/Textures/{tex_asset}_leaves_nor_gl_1k')
@@ -1410,6 +1412,65 @@ def apply_ph_tree_leaf_material(mesh, asset):
             unreal.log(f'Assigned leaf material to {asset} slots={changed}')
     except Exception as exc:
         unreal.log_warning(f'leaf material assign failed for {asset}: {exc}')
+
+
+def ensure_rain_ripple_texture():
+    """Generate a small additive ripple-ring sprite for rain ground splashes."""
+    ensure_directory('/Game/Particles')
+    path = os.path.join(TEXTURE_DIR, 'rain_ripple.png')
+    size = 64
+    rows = []
+    for y in range(size):
+        row = bytearray()
+        for x in range(size):
+            dx = (x + 0.5) / size * 2.0 - 1.0
+            dy = (y + 0.5) / size * 2.0 - 1.0
+            r = math.sqrt(dx * dx + dy * dy)
+            v = max(0.0, 1.0 - abs(r - 0.72) / 0.11) + 0.45 * max(0.0, 1.0 - abs(r - 0.42) / 0.07)
+            v = max(0.0, min(1.0, v))
+            row += bytes([int(190 * v), int(220 * v), int(255 * v)])
+        rows.append(row)
+    _write_png(path, size, size, rows)
+    task = unreal.AssetImportTask()
+    task.set_editor_property('filename', path.replace('\\', '/'))
+    task.set_editor_property('destination_path', '/Game/Particles')
+    task.set_editor_property('destination_name', 'T_RainRipple')
+    task.set_editor_property('replace_existing', True)
+    task.set_editor_property('automated', True)
+    task.set_editor_property('save', True)
+    task.set_editor_property('factory', unreal.TextureFactory())
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    return unreal.EditorAssetLibrary.load_asset('/Game/Particles/T_RainRipple')
+
+
+def create_ripple_material(tex):
+    name = 'M_RainRipple'
+    full_path = f'/Game/Materials/{name}'
+    if unreal.EditorAssetLibrary.does_asset_exist(full_path) or tex is None:
+        return unreal.EditorAssetLibrary.load_asset(full_path)
+    mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, '/Game/Materials', unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        return None
+    mel = unreal.MaterialEditingLibrary
+    try:
+        mat.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+        mat.set_editor_property('blend_mode', unreal.BlendMode.BLEND_ADDITIVE)
+        mat.set_editor_property('two_sided', True)
+    except Exception as exc:
+        unreal.log_warning(f'ripple material flags failed: {exc}')
+    ts = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample)
+    ts.set_editor_property('texture', tex)
+    boost = mel.create_material_expression(mat, unreal.MaterialExpressionConstant)
+    boost.set_editor_property('r', 0.55)
+    mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+    mel.connect_material_expressions(ts, 'RGB', mul, 'A')
+    mel.connect_material_expressions(boost, '', mul, 'B')
+    mel.connect_material_property(mul, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(full_path)
+    unreal.log(f'Created rain ripple material: {full_path}')
+    return mat
 
 
 def create_rain_material():
@@ -2541,9 +2602,9 @@ def spawn_park_lawns(kit, trees, props) -> int:
     count = 0
     tree_order = []
     if trees:
-        for n, base_s in (('tree_ph_island_a', 1.55), ('tree_ph_island_b', 1.70),
-                          ('tree_ph_island_a', 1.65), ('tree_palm', 1.0),
-                          ('tree_ph_island_b', 1.55), ('tree_ph_island_a', 1.50)):
+        for n, base_s in (('tree_ph_island_a_far', 1.55), ('tree_ph_island_b_far', 1.70),
+                          ('tree_ph_island_a_far', 1.65), ('tree_palm', 1.0),
+                          ('tree_ph_island_b_far', 1.55), ('tree_ph_island_a_far', 1.50)):
             if trees.get(n):
                 tree_order.append((trees.get(n), base_s))
     bench = props.get('park_bench') if props else None
@@ -2832,6 +2893,119 @@ def spawn_realism_details(kit) -> dict:
     return counts
 
 
+def spawn_district_realism(manifest, trees, props, kit) -> dict:
+    """Plant real far-LOD trees and street props around every district plaza
+    (the Blender city mesh no longer bakes low-poly ellipsoid trees)."""
+    counts = {'trees': 0, 'props': 0}
+    if not trees:
+        return counts
+    far_order = [trees.get(n) for n in ('tree_ph_island_a_far', 'tree_ph_island_b_far') if trees.get(n)]
+    if not far_order:
+        return counts
+    for ch in CHAPTER_ZONES:
+        zid = ch['id']
+        cx, cy = ch['x'] * CM_PER_KM, ch['y'] * CM_PER_KM
+        rng = random.Random(7200 + zid * 17)
+        ti = 0
+        for ring_r, count in ((11000.0, 3), (16500.0, 3), (22500.0, 3), (29500.0, 3)):
+            base_ang = rng.uniform(0.0, 2.0 * math.pi)
+            for k in range(count):
+                ang = base_ang + 2.0 * math.pi * k / count + rng.uniform(-0.16, 0.16)
+                rr = ring_r + rng.uniform(-1400.0, 1400.0)
+                tx = cx + rr * math.cos(ang)
+                ty = cy + rr * math.sin(ang)
+                mesh = far_order[ti % len(far_order)]
+                s = rng.uniform(1.45, 1.95)
+                a = spawn_static_mesh_actor(tx, ty, 12.0, mesh,
+                                            label=f'World_DistrictTree_{zid}_{ti:02d}',
+                                            scale_x=s, scale_y=s, scale_z=s,
+                                            yaw=rng.uniform(0.0, 360.0))
+                if a is not None:
+                    set_actor_collision_profile(a, 'NoCollision')
+                    counts['trees'] += 1
+                ti += 1
+        if props:
+            def dplace(name, x, y, yaw, scale=1.0):
+                mesh = props.get(name)
+                if mesh is None:
+                    return
+                a = spawn_static_mesh_actor(x, y, 12.0, mesh,
+                                            label=f'World_DistrictProp_{zid}_{counts["props"]:03d}',
+                                            scale_x=scale, scale_y=scale, scale_z=scale, yaw=yaw)
+                if a is not None:
+                    set_actor_collision_profile(a, 'NoCollision')
+                    counts['props'] += 1
+            for k in range(8):
+                ang = 2.0 * math.pi * (k + 0.5) / 8.0
+                bx = cx + 7600.0 * math.cos(ang)
+                by = cy + 7600.0 * math.sin(ang)
+                dplace('park_bench', bx, by, math.degrees(ang) + 90.0)
+                if k % 2 == 0:
+                    dplace('public_trash_can', bx + 160.0 * math.cos(ang + 1.57),
+                           by + 160.0 * math.sin(ang + 1.57), float((k * 53) % 360))
+            for k in range(4):
+                ang = 2.0 * math.pi * (k + 0.25) / 4.0
+                lx = cx + 9200.0 * math.cos(ang)
+                ly = cy + 9200.0 * math.sin(ang)
+                dplace('street_lamp', lx, ly, math.degrees(ang) + 180.0, scale=1.25)
+            for k in range(2):
+                ang = 0.7 + k * 2.3 + zid * 0.31
+                dplace('street_mailbox', cx + 6800.0 * math.cos(ang), cy + 6800.0 * math.sin(ang), 0.0)
+    unreal.log(f'Spawned district realism: trees={counts["trees"]} props={counts["props"]}')
+    return counts
+
+
+def spawn_rooftop_details(building_actors, kit) -> int:
+    """Add rooftop AC/vent boxes and antenna masts to break up the skyline."""
+    if not kit or not building_actors:
+        return 0
+    cyl = unreal.EditorAssetLibrary.load_asset('/Engine/BasicShapes/Cylinder.Cylinder')
+    count = 0
+    for actor, p in building_actors:
+        zone = int(p.get('zone', 1))
+        idx = int(p.get('index', 0))
+        seed = idx * 17 + zone * 31
+        if seed % 4 != 0:
+            continue
+        try:
+            origin, extent = actor.get_actor_bounds(False)
+        except Exception:
+            continue
+        height = float(extent.z) * 2.0
+        if height < 1600.0:
+            continue
+        roof_z = float(origin.z) + float(extent.z)
+        bcx, bcy = float(origin.x), float(origin.y)
+        ex, ey = float(extent.x), float(extent.y)
+        rng = random.Random(seed + 97)
+        units = 2 if height > 3200.0 else 1
+        for u in range(units):
+            ox = rng.uniform(-ex * 0.42, ex * 0.42)
+            oy = rng.uniform(-ey * 0.42, ey * 0.42)
+            w = rng.uniform(170.0, 340.0)
+            d = rng.uniform(150.0, 280.0)
+            h = rng.uniform(90.0, 200.0)
+            mat_key = ('m_metal', 'm_concrete_dark', 'm_roof')[(seed + u) % 3]
+            a = _art_cube(kit, bcx + ox, bcy + oy, roof_z + h * 0.5, w, d, h,
+                          mat_key, float((seed + u * 37) % 360),
+                          f'World_RoofUnit_{zone}_{idx:03d}_{u}')
+            if a is not None:
+                count += 1
+        if height > 4200.0 and seed % 12 == 0 and cyl is not None:
+            mast_h = rng.uniform(450.0, 900.0)
+            mx = bcx + rng.uniform(-ex * 0.3, ex * 0.3)
+            my = bcy + rng.uniform(-ey * 0.3, ey * 0.3)
+            a = spawn_static_mesh_actor(mx, my, roof_z + mast_h * 0.5, cyl,
+                                        scale_x=0.16, scale_y=0.16, scale_z=mast_h / 100.0,
+                                        material=kit.get('m_metal'),
+                                        label=f'World_RoofUnit_{zone}_{idx:03d}_Antenna')
+            if a is not None:
+                set_actor_collision_profile(a, 'NoCollision')
+                count += 1
+    unreal.log(f'Spawned rooftop detail actors: {count}')
+    return count
+
+
 def spawn_gameplay_content(assets, manifest):
     """Spawn world, environment, buildings and all gameplay markers."""
     kit = assets['materials']
@@ -2886,6 +3060,8 @@ def spawn_gameplay_content(assets, manifest):
     spawn_promenade_art(assets.get('materials', {}))
     spawn_landmark_gates(assets.get('materials', {}))
     spawn_realism_details(assets.get('materials', {}))
+    spawn_district_realism(manifest, assets.get('real_trees', {}),
+                           assets.get('real_props', {}), assets.get('materials', {}))
 
     # UI widget blueprint (the UIManager contract asset)
     ensure_directory('/Game/UI')
@@ -2913,6 +3089,7 @@ def spawn_gameplay_content(assets, manifest):
         building_actors.append((b_actor, p))
         buildings += 1
     spawn_city_storefronts(building_actors, kit)
+    spawn_rooftop_details(building_actors, kit)
 
     car_meshes = assets['car_meshes']
     npc_lookup = _npc_mesh_map(assets['npc_meshes'])
@@ -3026,7 +3203,9 @@ def build_level() -> None:
     smoke_mat = create_sprite_material('M_SmokeSprite', particle_tex.get('smoke_01'), additive=False)
     sky_mat = create_sprite_material('M_SkyDomeTone', None, sky=True, sky_texture=sky_equirect)
     rain_mat = create_rain_material()
-    unreal.log(f'Sky & particle materials ready: fire={fire_mat is not None} smoke={smoke_mat is not None} rain={rain_mat is not None} '
+    ripple_tex = ensure_rain_ripple_texture()
+    ripple_mat = create_ripple_material(ripple_tex)
+    unreal.log(f'Sky & particle materials ready: fire={fire_mat is not None} smoke={smoke_mat is not None} rain={rain_mat is not None} ripple={ripple_mat is not None} '
                f'sky={sky_mat is not None} particles={len(particle_tex)}')
 
     terrain_mesh = _import_fbx(FBX_MANIFEST['terrain'][0], '/Game/Terrain')

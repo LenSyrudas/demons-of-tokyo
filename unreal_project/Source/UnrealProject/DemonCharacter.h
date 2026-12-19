@@ -145,6 +145,7 @@ private:
     bool bWasInAir = false;
     float MoveLogTimer = 0.0f;
     float LookIdleTime = 0.0f;
+    float RecoilPitch = 0.0f;
     float CamArm = 600.0f;
     FVector LastMoveLogPos = FVector::ZeroVector;
 

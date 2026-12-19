@@ -90,11 +90,12 @@ box collision added in Unreal.
 | tree_ph_island_b | Island Tree 02 | Poly Haven - CC0 1.0 |
 
 Sources: https://polyhaven.com/a/island_tree_01 and https://polyhaven.com/a/island_tree_02.
-Changes: 1K glTF packages reduced in Blender 5.1 for real-time use (7% of leaf
-clusters kept intact, branches 3% / trunk 15% collapse decimation), plain GLB
-export; Unreal uses two-sided opaque leaf materials `M_PHLeavesAOpaque` /
-`M_PHLeavesBOpaque` and Nanite disabled on these two meshes so leaves render.
-See `models/real/licenses/trees-polyhaven-ATTRIBUTION.md`.
+Changes: 1K glTF packages reduced in Blender 5.1 for real-time use (hero
+variants keep 7% of leaf clusters intact, branches 3% / trunk 15% collapse
+decimation; far variants keep 1.6% leaf clusters, branches 1.8% / trunk 8%),
+plain GLB export; Unreal uses two-sided opaque leaf materials
+`M_PHLeavesAOpaque` / `M_PHLeavesBOpaque` and Nanite disabled on these meshes
+so leaves render. See `models/real/licenses/trees-polyhaven-ATTRIBUTION.md`.
 
 ### Street trees - `trees-google-poly` (CC-BY 3.0, Poly by Google)
 

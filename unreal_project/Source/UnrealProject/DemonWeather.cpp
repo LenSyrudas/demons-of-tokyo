@@ -19,6 +19,7 @@
 namespace
 {
     constexpr int32 RainDropCount = 1200;
+    constexpr int32 SplashCount = 150;
     constexpr float RainBoxXY = 1200.0f;
     constexpr float RainTopOffset = 850.0f;
     constexpr float RainBottomOffset = -480.0f;
@@ -42,6 +43,18 @@ ADemonWeather::ADemonWeather()
     if (CubeMesh.Succeeded())
     {
         RainISM->SetStaticMesh(CubeMesh.Object);
+    }
+
+    SplashISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SplashISM"));
+    SplashISM->SetupAttachment(Root);
+    SplashISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    SplashISM->SetGenerateOverlapEvents(false);
+    SplashISM->SetCastShadow(false);
+    SplashISM->SetMobility(EComponentMobility::Movable);
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMesh(TEXT("/Engine/BasicShapes/Plane.Plane"));
+    if (PlaneMesh.Succeeded())
+    {
+        SplashISM->SetStaticMesh(PlaneMesh.Object);
     }
 }
 
@@ -85,6 +98,14 @@ void ADemonWeather::BeginPlay()
             RainISM->SetMaterial(0, RainMat);
         }
     }
+    if (SplashISM)
+    {
+        if (UMaterialInterface* RippleMat = LoadObject<UMaterialInterface>(
+                nullptr, TEXT("/Game/Materials/M_RainRipple.M_RainRipple")))
+        {
+            SplashISM->SetMaterial(0, RippleMat);
+        }
+    }
     InitRain();
     const ADemonGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr;
     ApplyWeatherMode(GS ? GS->Campaign.WeatherMode : 0);
@@ -114,6 +135,29 @@ void ADemonWeather::InitRain()
         Transforms[i] = Init;
     }
     RainISM->SetVisibility(false);
+
+    if (SplashISM)
+    {
+        SplashISM->ClearInstances();
+        SplashPos.SetNum(SplashCount);
+        SplashAge.SetNum(SplashCount);
+        SplashLife.SetNum(SplashCount);
+        SplashYaw.SetNum(SplashCount);
+        SplashSize.SetNum(SplashCount);
+        SplashTransforms.SetNum(SplashCount);
+        for (int32 i = 0; i < SplashCount; ++i)
+        {
+            SplashPos[i] = FVector(0.0f, 0.0f, -100000.0f);
+            SplashAge[i] = 1.0f;
+            SplashLife[i] = 0.5f;
+            SplashYaw[i] = FMath::FRandRange(0.0f, 360.0f);
+            SplashSize[i] = 30.0f;
+            const FTransform Init(FRotator::ZeroRotator, FVector(0.0f, 0.0f, -100000.0f), FVector(0.001f));
+            SplashISM->AddInstance(Init, true);
+            SplashTransforms[i] = Init;
+        }
+        SplashISM->SetVisibility(false);
+    }
 }
 
 void ADemonWeather::RefreshLighting()
@@ -154,6 +198,10 @@ void ADemonWeather::ApplyWeatherMode(int32 Mode)
     if (RainISM)
     {
         RainISM->SetVisibility(CurrentMode == 1);
+    }
+    if (SplashISM)
+    {
+        SplashISM->SetVisibility(CurrentMode == 1);
     }
     UE_LOG(LogTemp, Display, TEXT("DEMON WEATHER: mode=%d (%s) drops=%d"),
            CurrentMode, CurrentMode == 1 ? TEXT("rain") : TEXT("clear"), RainDropCount);
@@ -234,4 +282,40 @@ void ADemonWeather::Tick(float DeltaSeconds)
         Transforms[i] = FTransform(Rot, DropPos[i], FVector(0.018f, 0.018f, DropLen[i] / 100.0f));
     }
     RainISM->BatchUpdateInstancesTransforms(0, Transforms, true, true, false);
+
+    // Ground splash ripples: short-lived expanding rings on the wet pavement.
+    if (SplashISM && SplashPos.Num() == SplashCount)
+    {
+        FCollisionQueryParams TraceParams(FName(TEXT("DemonRainSplash")), false, this);
+        for (int32 i = 0; i < SplashCount; ++i)
+        {
+            SplashAge[i] += DeltaSeconds;
+            if (SplashAge[i] >= SplashLife[i])
+            {
+                SplashAge[i] = 0.0f;
+                SplashLife[i] = FMath::FRandRange(0.34f, 0.62f);
+                SplashSize[i] = FMath::FRandRange(20.0f, 42.0f);
+                SplashYaw[i] = FMath::FRandRange(0.0f, 360.0f);
+                const float SX = CamLoc.X + FMath::FRandRange(-1100.0f, 1100.0f);
+                const float SY = CamLoc.Y + FMath::FRandRange(-1100.0f, 1100.0f);
+                FHitResult Hit;
+                const FVector Start(SX, SY, CamLoc.Z + 150.0f);
+                const FVector End(SX, SY, CamLoc.Z - 1800.0f);
+                if (World && World->LineTraceSingleByChannel(Hit, Start, End, ECC_WorldStatic, TraceParams))
+                {
+                    SplashPos[i] = Hit.ImpactPoint + FVector(0.0f, 0.0f, 2.0f);
+                }
+                else
+                {
+                    SplashPos[i] = FVector(SX, SY, -100000.0f);
+                }
+            }
+            const float T = FMath::Clamp(SplashAge[i] / FMath::Max(0.01f, SplashLife[i]), 0.0f, 1.0f);
+            const bool bValid = SplashPos[i].Z > -50000.0f;
+            const float Scale = bValid ? (SplashSize[i] / 100.0f) * (0.35f + 1.55f * T) : 0.001f;
+            SplashTransforms[i] = FTransform(FRotator(0.0f, SplashYaw[i], 0.0f), SplashPos[i],
+                                             FVector(Scale, Scale, 1.0f));
+        }
+        SplashISM->BatchUpdateInstancesTransforms(0, SplashTransforms, true, true, false);
+    }
 }

@@ -469,6 +469,16 @@ void ADemonCharacter::Tick(float DeltaSeconds)
     {
         LookIdleTime += DeltaSeconds;
     }
+    // Weapon recoil kick: smoothly add the queued pitch to the camera.
+    if (RecoilPitch > 0.001f)
+    {
+        const float Step = FMath::Min(RecoilPitch, 26.0f * DeltaSeconds + 0.08f);
+        FRotator CR = PC->GetControlRotation();
+        CR.Pitch = FMath::Clamp(CR.Pitch + Step, -68.0f, 28.0f);
+        CR.Roll = 0.0f;
+        PC->SetControlRotation(CR);
+        RecoilPitch = FMath::Max(0.0f, RecoilPitch - Step);
+    }
 
     // Gamepad right stick camera look (with radial deadzone).
     {
@@ -791,6 +801,11 @@ bool ADemonCharacter::FireCurrentWeapon(const FVector& OriginBase, float Forward
     {
         ShotPitch = FMath::FRandRange(0.86f, 0.96f);
     }
+    if (!bVehicle)
+    {
+        const float Kick = WeaponIndex == 2 ? 2.8f : (WeaponIndex == 3 ? 2.0f : (WeaponIndex == 1 ? 0.8f : 1.2f));
+        RecoilPitch = FMath::Min(RecoilPitch + Kick, 9.0f);
+    }
     DemonAudio::Play(this, ShotSound, 0.9f, ShotPitch);
     UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON shot weapon=%s ammo=%d/%d vehicle=%d"),
            Spec.Name, Weapon.Ammo, Weapon.Reserve, bVehicle ? 1 : 0);
@@ -866,6 +881,10 @@ bool ADemonCharacter::FireCurrentWeapon(const FVector& OriginBase, float Forward
         if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
         {
             continue;
+        }
+        if (p == 0)
+        {
+            ADemonSpriteFX::SpawnImpactSparks(GetWorld(), Hit.ImpactPoint, Hit.ImpactNormal);
         }
         if (ADemonNPC* Npc = Cast<ADemonNPC>(Hit.GetActor()))
         {

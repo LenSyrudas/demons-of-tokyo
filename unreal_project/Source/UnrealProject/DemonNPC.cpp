@@ -110,6 +110,20 @@ ADemonNPC::ADemonNPC()
     RealMesh->SetRelativeRotation(FRotator(0.0f, 0.0f, 0.0f));
     RealMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     RealMesh->SetVisibility(false);
+
+    Umbrella = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Umbrella"));
+    Umbrella->SetupAttachment(RootComponent);
+    Umbrella->SetAbsolute(false, false, true);
+    Umbrella->SetRelativeLocation(FVector(0.0f, 0.0f, 202.0f));
+    Umbrella->SetRelativeScale3D(FVector(0.62f, 0.62f, 0.18f));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
+    if (ConeMesh.Succeeded())
+    {
+        Umbrella->SetStaticMesh(ConeMesh.Object);
+    }
+    Umbrella->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Umbrella->SetCastShadow(false);
+    Umbrella->SetVisibility(false);
 }
 
 void ADemonNPC::SetBodyMesh(UStaticMesh* Mesh)
@@ -164,6 +178,25 @@ void ADemonNPC::InitFromMarker(int32 InChapterId, const FString& InArchetype, co
     else
     {
         Behavior = EDemonBehavior::Idle;
+    }
+    bHasUmbrella = DemonArchetypeIsPassive(Archetype) && FMath::FRand() < 0.65f;
+    if (Umbrella)
+    {
+        Umbrella->SetVisibility(false);
+        if (bHasUmbrella)
+        {
+            static const TCHAR* UmbrellaMats[] = {
+                TEXT("/Game/Materials/M_ClothA.M_ClothA"),
+                TEXT("/Game/Materials/M_ClothB.M_ClothB"),
+                TEXT("/Game/Materials/M_ClothC.M_ClothC"),
+                TEXT("/Game/Materials/M_ClothD.M_ClothD"),
+                TEXT("/Game/Materials/M_AccentBlue.M_AccentBlue")};
+            if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(
+                    nullptr, UmbrellaMats[FMath::RandRange(0, 4)]))
+            {
+                Umbrella->SetMaterial(0, Mat);
+            }
+        }
     }
     SetupSkeletalMesh();
 }
@@ -392,6 +425,10 @@ void ADemonNPC::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     if (bDead)
     {
+        if (Umbrella && Umbrella->IsVisible())
+        {
+            Umbrella->SetVisibility(false);
+        }
         if (bUsingReal && RealMesh)
         {
             RealPose.Apply(RealMesh, this, DeltaSeconds, 0.0f, false);
@@ -409,6 +446,15 @@ void ADemonNPC::Tick(float DeltaSeconds)
     if (!Player)
     {
         return;
+    }
+    if (Umbrella)
+    {
+        bool bRaining = false;
+        if (ADemonGameState* WeatherGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr)
+        {
+            bRaining = WeatherGS->Campaign.WeatherMode == 1;
+        }
+        Umbrella->SetVisibility(bHasUmbrella && bRaining);
     }
 
     const FVector MyLoc = GetActorLocation();

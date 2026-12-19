@@ -37,6 +37,12 @@ public:
     /** Short-lived additive muzzle flash sprite in front of the gun. */
     static void SpawnMuzzleFlash(UWorld* World, const FVector& Loc, const FVector& Dir);
 
+    /** Impact sparks/dust burst at a bullet hit point. */
+    static void SpawnImpactSparks(UWorld* World, const FVector& Loc, const FVector& Normal);
+
+    /** Wet-road tyre spray puff behind a moving car in rain. */
+    static void SpawnRainSpray(UWorld* World, const FVector& Loc, const FVector& CarVelocity);
+
 private:
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Quad;

@@ -42,6 +42,11 @@ public:
     UPROPERTY(VisibleAnywhere, Category = "Demons")
     TObjectPtr<UPoseableMeshComponent> RealMesh;
 
+    /** Weather-reactive umbrella canopy shown on some passive pedestrians in rain. */
+    UPROPERTY(VisibleAnywhere, Category = "Demons")
+    TObjectPtr<UStaticMeshComponent> Umbrella;
+    bool bHasUmbrella = false;
+
     UPROPERTY(BlueprintReadOnly, Category = "Demons")
     float Health = 100.0f;
 

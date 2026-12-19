@@ -382,7 +382,8 @@ void ADemonGameMode::SpawnRuntimeActors()
             // (streamed with its buildings); the rest of the promenade art is
             // only streamed while the player is near the central plaza.
             if (Label.StartsWith(TEXT("World_ShopSign_")) || Label.StartsWith(TEXT("World_BladeSign_")) ||
-                Label.StartsWith(TEXT("World_Torii_")))
+                Label.StartsWith(TEXT("World_Torii_")) || Label.StartsWith(TEXT("World_DistrictTree_")) ||
+                Label.StartsWith(TEXT("World_DistrictProp_")) || Label.StartsWith(TEXT("World_RoofUnit_")))
             {
                 TArray<FString> Parts;
                 Label.ParseIntoArray(Parts, TEXT("_"));

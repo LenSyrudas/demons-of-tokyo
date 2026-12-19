@@ -113,4 +113,5 @@ private:
     TObjectPtr<class USpotLightComponent> HeadlightRight;
     bool bHeadlightsOn = false;
     void UpdateHeadlights();
+    float TireSprayTimer = 0.0f;
 };

@@ -467,6 +467,23 @@ void ADemonCar::Tick(float DeltaSeconds)
 
     UpdateAudio();
     UpdateHeadlights();
+    // Wet-road tyre spray behind a moving player car in rain.
+    TireSprayTimer = FMath::Max(0.0f, TireSprayTimer - DeltaSeconds);
+    if (Driver && !bWrecked && !bExploded && TireSprayTimer <= 0.0f && FMath::Abs(State.Speed) > 550.0f)
+    {
+        const ADemonGameState* WGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr;
+        if (WGS && WGS->Campaign.WeatherMode == 1)
+        {
+            TireSprayTimer = 0.045f;
+            const FVector Loc = GetActorLocation();
+            const FVector Fwd = GetActorForwardVector();
+            const FVector Right = GetActorRightVector();
+            const FVector Vel = Body ? Body->GetPhysicsLinearVelocity() : Fwd * State.Speed;
+            const FVector Rear = Loc - Fwd * 165.0f + FVector(0.0f, 0.0f, 8.0f);
+            ADemonSpriteFX::SpawnRainSpray(GetWorld(), Rear - Right * 72.0f, Vel);
+            ADemonSpriteFX::SpawnRainSpray(GetWorld(), Rear + Right * 72.0f, Vel);
+        }
+    }
     if (Driver && !bWrecked && !bExploded)
     {
         Driver->TickDriveBy(DeltaSeconds);

@@ -297,3 +297,40 @@ void ADemonSpriteFX::SpawnMuzzleFlash(UWorld* World, const FVector& Loc, const F
     SpawnRaw(World, true, PickStem(kMuzzleStems), Loc, Dir * 60.0f, 0.075f,
              60.0f, 130.0f, 0.95f, 5.0f, Tint, false, 0.0f, FMath::FRandRange(-120.0f, 120.0f));
 }
+
+void ADemonSpriteFX::SpawnImpactSparks(UWorld* World, const FVector& Loc, const FVector& Normal)
+{
+    if (!World)
+    {
+        return;
+    }
+    const FVector N = Normal.IsNearlyZero() ? FVector::UpVector : Normal.GetSafeNormal();
+    for (int32 i = 0; i < 4; ++i)
+    {
+        const FVector Rand = FMath::VRand();
+        FVector V = (N * 0.7f + Rand * 0.8f).GetSafeNormal() * FMath::FRandRange(180.0f, 520.0f);
+        V.Z += 120.0f;
+        SpawnRaw(World, true, PickStem(kSparkStems), Loc + N * 4.0f, V, FMath::FRandRange(0.22f, 0.42f),
+                 FMath::FRandRange(12.0f, 20.0f), FMath::FRandRange(34.0f, 58.0f), 1.0f, 4.0f,
+                 FLinearColor(1.0f, 0.82f, 0.48f), false, 620.0f, 0.0f);
+    }
+    SpawnRaw(World, false, PickStem(kSmokeStems), Loc + N * 6.0f, N * 55.0f, 0.5f,
+             28.0f, 95.0f, 0.42f, 1.0f, FLinearColor(0.78f, 0.78f, 0.80f), false, 30.0f,
+             FMath::FRandRange(-60.0f, 60.0f));
+}
+
+void ADemonSpriteFX::SpawnRainSpray(UWorld* World, const FVector& Loc, const FVector& CarVelocity)
+{
+    if (!World)
+    {
+        return;
+    }
+    const FVector Back = -CarVelocity.GetSafeNormal2D();
+    const FVector V = Back * FMath::FRandRange(110.0f, 240.0f) + FVector(0.0f, 0.0f, FMath::FRandRange(70.0f, 150.0f))
+                      + FMath::VRand() * 35.0f;
+    const float G = FMath::FRandRange(0.72f, 0.88f);
+    const FLinearColor Tint(G * 0.88f, G * 0.94f, G * 1.02f);
+    SpawnRaw(World, false, PickStem(kSmokeStems), Loc, V, FMath::FRandRange(0.35f, 0.6f),
+             FMath::FRandRange(28.0f, 42.0f), FMath::FRandRange(110.0f, 170.0f), 0.38f, 1.0f,
+             Tint, false, 20.0f, FMath::FRandRange(-50.0f, 50.0f));
+}

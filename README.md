@@ -17,12 +17,13 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Gamepad support** — controller detection switches HUD prompts; left/right sticks drive movement and camera, triggers aim/fire, A jumps/handbrakes, B melees, X interacts, Y reloads, LB sprints, RB cycles weapons, D-pad opens shop/jobs/map, Start pauses; gamepad menu navigation uses D-pad/stick, A confirm, B back. Every action is remappable on the Gamepad binding page.
 - **Real assets** — CC0/CC-BY models, mocap animation library, Poly Haven HDRI sky, ambientCG-based world materials and Kenney particles. See [ASSET_CREDITS.md](ASSET_CREDITS.md).
 - **Realism pass** — golden-hour lighting with low warm sun, long dynamic shadows (4 cascades / 650 m), HDRI skylight, volumetric height fog, filmic color grading (warm highlights / cool shadows, bloom, AO, vignette, film grain, subtle lens effects), tone-mapped cloud sky dome, damp reflective asphalt/sidewalk, 18 rain puddles, 38 warm/neon local point lights along street lamps, kiosks, neon arches and torii gates, dusk-lit facade variants, and real headlight spotlights on the player's car.
-- **Dynamic weather & realistic trees (v1.6.0)** — toggle **Weather** in Settings between **Rain** (default: 1200 camera-following instanced rain streaks, cooler/dimmer rain lighting, denser volumetric fog, looping rain bed, periodic lightning flash + thunder roll) and **Clear**. Promenade and park trees now use decimated Poly Haven CC0 broadleaf models (`island_tree_01/02`, gnarled trunks + real leaf meshes/textures) instead of low-poly blobs.
-- **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.6.0 measures ~143 fps (zone 1) and ~230 fps (zone 5) at 1600×900 on the reference machine (v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
+- **Dynamic weather & realistic trees (v1.6.0)** — toggle **Weather** in Settings between **Rain** (default: 1200 camera-following instanced rain streaks, 150 ground splash ripples, cooler/dimmer rain lighting, denser volumetric fog, looping rain bed, periodic lightning flash + thunder roll, umbrellas on ~65% of passive pedestrians, wet-road tyre spray) and **Clear**. Promenade and park trees use decimated Poly Haven CC0 broadleaf models (`island_tree_01/02`, gnarled trunks + real leaf meshes/textures) instead of low-poly blobs.
+- **City-wide realism & gameplay feel (v1.7.0)** — removed the baked low-poly ellipsoid trees from the Blender city meshes; planted 96 real far-LOD Poly Haven trees plus 144 real street props (benches, bins, lamps, mailboxes) around all 8 district plazas; added 655 rooftop AC/vent boxes and antenna masts across the skyline; weapon recoil and bullet impact sparks on firing. Rain splashes, umbrellas and tyre spray make the weather reactive across the whole city.
+- **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.7.0 measures ~151 fps (zone 1) and ~221 fps (zone 5) at 1600×900 on the reference machine (v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.6.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.6.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.7.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.7.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -99,7 +100,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.6.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.7.0.zip` for distribution.
 
 ## Verification
 

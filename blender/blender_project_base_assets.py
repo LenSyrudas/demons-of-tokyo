@@ -593,9 +593,10 @@ def _free_segments(lines, edge, corridor_half=CORRIDOR_HALF_M):
 
 
 def _tree(cv, x, y, base_z=0.14):
-    cv.cyl(x, y, base_z, base_z + 2.5, 0.14, 0.09, 'M_Trunk', 6)
-    cv.ellipsoid(x, y, base_z + 3.35, 1.75, 1.75, 1.5, 'M_Leaves', seg=6, rings=4)
-    cv.ellipsoid(x + 0.55, y - 0.4, base_z + 4.15, 1.05, 1.05, 0.95, 'M_Leaves', seg=6, rings=3)
+    """City-mesh trees are intentionally omitted: build_unreal.py now plants
+    real Poly Haven tree meshes across every district instead of these
+    low-poly ellipsoid blobs."""
+    return
 
 
 def _street_lamp(cv, x, y, side, along='x'):

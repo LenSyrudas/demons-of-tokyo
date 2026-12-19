@@ -31,6 +31,9 @@ private:
     TObjectPtr<UInstancedStaticMeshComponent> RainISM;
 
     UPROPERTY()
+    TObjectPtr<UInstancedStaticMeshComponent> SplashISM;
+
+    UPROPERTY()
     TObjectPtr<UDirectionalLightComponent> SunComp;
 
     UPROPERTY()
@@ -43,6 +46,12 @@ private:
     TArray<float> DropSpeed;
     TArray<float> DropLen;
     TArray<FTransform> Transforms;
+    TArray<FVector> SplashPos;
+    TArray<float> SplashAge;
+    TArray<float> SplashLife;
+    TArray<float> SplashYaw;
+    TArray<float> SplashSize;
+    TArray<FTransform> SplashTransforms;
     int32 CurrentMode = -1;
     float LightningTimer = 7.0f;
     float LightningFlash = 0.0f;
