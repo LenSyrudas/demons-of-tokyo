@@ -12,7 +12,7 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Vehicles & drive-by combat** — drive, handbrake, carjack/enter/exit, vehicle damage, explosions and wrecks; while driving use `RMB` to aim, `LMB` to fire from the driver window with soft auto-aim, `1–4`/`Tab` to switch weapons and `R` to reload.
 - **Enemy archetypes & bosses** — civilians, yakuza, racers, corporate spies and the final boss with LOS/standoff/strafe/accuracy AI, 50% boss enrage, guard summons and defend-area waves.
 - **Police, panic & loot** — wanted levels and police pursuit/BUSTED, gunfire panic for pedestrians, kill cash/XP/ammo drops and mission resupply.
-- **Pause menu & settings** — Resume, Settings (mouse sensitivity, invert Y, difficulty, master volume, hints), Controls, Save Game and Quit to Desktop; settings persist across reloads.
+- **Pause menu & settings** — Resume, Settings, Controls, Save Game and Quit to Desktop. Gameplay options: mouse sensitivity, invert Y, difficulty, master volume, HUD hints. Display options: windowed/borderless/fullscreen, five resolutions (1280×720 to 3840×2160), VSync, graphics quality (Low/Medium/High/Epic) and field of view (75–110°). The Controls screen rebinds all 21 gameplay actions (movement, combat, weapons, interact/exit, shop/jobs/map/pause), swaps conflicting keys, resets a key with Delete or all keys to defaults, and persists bindings and display options across reloads.
 - **Real assets** — CC0/CC-BY models, mocap animation library, Poly Haven HDRI sky, ambientCG-based world materials and Kenney particles. See [ASSET_CREDITS.md](ASSET_CREDITS.md).
 - **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path and hidden volumetric-fog cost. Packaged Shipping build measures ~349–425 fps (zone 1) and ~433–539 fps (zone 5) at 1600×900 on the reference machine.
 
@@ -49,12 +49,13 @@ Saves are written atomically with a previous-good `.bak` copy; if the primary is
 | City map | `M` (or Pause → City Map): W/S/A/D select district, Enter waypoint, T fast travel ($150) |
 | Pause menu | `P` or `Esc` |
 | Menu navigation | `W/S` or arrow keys, `Enter`/`Space`, mouse |
+| Rebind controls | Pause → Controls: select action, `Enter`/click, press new key; `Esc` cancels; `Delete` resets key |
 
 ## Save & settings hardening
 
 - Atomic save: serialize → write + verify `.tmp` → rotate a valid primary to `.bak` → replace primary.
-- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/volume/difficulty/armor/vital rank/side-job count, validates/dedupes completed mission keys and sanitizes owned weapons/ammo/loadout (save_version 4).
-- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo; v3 saves gain side-job counters with default 0.
+- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/volume/difficulty/display mode/resolution/quality/FOV/armor/vital rank/side-job count, validates/dedupes completed mission keys, sanitizes owned weapons/ammo/loadout and repairs missing/invalid/duplicate key bindings (save_version 5).
+- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo; v3 saves gain side-job counters with default 0; v4 saves gain default display options and key bindings.
 - If the primary is corrupt, the game loads `.bak`, logs the recovery and rebuilds the primary; if no valid backup exists it starts a fresh campaign with a warning.
 - Quit to Desktop saves first; if the save cannot be written the quit is cancelled and a `SAVE FAILED - QUIT CANCELLED` notice is shown.
 - Every successful Black Market purchase deducts cash once, applies immediately, captures the loadout and writes the hardened save.
@@ -112,6 +113,7 @@ Headless gameplay / perf modes (env vars; use `DEMON_TEST_FRESH_SAVE=1` and `DEM
 - `DEMON_SHOP_TEST=1` — verifies locked-weapon rejection, all purchases/denials, prices, ammo/armor/health refills, vital ranks, garage delivery and save reload; logs `PASS/FAIL` with check count and exits.
 - `DEMON_SIDEJOB_TEST=1` — runs Taxi, Courier, Street Race, Hit Contract and Rampage through the real start/update/complete flow in a vehicle, then forces a timeout failure and verifies save reload; logs `PASS/FAIL` with check count and exits.
 - `DEMON_TRAVEL_TEST=1` — exercises waypoint set/clear, every fast-travel denial (locked district, wanted heat, active side job, insufficient cash, already-there), on-foot and in-vehicle travel, teleport distance, fare deduction, speed reset and save reload; logs `PASS/FAIL` with check count and exits.
+- `DEMON_SETTINGS_TEST=1` — drives every gameplay/display setting row, rebind conflict swap/rejection/reset, save/reload of settings and bindings, and verifies the live camera FOV follows the display option; logs `PASS/FAIL` with check count and exits.
 
 Additional live checks performed during hardening/progression/variety/traversal: real-input pause/settings, drive-by SMG/shotgun fire, Black Market open/buy/deny flow, Side Jobs hotkey/menu/start flow with orange HUD + radar marker, City Map hotkey/selection/waypoint/fast-travel flow with screenshots, purchased SMG reloading as `owned_mask=3 weapon=SMG`, corrupt-primary recovery from backup, corrupt-with-no-backup fresh start, Quit saves progress, and a forced save failure cancels Quit while the process remains alive.
 

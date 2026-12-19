@@ -18,19 +18,54 @@ namespace DemonMenu
         Map = 6
     };
 
+    enum ESettingsRow : int32
+    {
+        SetSensitivity = 0,
+        SetInvertY,
+        SetDifficulty,
+        SetVolume,
+        SetHints,
+        SetDisplayMode,
+        SetResolution,
+        SetVSync,
+        SetQuality,
+        SetFOV,
+        SetBack,
+        SettingsItemCount
+    };
+
+    enum EControlsRow : int32
+    {
+        CtrlResetDefaults = DemonInput::ActionCount,
+        CtrlBack = DemonInput::ActionCount + 1,
+        ControlsItemCount = DemonInput::ActionCount + 2
+    };
+
     constexpr int32 PauseItemCount = 8;
-    constexpr int32 SettingsItemCount = 6;
-    constexpr int32 ControlsItemCount = 1;
-    constexpr int32 ControlsInfoLines = 11;
     constexpr int32 ShopItemCount = DemonShop::Count;
     constexpr int32 SideJobsItemCount = DemonSideJob::JobCount + 1;
     constexpr int32 MapDistrictCount = DemonWorld::DistrictCount;
     constexpr float RowHeight = 54.0f;
     constexpr float ShopRowHeight = 44.0f;
+    constexpr float SettingsRowHeight = 44.0f;
+    constexpr float ControlsRowHeight = 40.0f;
+    constexpr int32 ControlsColumns = 2;
 
     inline float RowHeightFor(int32 Screen)
     {
-        return Screen == Shop ? ShopRowHeight : RowHeight;
+        if (Screen == Settings)
+        {
+            return SettingsRowHeight;
+        }
+        if (Screen == Controls)
+        {
+            return ControlsRowHeight;
+        }
+        if (Screen == Shop)
+        {
+            return ShopRowHeight;
+        }
+        return RowHeight;
     }
 
     struct FRect
@@ -71,14 +106,23 @@ namespace DemonMenu
         return Screen == Pause ? PauseItemCount : 0;
     }
 
-    inline float PanelWidth(float ViewW)
+    inline int32 ControlsRowsPerColumn()
     {
+        return (ControlsItemCount + ControlsColumns - 1) / ControlsColumns;
+    }
+
+    inline float PanelWidth(float ViewW, int32 Screen = Pause)
+    {
+        if (Screen == Controls)
+        {
+            return FMath::Clamp(ViewW * 0.62f, 760.0f, 980.0f);
+        }
         return FMath::Clamp(ViewW * 0.42f, 540.0f, 760.0f);
     }
 
     inline float ContentOffset(int32 Screen)
     {
-        return Screen == Controls ? (22.0f + ControlsInfoLines * 30.0f) : 0.0f;
+        return 0.0f;
     }
 
     inline FRect PanelRect(float ViewW, float ViewH, int32 Screen)
@@ -89,8 +133,8 @@ namespace DemonMenu
             const float PH = FMath::Clamp(ViewH - 100.0f, 640.0f, 790.0f);
             return FRect{(ViewW - PW) * 0.5f, (ViewH - PH) * 0.5f, PW, PH};
         }
-        const int32 Items = ItemCountFor(Screen);
-        const float PW = PanelWidth(ViewW);
+        const int32 Items = Screen == Controls ? ControlsRowsPerColumn() : ItemCountFor(Screen);
+        const float PW = PanelWidth(ViewW, Screen);
         const float PH = 128.0f + ContentOffset(Screen) + Items * RowHeightFor(Screen) + 64.0f;
         return FRect{(ViewW - PW) * 0.5f, (ViewH - PH) * 0.5f, PW, PH};
     }
@@ -99,6 +143,18 @@ namespace DemonMenu
     {
         const FRect P = PanelRect(ViewW, ViewH, Screen);
         const float RH = RowHeightFor(Screen);
+        if (Screen == Controls)
+        {
+            const int32 Rows = ControlsRowsPerColumn();
+            const int32 Col = FMath::Clamp(Index / Rows, 0, ControlsColumns - 1);
+            const int32 Row = Index % Rows;
+            const float Gap = 18.0f;
+            const float ColW = (P.W - 72.0f - Gap) * 0.5f;
+            return FRect{P.X + 36.0f + Col * (ColW + Gap),
+                         P.Y + 128.0f + ContentOffset(Screen) + Row * RH,
+                         ColW,
+                         RH - 6.0f};
+        }
         return FRect{P.X + 36.0f,
                      P.Y + 128.0f + ContentOffset(Screen) + Index * RH,
                      P.W - 72.0f,

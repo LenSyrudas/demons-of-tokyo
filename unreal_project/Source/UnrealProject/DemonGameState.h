@@ -43,6 +43,8 @@ public:
     int32 MenuScreen = 0;
     int32 MenuIndex = 0;
     bool bSettingsDirty = false;
+    bool bRebinding = false;
+    int32 RebindAction = -1;
     FString MenuNotice;
     float MenuNoticeUntil = 0.0f;
 

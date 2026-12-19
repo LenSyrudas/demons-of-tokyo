@@ -513,7 +513,13 @@ void ADemonHUD::DrawHUD()
     // ---------------- Bottom-centre control hint (dim) ----------------
     if (C.bShowHints && GS->MenuScreen == DemonMenu::None)
     {
-        const FString Hint = TEXT("WASD move/drive  Space jump/handbrake  RMB aim  LMB shoot/punch  Q melee  1-4/Tab weapon  R reload  F enter/carjack  E exit  B shop  J jobs  M map  Esc pause  Drive-by: RMB aim + LMB fire");
+        auto Bound = [&C](int32 Action) { return DemonInput::KeyLabel(DemonInput::KeyFor(C.KeyBindings, Action)); };
+        const FString Hint = FString::Printf(
+            TEXT("%s%s%s%s move/drive  %s jump/handbrake  %s aim  %s shoot/punch  %s melee  %s reload  %s%s enter/exit  %s shop  %s jobs  %s map  %s pause"),
+            *Bound(DemonInput::Forward), *Bound(DemonInput::Back), *Bound(DemonInput::Left), *Bound(DemonInput::Right),
+            *Bound(DemonInput::Jump), *Bound(DemonInput::Aim), *Bound(DemonInput::Fire), *Bound(DemonInput::Melee),
+            *Bound(DemonInput::Reload), *Bound(DemonInput::Interact), *Bound(DemonInput::ExitVehicle),
+            *Bound(DemonInput::Shop), *Bound(DemonInput::SideJobs), *Bound(DemonInput::CityMap), *Bound(DemonInput::Pause));
         Text(W * 0.5f, H - 26.0f, Hint, FLinearColor(0.65f, 0.78f, 0.95f, 0.75f), true);
     }
 
@@ -562,7 +568,14 @@ void ADemonHUD::DrawHUD()
         else if (Screen == DemonMenu::Controls)
         {
             Title = TEXT("CONTROLS");
-            Subtitle = TEXT("GAMEPLAY REFERENCE");
+            if (GS->bRebinding && GS->RebindAction >= 0 && GS->RebindAction < DemonInput::ActionCount)
+            {
+                Subtitle = FString::Printf(TEXT("PRESS A KEY FOR %s  -  ESC CANCELS"), DemonInput::ActionName(GS->RebindAction));
+            }
+            else
+            {
+                Subtitle = TEXT("SELECT AN ACTION + ENTER TO REBIND  -  KEYS SAVE AUTOMATICALLY");
+            }
         }
         else if (Screen == DemonMenu::Shop)
         {
@@ -612,36 +625,35 @@ void ADemonHUD::DrawHUD()
         {
             const FDemonCampaign& Opt = GS->Campaign;
             Labels = {TEXT("MOUSE SENSITIVITY"), TEXT("INVERT Y"), TEXT("DIFFICULTY"), TEXT("MASTER VOLUME"),
-                      TEXT("HUD HINTS"), TEXT("BACK")};
+                      TEXT("HUD HINTS"), TEXT("DISPLAY MODE"), TEXT("RESOLUTION"), TEXT("VSYNC"),
+                      TEXT("GRAPHICS QUALITY"), TEXT("FIELD OF VIEW"), TEXT("BACK")};
             Values.Add(FString::Printf(TEXT("< %.1fx >"), Opt.MouseSensitivity));
             Values.Add(Opt.bInvertY ? TEXT("< ON >") : TEXT("< OFF >"));
             Values.Add(FString::Printf(TEXT("< %s >"), *DemonMenu::DifficultyLabel(Opt.Difficulty)));
             Values.Add(FString::Printf(TEXT("< %d%% >"), FMath::RoundToInt(Opt.MasterVolume * 100.0f)));
             Values.Add(Opt.bShowHints ? TEXT("< ON >") : TEXT("< OFF >"));
+            Values.Add(FString::Printf(TEXT("< %s >"), DemonDisplay::WindowModeLabel(Opt.WindowMode)));
+            Values.Add(FString::Printf(TEXT("< %s >"), *DemonDisplay::ResolutionLabel(Opt.ResolutionIndex)));
+            Values.Add(Opt.bVSync ? TEXT("< ON >") : TEXT("< OFF >"));
+            Values.Add(FString::Printf(TEXT("< %s >"), DemonDisplay::QualityLabel(Opt.GraphicsQuality)));
+            Values.Add(FString::Printf(TEXT("< %.0f DEG >"), Opt.FieldOfView));
             Values.Add(TEXT(""));
         }
         else if (Screen == DemonMenu::Controls)
         {
-            static const TCHAR* Lines[DemonMenu::ControlsInfoLines] = {
-                TEXT("W A S D        Move on foot / drive"),
-                TEXT("Mouse          Look and aim  (wheel zoom, RMB aim)"),
-                TEXT("Shift / Space  Sprint / jump (Space = handbrake driving)"),
-                TEXT("LMB / Q / R    Fire or punch / melee / reload"),
-                TEXT("1 2 3 4 Tab    Switch owned weapon (locked slots need shopping)"),
-                TEXT("F / E          Enter or carjack / leave vehicle"),
-                TEXT("B / Pause      Black Market shop / pause menu"),
-                TEXT("J / Pause      Side Jobs (taxi, courier, race, hit, rampage)"),
-                TEXT("M / Pause      City map - waypoint + fast travel ($150)"),
-                TEXT("Esc / P        Pause menu    F near mission: interact"),
-                TEXT("Drive-by       RMB aim + LMB fire, 1-4/Tab weapons, R reload"),
-            };
-            for (int32 i = 0; i < DemonMenu::ControlsInfoLines; ++i)
+            Labels.Reserve(DemonMenu::ControlsItemCount);
+            Values.Reserve(DemonMenu::ControlsItemCount);
+            for (int32 i = 0; i < DemonInput::ActionCount; ++i)
             {
-                MText(P.X + 46.0f, P.Y + 134.0f + i * 30.0f, Lines[i],
-                      FLinearColor(0.84f, 0.90f, 0.97f, 1.0f), 0.78f);
+                Labels.Add(FString(DemonInput::ActionName(i)));
+                const bool bCapturing = GS->bRebinding && GS->RebindAction == i;
+                Values.Add(bCapturing ? FString(TEXT("PRESS KEY..."))
+                                      : DemonInput::KeyLabel(DemonInput::KeyFor(C.KeyBindings, i)));
             }
-            Labels = {TEXT("BACK")};
-            Values.Init(FString(), 1);
+            Labels.Add(TEXT("RESET TO DEFAULTS"));
+            Values.Add(TEXT(""));
+            Labels.Add(TEXT("BACK"));
+            Values.Add(TEXT(""));
         }
         else if (Screen == DemonMenu::Shop)
         {
@@ -840,9 +852,10 @@ void ADemonHUD::DrawHUD()
             const FString& Label = Labels.IsValidIndex(i) ? Labels[i] : FString();
             const FString& Value = Values.IsValidIndex(i) ? Values[i] : FString();
             const bool bShop = Screen == DemonMenu::Shop;
-            const float RowTextY = R.Y + (bShop ? 6.0f : 10.0f);
-            const float LabelScale = bShop ? 0.95f : 1.08f;
-            const float ValueScale = bShop ? 0.92f : 1.05f;
+            const bool bCompact = bShop || Screen == DemonMenu::Settings || Screen == DemonMenu::Controls;
+            const float RowTextY = R.Y + (bCompact ? 6.0f : 10.0f);
+            const float LabelScale = bShop ? 0.95f : (Screen == DemonMenu::Controls ? 0.86f : (Screen == DemonMenu::Settings ? 0.92f : 1.08f));
+            const float ValueScale = bCompact ? 0.90f : 1.05f;
             const bool bOwnedRow = bShop && ((i == 0 && (C.OwnedWeaponMask & (1 << 1))) ||
                                              (i == 1 && (C.OwnedWeaponMask & (1 << 2))) ||
                                              (i == 2 && (C.OwnedWeaponMask & (1 << 3))) ||
@@ -868,7 +881,9 @@ void ADemonHUD::DrawHUD()
                           ? TEXT("W/S or Mouse: Select    Enter / Click: Buy    Esc or B: Back")
                           : (Screen == DemonMenu::SideJobs
                                  ? TEXT("W/S or Mouse: Select    Enter / Click: Start Job    Esc or J: Back")
-                                 : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back"))));
+                                 : (Screen == DemonMenu::Controls
+                                        ? TEXT("W/S/A/D or Mouse: Select    Enter / Click: Rebind    Delete: Reset Key    Esc: Back")
+                                        : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back")))));
         MText(W * 0.5f, P.Y + P.H - 44.0f, Footer, FLinearColor(0.62f, 0.72f, 0.86f, 0.9f), 0.72f, true);
 
         if (!GS->MenuNotice.IsEmpty() && World->GetRealTimeSeconds() < GS->MenuNoticeUntil)
@@ -878,7 +893,8 @@ void ADemonHUD::DrawHUD()
             const bool bFailed = GS->MenuNotice.Contains(TEXT("FAILED")) || GS->MenuNotice.Contains(TEXT("NOT ENOUGH")) ||
                                  GS->MenuNotice.Contains(TEXT("ALREADY")) || GS->MenuNotice.Contains(TEXT("MAXED")) ||
                                  GS->MenuNotice.Contains(TEXT("REQUIRED")) || GS->MenuNotice.Contains(TEXT("LOCKED")) ||
-                                 GS->MenuNotice.Contains(TEXT("BLOCKED")) || GS->MenuNotice.Contains(TEXT("CAN NOT"));
+                                 GS->MenuNotice.Contains(TEXT("BLOCKED")) || GS->MenuNotice.Contains(TEXT("CAN NOT")) ||
+                                 GS->MenuNotice.Contains(TEXT("NOT SUPPORTED"));
             const float NoticeY = Screen == DemonMenu::Map ? P.Y + P.H - 70.0f : P.Y + P.H + 16.0f;
             MText(W * 0.5f, NoticeY, GS->MenuNotice,
                   bFailed ? FLinearColor(1.0f, 0.35f, 0.3f, Alpha) : FLinearColor(0.32f, 1.0f, 0.52f, Alpha),

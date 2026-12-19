@@ -245,10 +245,28 @@ protected:
     void SetMenuScreen(class APlayerController* PC, int32 Screen);
     void AdjustMenuValue(int32 Direction, class APlayerController* PC);
     void ActivateMenuItem(class APlayerController* PC);
+    /** Apply persisted display options (window mode/resolution/vsync/quality)
+     *  through UGameUserSettings; skipped for nullrhi/unattended test runs. */
+    void ApplyDisplaySettings(const FDemonCampaign& Campaign, bool bWindowChanged);
+    /** Persist settings/progression when leaving settings or closing pause. */
+    void SaveSettingsIfDirty(class APlayerController* PC, class ADemonGameState* GS);
+    /** Rebind one action to NewKey (swapping on conflict), update notices + save flag. */
+    bool TryRebindAction(class APlayerController* PC, class ADemonGameState* GS, int32 Action, const FKey& NewKey);
+    void PrimeMenuKeyStates(class APlayerController* PC);
+    void HandleRebindInput(class APlayerController* PC, class ADemonGameState* GS);
     /** Edge-detected key polling (works while the world is paused, unlike
      *  PlayerController::WasInputKeyJustPressed which can stick during pause). */
     bool MenuKeyJustPressed(class APlayerController* PC, const FKey& Key);
+    bool ActionKeyJustPressed(class APlayerController* PC, const FKey& Key);
     TMap<FKey, bool> PrevMenuKeys;
+    TMap<FKey, bool> PrevActionKeys;
     float LastMenuMouseX = -1.0f;
     float LastMenuMouseY = -1.0f;
+
+    /** Controls/display settings self-test (env DEMON_SETTINGS_TEST). */
+    int32 SettingsTestPhase = 0;
+    float SettingsTestTimer = 0.0f;
+    int32 SettingsTestChecks = 0;
+    FString SettingsTestFail;
+    void DriveSettingsTest(class APawn* Player, class APlayerController* PC, float Dt);
 };

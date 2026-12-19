@@ -6,7 +6,10 @@
 #include "DemonHUD.h"
 #include "DemonAudio.h"
 #include "DemonMenu.h"
+#include "DemonInput.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/GameUserSettings.h"
 #include "Components/AudioComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -80,6 +83,7 @@ void ADemonGameMode::BeginPlay()
     {
         GS->EnsureLoaded();
         DemonAudio::SetMasterVolume(GS->Campaign.MasterVolume);
+        ApplyDisplaySettings(GS->Campaign, true);
     }
     BuildNavGrid();
     SpawnRuntimeActors();
@@ -169,6 +173,12 @@ void ADemonGameMode::BeginPlay()
         TravelTestPhase = 1;    // headless map / fast-travel self-test
         TravelTestTimer = 2.5f;
         UE_LOG(LogTemp, Display, TEXT("DEMON TRAVEL TEST: armed"));
+    }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_SETTINGS_TEST")).Len() > 0)
+    {
+        SettingsTestPhase = 1;  // headless controls/display settings self-test
+        SettingsTestTimer = 2.5f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON SETTINGS TEST: armed"));
     }
 }
 
@@ -936,6 +946,10 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     {
         DriveTravelTest(Player, PC, DeltaSeconds);
     }
+    if (SettingsTestPhase > 0)
+    {
+        DriveSettingsTest(Player, PC, DeltaSeconds);
+    }
 
     const int32 Kills = KillsThisTick;
     KillsThisTick = 0;
@@ -943,7 +957,7 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     if (Player && bHasActiveMission)
     {
         const FVector PLoc = Player->GetActorLocation();
-        const bool bInteract = (PC && PC->WasInputKeyJustPressed(EKeys::F)) ||
+        const bool bInteract = (PC && DemonActionPressed(PC, &GS->Campaign, DemonInput::Interact)) ||
                                (CampaignTestPhase > 0 && Tracker.Type == TEXT("hack_terminal") &&
                                 FVector2D::Distance(FVector2D(PLoc.X, PLoc.Y), ActiveMarker) <= Tracker.InteractRange);
         const bool bInVehicle = Cast<ADemonCar>(Player) != nullptr;
@@ -2891,6 +2905,307 @@ void ADemonGameMode::DriveTravelTest(APawn* Player, APlayerController* PC, float
     }
 }
 
+void ADemonGameMode::DriveSettingsTest(APawn* Player, APlayerController* PC, float Dt)
+{
+    if (SettingsTestPhase == 1)
+    {
+        SettingsTestTimer -= Dt;
+        if (SettingsTestTimer > 0.0f)
+        {
+            return;
+        }
+        ADemonGameState* GS = GetGameState<ADemonGameState>();
+        ADemonCharacter* Ch = Cast<ADemonCharacter>(Player);
+        int32 Checks = 0;
+        FString Fail;
+        auto Check = [&](bool bCond, const TCHAR* Desc)
+        {
+            ++Checks;
+            if (!bCond)
+            {
+                if (Fail.IsEmpty())
+                {
+                    Fail = Desc;
+                }
+                UE_LOG(LogTemp, Error, TEXT("DEMON SETTINGS TEST: check failed: %s"), Desc);
+            }
+        };
+        Check(GS != nullptr && PC != nullptr && Player != nullptr && Ch != nullptr, TEXT("test state and player"));
+        if (GS && PC && Ch)
+        {
+            FDemonCampaign& C = GS->Campaign;
+            Check(DemonInput::ActionCount == 21, TEXT("action catalog has 21 actions"));
+            Check(C.KeyBindings.Num() == DemonInput::ActionCount, TEXT("default binding count"));
+            Check(DemonInput::KeyFor(C.KeyBindings, DemonInput::Forward) == EKeys::W, TEXT("default forward is W"));
+            Check(DemonInput::KeyFor(C.KeyBindings, DemonInput::Fire) == EKeys::LeftMouseButton, TEXT("default fire is LMB"));
+            Check(C.WindowMode == 1 && C.ResolutionIndex == 1 && !C.bVSync && C.GraphicsQuality == 3 &&
+                  FMath::IsNearlyEqual(C.FieldOfView, 90.0f, 0.01f), TEXT("default display settings"));
+
+            // Drive the real settings adjustment path for every display row.
+            GS->MenuScreen = DemonMenu::Settings;
+            GS->MenuIndex = DemonMenu::SetSensitivity; AdjustMenuValue(1, PC);
+            GS->MenuIndex = DemonMenu::SetInvertY; AdjustMenuValue(1, PC);
+            GS->MenuIndex = DemonMenu::SetDifficulty; AdjustMenuValue(1, PC);
+            GS->MenuIndex = DemonMenu::SetVolume; AdjustMenuValue(-1, PC);
+            GS->MenuIndex = DemonMenu::SetHints; AdjustMenuValue(1, PC);
+            GS->MenuIndex = DemonMenu::SetDisplayMode; AdjustMenuValue(1, PC);
+            GS->MenuIndex = DemonMenu::SetResolution; AdjustMenuValue(1, PC);
+            GS->MenuIndex = DemonMenu::SetVSync; AdjustMenuValue(1, PC);
+            GS->MenuIndex = DemonMenu::SetQuality; AdjustMenuValue(-1, PC);
+            GS->MenuIndex = DemonMenu::SetFOV; AdjustMenuValue(-1, PC);
+            GS->MenuScreen = DemonMenu::None;
+            GS->MenuIndex = 0;
+            Check(FMath::IsNearlyEqual(C.MouseSensitivity, 1.1f, 0.01f), TEXT("sensitivity adjusted"));
+            Check(C.bInvertY, TEXT("invert Y toggled"));
+            Check(C.Difficulty == 2, TEXT("difficulty cycled"));
+            Check(FMath::IsNearlyEqual(C.MasterVolume, 0.9f, 0.01f), TEXT("volume adjusted"));
+            Check(!C.bShowHints, TEXT("hints toggled"));
+            Check(C.WindowMode == 2, TEXT("display mode cycled to fullscreen"));
+            Check(C.ResolutionIndex == 2, TEXT("resolution cycled to 1920x1080"));
+            Check(C.bVSync, TEXT("vsync toggled"));
+            Check(C.GraphicsQuality == 2, TEXT("graphics quality cycled to high"));
+            Check(FMath::IsNearlyEqual(C.FieldOfView, 85.0f, 0.01f), TEXT("field of view adjusted"));
+
+            // Rebind conflict swaps keys; invalid keys are rejected.
+            Check(TryRebindAction(PC, GS, DemonInput::Fire, EKeys::R), TEXT("rebind fire to R succeeds"));
+            Check(C.KeyBindings[DemonInput::Fire] == EKeys::R, TEXT("fire binding updated"));
+            Check(C.KeyBindings[DemonInput::Reload] == EKeys::LeftMouseButton, TEXT("conflicting reload swapped to LMB"));
+            Check(!TryRebindAction(PC, GS, DemonInput::Aim, EKeys::Escape), TEXT("escape rejected as binding"));
+            Check(C.KeyBindings[DemonInput::Aim] == EKeys::RightMouseButton, TEXT("rejected rebind leaves binding intact"));
+            TSet<FKey> Unique;
+            for (const FKey& K : C.KeyBindings) { Unique.Add(K); }
+            Check(Unique.Num() == DemonInput::ActionCount, TEXT("bindings remain unique after swap"));
+            Check(TryRebindAction(PC, GS, DemonInput::Fire, DemonInput::DefaultKey(DemonInput::Fire)),
+                  TEXT("restore fire default succeeds"));
+            Check(C.KeyBindings[DemonInput::Fire] == EKeys::LeftMouseButton &&
+                  C.KeyBindings[DemonInput::Reload] == EKeys::R, TEXT("restore default swaps reload back"));
+            Check(TryRebindAction(PC, GS, DemonInput::Fire, EKeys::G), TEXT("rebind fire to G succeeds"));
+            GS->bSettingsDirty = false;
+
+            Check(GS->SaveCampaign(), TEXT("settings save writes"));
+            FDemonCampaign Reload;
+            Reload.LoadChapters();
+            bool bUsedBackup = false;
+            bool bPrimaryCorrupt = false;
+            const bool bReload = LoadDemonFromFile(ADemonGameState::DefaultSavePath(), Reload, &bUsedBackup, &bPrimaryCorrupt);
+            Check(bReload && !bUsedBackup && !bPrimaryCorrupt, TEXT("settings save reloads cleanly"));
+            Check(FMath::IsNearlyEqual(Reload.MouseSensitivity, 1.1f, 0.01f) && Reload.bInvertY &&
+                  Reload.Difficulty == 2 && FMath::IsNearlyEqual(Reload.MasterVolume, 0.9f, 0.01f) && !Reload.bShowHints,
+                  TEXT("gameplay settings persisted"));
+            Check(Reload.WindowMode == 2 && Reload.ResolutionIndex == 2 && Reload.bVSync &&
+                  Reload.GraphicsQuality == 2 && FMath::IsNearlyEqual(Reload.FieldOfView, 85.0f, 0.01f),
+                  TEXT("display settings persisted"));
+            Check(Reload.KeyBindings.Num() == DemonInput::ActionCount &&
+                  Reload.KeyBindings[DemonInput::Fire] == EKeys::G &&
+                  Reload.KeyBindings[DemonInput::Forward] == EKeys::W,
+                  TEXT("key bindings persisted"));
+
+            // Phase 2 verifies the live camera picks up the configured FOV.
+            C.FieldOfView = 110.0f;
+        }
+        const bool bPass = Fail.IsEmpty();
+        UE_LOG(LogTemp, Display, TEXT("DEMON SETTINGS TEST: phase1 %s checks=%d fail=%s"),
+               bPass ? TEXT("OK") : TEXT("FAIL"), Checks, *Fail);
+        SettingsTestChecks = Checks;
+        SettingsTestFail = Fail;
+        SettingsTestPhase = 2;
+        SettingsTestTimer = 0.7f;
+        return;
+    }
+    if (SettingsTestPhase == 2)
+    {
+        SettingsTestTimer -= Dt;
+        if (SettingsTestTimer > 0.0f)
+        {
+            return;
+        }
+        ADemonGameState* GS = GetGameState<ADemonGameState>();
+        ADemonCharacter* Ch = Cast<ADemonCharacter>(Player);
+        int32 Checks = SettingsTestChecks;
+        FString Fail = SettingsTestFail;
+        auto Check = [&](bool bCond, const TCHAR* Desc)
+        {
+            ++Checks;
+            if (!bCond)
+            {
+                if (Fail.IsEmpty())
+                {
+                    Fail = Desc;
+                }
+                UE_LOG(LogTemp, Error, TEXT("DEMON SETTINGS TEST: check failed: %s"), Desc);
+            }
+        };
+        Check(Ch && Ch->Camera && FMath::IsNearlyEqual(Ch->Camera->FieldOfView, 110.0f, 2.0f),
+              TEXT("camera FOV follows display setting"));
+        const bool bPass = Fail.IsEmpty();
+        const FDemonCampaign* C = GS ? &GS->Campaign : nullptr;
+        UE_LOG(LogTemp, Display,
+               TEXT("DEMON SETTINGS TEST: %s checks=%d mode=%d res=%d vsync=%d quality=%d fov=%.0f fire=%s bindings=%d cam_fov=%.1f"),
+               bPass ? TEXT("PASS") : TEXT("FAIL"), Checks,
+               C ? C->WindowMode : -1, C ? C->ResolutionIndex : -1, C && C->bVSync ? 1 : 0,
+               C ? C->GraphicsQuality : -1, C ? C->FieldOfView : 0.0f,
+               C ? *DemonInput::KeyLabel(C->KeyBindings[DemonInput::Fire]) : TEXT("-"),
+               C ? C->KeyBindings.Num() : 0, (Ch && Ch->Camera) ? Ch->Camera->FieldOfView : 0.0f);
+        SettingsTestPhase = 3;
+        SettingsTestTimer = 1.0f;
+        return;
+    }
+    if (SettingsTestPhase == 3)
+    {
+        SettingsTestTimer -= Dt;
+        if (SettingsTestTimer <= 0.0f)
+        {
+            SettingsTestPhase = 0;
+            FPlatformMisc::RequestExit(false);
+        }
+    }
+}
+
+void ADemonGameMode::ApplyDisplaySettings(const FDemonCampaign& Campaign, bool bWindowChanged)
+{
+    // Headless/automation runs must never resize windows or rewrite user config.
+    if (FParse::Param(FCommandLine::Get(), TEXT("nullrhi")) ||
+        FParse::Param(FCommandLine::Get(), TEXT("unattended")) ||
+        !GEngine)
+    {
+        return;
+    }
+    UGameUserSettings* US = GEngine->GetGameUserSettings();
+    if (!US)
+    {
+        return;
+    }
+    const FIntPoint Res = DemonDisplay::ResolutionAt(Campaign.ResolutionIndex);
+    const int32 Quality = FMath::Clamp(Campaign.GraphicsQuality, 0, DemonDisplay::QualityCount - 1);
+    if (bWindowChanged)
+    {
+        EWindowMode::Type EngineMode = EWindowMode::Windowed;
+        if (Campaign.WindowMode == 1)
+        {
+            EngineMode = EWindowMode::WindowedFullscreen;
+        }
+        else if (Campaign.WindowMode >= 2)
+        {
+            EngineMode = EWindowMode::Fullscreen;
+        }
+        US->SetFullscreenMode(EngineMode);
+        US->SetScreenResolution(Res);
+        US->SetVSyncEnabled(Campaign.bVSync);
+        US->SetOverallScalabilityLevel(Quality);
+        US->ApplySettings(false);
+    }
+    else
+    {
+        US->SetVSyncEnabled(Campaign.bVSync);
+        US->SetOverallScalabilityLevel(Quality);
+        US->ApplyNonResolutionSettings();
+        US->SaveSettings();
+    }
+    UE_LOG(LogTemp, Display, TEXT("DEMON DISPLAY: mode=%d res=%dx%d vsync=%d quality=%d fov=%.0f"),
+           Campaign.WindowMode, Res.X, Res.Y, Campaign.bVSync ? 1 : 0, Quality, Campaign.FieldOfView);
+}
+
+void ADemonGameMode::SaveSettingsIfDirty(APlayerController* PC, ADemonGameState* GS)
+{
+    if (!GS || !GS->bSettingsDirty)
+    {
+        return;
+    }
+    if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
+    {
+        SyncProgression(SaveChar, GS);
+    }
+    GS->SaveCampaign();
+    GS->bSettingsDirty = false;
+}
+
+void ADemonGameMode::PrimeMenuKeyStates(APlayerController* PC)
+{
+    TArray<FKey> AllKeys;
+    EKeys::GetAllKeys(AllKeys);
+    for (const FKey& Key : AllKeys)
+    {
+        PrevMenuKeys.FindOrAdd(Key, false) = PC && PC->IsInputKeyDown(Key);
+    }
+}
+
+bool ADemonGameMode::TryRebindAction(APlayerController* PC, ADemonGameState* GS, int32 Action, const FKey& NewKey)
+{
+    if (!GS || Action < 0 || Action >= DemonInput::ActionCount)
+    {
+        return false;
+    }
+    int32 SwappedWith = INDEX_NONE;
+    if (!DemonInput::RebindAction(GS->Campaign.KeyBindings, Action, NewKey, SwappedWith))
+    {
+        return false;
+    }
+    GS->bRebinding = false;
+    GS->RebindAction = -1;
+    GS->bSettingsDirty = true;
+    const float NowReal = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0f;
+    FString Msg = FString::Printf(TEXT("%s = %s"), DemonInput::ActionName(Action), *DemonInput::KeyLabel(NewKey));
+    if (SwappedWith != INDEX_NONE)
+    {
+        Msg += FString::Printf(TEXT("  (SWAPPED WITH %s)"), DemonInput::ActionName(SwappedWith));
+    }
+    GS->ShowMenuNotice(Msg, NowReal, 2.5f);
+    DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.2f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON CONTROLS: rebound action=%d name=%s key=%s swapped=%d"),
+           Action, DemonInput::ActionName(Action), *DemonInput::KeyLabel(NewKey), SwappedWith);
+    return true;
+}
+
+void ADemonGameMode::HandleRebindInput(APlayerController* PC, ADemonGameState* GS)
+{
+    if (!PC || !GS || !GS->bRebinding)
+    {
+        return;
+    }
+    TArray<FKey> AllKeys;
+    EKeys::GetAllKeys(AllKeys);
+    FKey Captured;
+    bool bCaptured = false;
+    for (const FKey& Key : AllKeys)
+    {
+        if (Key != EKeys::Escape && !DemonInput::IsBindableKey(Key))
+        {
+            continue;
+        }
+        const bool bNow = PC->IsInputKeyDown(Key);
+        bool& Prev = PrevMenuKeys.FindOrAdd(Key, false);
+        const bool bJust = bNow && !Prev;
+        Prev = bNow;
+        if (bJust && !bCaptured)
+        {
+            Captured = Key;
+            bCaptured = true;
+        }
+    }
+    if (!bCaptured)
+    {
+        return;
+    }
+    const float NowReal = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0f;
+    if (Captured == EKeys::Escape)
+    {
+        GS->bRebinding = false;
+        GS->RebindAction = -1;
+        GS->ShowMenuNotice(TEXT("REBIND CANCELLED"), NowReal);
+        DemonAudio::Play(this, TEXT("SW_Interact"), 0.45f, 0.8f);
+        UE_LOG(LogTemp, Display, TEXT("DEMON CONTROLS: rebind cancelled"));
+        return;
+    }
+    const int32 Action = GS->RebindAction;
+    if (!TryRebindAction(PC, GS, Action, Captured))
+    {
+        GS->ShowMenuNotice(TEXT("KEY NOT SUPPORTED"), NowReal);
+        DemonAudio::Play(this, TEXT("SW_Interact"), 0.45f, 0.6f);
+        UE_LOG(LogTemp, Warning, TEXT("DEMON CONTROLS: key rejected action=%d key=%s"),
+               Action, *DemonInput::KeyLabel(Captured));
+    }
+}
+
 void ADemonGameMode::OpenPauseMenu(APlayerController* PC)
 {
     ADemonGameState* GS = GetGameState<ADemonGameState>();
@@ -2903,6 +3218,8 @@ void ADemonGameMode::OpenPauseMenu(APlayerController* PC)
     GS->MenuNotice.Reset();
     GS->MenuNoticeUntil = 0.0f;
     GS->bSettingsDirty = false;
+    GS->bRebinding = false;
+    GS->RebindAction = -1;
     const bool bPaused = UGameplayStatics::SetGamePaused(this, true);
     PC->bShowMouseCursor = true;
     FInputModeGameAndUI InputMode;
@@ -2921,17 +3238,11 @@ void ADemonGameMode::ClosePauseMenu(APlayerController* PC)
     {
         return;
     }
-    if (GS->bSettingsDirty)
-    {
-        if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
-        {
-            SyncProgression(SaveChar, GS);
-        }
-        GS->SaveCampaign();
-        GS->bSettingsDirty = false;
-    }
+    SaveSettingsIfDirty(PC, GS);
     GS->MenuScreen = DemonMenu::None;
     GS->MenuIndex = 0;
+    GS->bRebinding = false;
+    GS->RebindAction = -1;
     UGameplayStatics::SetGamePaused(this, false);
     if (PC)
     {
@@ -2954,6 +3265,8 @@ void ADemonGameMode::SetMenuScreen(APlayerController* PC, int32 Screen)
     }
     GS->MenuScreen = Screen;
     GS->MenuIndex = 0;
+    GS->bRebinding = false;
+    GS->RebindAction = -1;
     PC->bShowMouseCursor = true;
     FInputModeGameAndUI InputMode;
     InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
@@ -2978,25 +3291,48 @@ void ADemonGameMode::AdjustMenuValue(int32 Direction, APlayerController* PC)
     }
     FDemonCampaign& C = GS->Campaign;
     bool bChanged = true;
+    bool bWindowChanged = false;
+    bool bDisplayChanged = false;
     switch (GS->MenuIndex)
     {
-    case 0:
+    case DemonMenu::SetSensitivity:
         C.MouseSensitivity = FMath::Clamp((float)FMath::RoundToInt((C.MouseSensitivity + Direction * 0.1f) * 10.0f) / 10.0f,
                                           0.4f, 2.0f);
         break;
-    case 1:
+    case DemonMenu::SetInvertY:
         C.bInvertY = !C.bInvertY;
         break;
-    case 2:
+    case DemonMenu::SetDifficulty:
         C.Difficulty = (C.Difficulty + (Direction > 0 ? 1 : 2)) % 3;
         break;
-    case 3:
+    case DemonMenu::SetVolume:
         C.MasterVolume = FMath::Clamp((float)FMath::RoundToInt((C.MasterVolume + Direction * 0.1f) * 10.0f) / 10.0f,
                                       0.0f, 1.0f);
         DemonAudio::SetMasterVolume(C.MasterVolume);
         break;
-    case 4:
+    case DemonMenu::SetHints:
         C.bShowHints = !C.bShowHints;
+        break;
+    case DemonMenu::SetDisplayMode:
+        C.WindowMode = (C.WindowMode + (Direction > 0 ? 1 : DemonDisplay::WindowModeCount - 1)) % DemonDisplay::WindowModeCount;
+        bWindowChanged = true;
+        bDisplayChanged = true;
+        break;
+    case DemonMenu::SetResolution:
+        C.ResolutionIndex = (C.ResolutionIndex + Direction + DemonDisplay::ResolutionCount) % DemonDisplay::ResolutionCount;
+        bWindowChanged = true;
+        bDisplayChanged = true;
+        break;
+    case DemonMenu::SetVSync:
+        C.bVSync = !C.bVSync;
+        bDisplayChanged = true;
+        break;
+    case DemonMenu::SetQuality:
+        C.GraphicsQuality = (C.GraphicsQuality + Direction + DemonDisplay::QualityCount) % DemonDisplay::QualityCount;
+        bDisplayChanged = true;
+        break;
+    case DemonMenu::SetFOV:
+        C.FieldOfView = FMath::Clamp(C.FieldOfView + Direction * 5.0f, DemonDisplay::MinFOV, DemonDisplay::MaxFOV);
         break;
     default:
         bChanged = false;
@@ -3006,10 +3342,16 @@ void ADemonGameMode::AdjustMenuValue(int32 Direction, APlayerController* PC)
     {
         return;
     }
+    if (bDisplayChanged)
+    {
+        ApplyDisplaySettings(C, bWindowChanged);
+    }
     GS->bSettingsDirty = true;
     DemonAudio::Play(this, TEXT("SW_Interact"), 0.45f, 1.1f);
-    UE_LOG(LogTemp, Display, TEXT("DEMON SETTINGS: sens=%.2f invert=%d difficulty=%d volume=%.2f hints=%d"),
-           C.MouseSensitivity, C.bInvertY ? 1 : 0, C.Difficulty, C.MasterVolume, C.bShowHints ? 1 : 0);
+    UE_LOG(LogTemp, Display,
+           TEXT("DEMON SETTINGS: sens=%.2f invert=%d difficulty=%d volume=%.2f hints=%d mode=%d res=%d vsync=%d quality=%d fov=%.0f"),
+           C.MouseSensitivity, C.bInvertY ? 1 : 0, C.Difficulty, C.MasterVolume, C.bShowHints ? 1 : 0,
+           C.WindowMode, C.ResolutionIndex, C.bVSync ? 1 : 0, C.GraphicsQuality, C.FieldOfView);
 }
 
 void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
@@ -3124,19 +3466,11 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
     }
     else if (GS->MenuScreen == DemonMenu::Settings)
     {
-        if (GS->MenuIndex >= DemonMenu::SettingsItemCount - 1)
+        if (GS->MenuIndex >= DemonMenu::SetBack)
         {
-            if (GS->bSettingsDirty)
-            {
-                if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
-                {
-                    SyncProgression(SaveChar, GS);
-                }
-                GS->SaveCampaign();
-                GS->bSettingsDirty = false;
-            }
+            SaveSettingsIfDirty(PC, GS);
             SetMenuScreen(PC, DemonMenu::Pause);
-            GS->MenuIndex = 1;
+            GS->MenuIndex = 2;
         }
         else
         {
@@ -3145,15 +3479,47 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
     }
     else if (GS->MenuScreen == DemonMenu::Controls)
     {
-        SetMenuScreen(PC, DemonMenu::Pause);
-        GS->MenuIndex = 2;
+        if (GS->MenuIndex < DemonInput::ActionCount)
+        {
+            GS->bRebinding = true;
+            GS->RebindAction = GS->MenuIndex;
+            GS->MenuNotice.Reset();
+            GS->MenuNoticeUntil = 0.0f;
+            PrimeMenuKeyStates(PC);
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.45f, 1.15f);
+            UE_LOG(LogTemp, Display, TEXT("DEMON CONTROLS: rebind prompt action=%d name=%s"),
+                   GS->MenuIndex, DemonInput::ActionName(GS->MenuIndex));
+        }
+        else if (GS->MenuIndex == DemonMenu::CtrlResetDefaults)
+        {
+            DemonInput::ResetBindings(GS->Campaign.KeyBindings);
+            GS->bSettingsDirty = true;
+            GS->ShowMenuNotice(TEXT("CONTROLS RESET TO DEFAULTS"), NowReal);
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.2f);
+            UE_LOG(LogTemp, Display, TEXT("DEMON CONTROLS: reset to defaults"));
+        }
+        else
+        {
+            SaveSettingsIfDirty(PC, GS);
+            SetMenuScreen(PC, DemonMenu::Pause);
+            GS->MenuIndex = 3;
+        }
     }
 }
 
 bool ADemonGameMode::MenuKeyJustPressed(APlayerController* PC, const FKey& Key)
 {
-    const bool bNow = PC && PC->IsInputKeyDown(Key);
+    const bool bNow = PC && Key.IsValid() && PC->IsInputKeyDown(Key);
     bool& Prev = PrevMenuKeys.FindOrAdd(Key, false);
+    const bool bJust = bNow && !Prev;
+    Prev = bNow;
+    return bJust;
+}
+
+bool ADemonGameMode::ActionKeyJustPressed(APlayerController* PC, const FKey& Key)
+{
+    const bool bNow = PC && Key.IsValid() && PC->IsInputKeyDown(Key);
+    bool& Prev = PrevActionKeys.FindOrAdd(Key, false);
     const bool bJust = bNow && !Prev;
     Prev = bNow;
     return bJust;
@@ -3166,12 +3532,19 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     {
         return;
     }
-    // Poll every menu key each tick so the edge store stays current.
-    const bool bKeyP = MenuKeyJustPressed(PC, EKeys::P);
+    if (GS->bRebinding)
+    {
+        HandleRebindInput(PC, GS);
+        return;
+    }
+    const FDemonCampaign& C = GS->Campaign;
+    // Gameplay hotkeys use their own edge store so rebinding a hotkey onto a
+    // menu navigation key (e.g. W) never consumes the menu key press.
+    const bool bKeyP = ActionKeyJustPressed(PC, DemonActionKey(&C, DemonInput::Pause));
     const bool bKeyEsc = MenuKeyJustPressed(PC, EKeys::Escape);
-    const bool bKeyB = MenuKeyJustPressed(PC, EKeys::B);
-    const bool bKeyJ = MenuKeyJustPressed(PC, EKeys::J);
-    const bool bKeyM = MenuKeyJustPressed(PC, EKeys::M);
+    const bool bKeyB = ActionKeyJustPressed(PC, DemonActionKey(&C, DemonInput::Shop));
+    const bool bKeyJ = ActionKeyJustPressed(PC, DemonActionKey(&C, DemonInput::SideJobs));
+    const bool bKeyM = ActionKeyJustPressed(PC, DemonActionKey(&C, DemonInput::CityMap));
     const bool bKeyT = MenuKeyJustPressed(PC, EKeys::T);
     const bool bKeyW = MenuKeyJustPressed(PC, EKeys::W);
     const bool bKeyUp = MenuKeyJustPressed(PC, EKeys::Up);
@@ -3183,6 +3556,8 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     const bool bKeyRight = MenuKeyJustPressed(PC, EKeys::Right);
     const bool bKeyEnter = MenuKeyJustPressed(PC, EKeys::Enter);
     const bool bKeySpace = MenuKeyJustPressed(PC, EKeys::SpaceBar);
+    const bool bKeyDelete = MenuKeyJustPressed(PC, EKeys::Delete);
+    const bool bKeyBackSpace = MenuKeyJustPressed(PC, EKeys::BackSpace);
     const bool bClick = MenuKeyJustPressed(PC, EKeys::LeftMouseButton);
     const bool bPausePressed = bKeyP || bKeyEsc;
     if (GS->MenuScreen == DemonMenu::None)
@@ -3225,15 +3600,7 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
         }
         else
         {
-            if (GS->bSettingsDirty)
-            {
-                if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
-                {
-                    SyncProgression(SaveChar, GS);
-                }
-                GS->SaveCampaign();
-                GS->bSettingsDirty = false;
-            }
+            SaveSettingsIfDirty(PC, GS);
             const int32 ReturnIndex = GS->MenuScreen == DemonMenu::Map ? 1
                                        : (GS->MenuScreen == DemonMenu::Settings ? 2
                                        : (GS->MenuScreen == DemonMenu::Controls ? 3
@@ -3305,15 +3672,64 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     {
         return;
     }
-    if (bKeyW || bKeyUp)
+    if (Screen == DemonMenu::Controls)
     {
-        GS->MenuIndex = (GS->MenuIndex - 1 + Count) % Count;
-        DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+        const int32 Rows = DemonMenu::ControlsRowsPerColumn();
+        const int32 Col = GS->MenuIndex / Rows;
+        const int32 ColStart = Col * Rows;
+        const int32 ColCount = FMath::Max(1, FMath::Min(Rows, Count - ColStart));
+        if (bKeyA || bKeyLeft || bKeyD || bKeyRight)
+        {
+            const int32 Other = GS->MenuIndex + ((bKeyD || bKeyRight) ? Rows : -Rows);
+            if (Other >= 0 && Other < Count)
+            {
+                GS->MenuIndex = Other;
+                DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+            }
+        }
+        if (bKeyW || bKeyUp)
+        {
+            const int32 Row = GS->MenuIndex - ColStart;
+            GS->MenuIndex = ColStart + (Row - 1 + ColCount) % ColCount;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+        }
+        if (bKeyS || bKeyDown)
+        {
+            const int32 Row = GS->MenuIndex - ColStart;
+            GS->MenuIndex = ColStart + (Row + 1) % ColCount;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+        }
+        if ((bKeyDelete || bKeyBackSpace) && GS->MenuIndex < DemonInput::ActionCount)
+        {
+            const FKey Default = DemonInput::DefaultKey(GS->MenuIndex);
+            if (GS->Campaign.KeyBindings.IsValidIndex(GS->MenuIndex) && GS->Campaign.KeyBindings[GS->MenuIndex] != Default)
+            {
+                int32 Swapped = INDEX_NONE;
+                if (DemonInput::RebindAction(GS->Campaign.KeyBindings, GS->MenuIndex, Default, Swapped))
+                {
+                    GS->bSettingsDirty = true;
+                    const float NowReal = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0f;
+                    GS->ShowMenuNotice(FString::Printf(TEXT("RESET: %s = %s"), DemonInput::ActionName(GS->MenuIndex),
+                                                       *DemonInput::KeyLabel(Default)), NowReal);
+                    DemonAudio::Play(this, TEXT("SW_Interact"), 0.45f, 1.05f);
+                    UE_LOG(LogTemp, Display, TEXT("DEMON CONTROLS: reset action=%d key=%s swapped=%d"),
+                           GS->MenuIndex, *DemonInput::KeyLabel(Default), Swapped);
+                }
+            }
+        }
     }
-    if (bKeyS || bKeyDown)
+    else
     {
-        GS->MenuIndex = (GS->MenuIndex + 1) % Count;
-        DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+        if (bKeyW || bKeyUp)
+        {
+            GS->MenuIndex = (GS->MenuIndex - 1 + Count) % Count;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+        }
+        if (bKeyS || bKeyDown)
+        {
+            GS->MenuIndex = (GS->MenuIndex + 1) % Count;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+        }
     }
 
     int32 ViewX = 0;
@@ -3346,7 +3762,7 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
         }
         if (bClick)
         {
-            if (Screen == DemonMenu::Settings && Hover < DemonMenu::SettingsItemCount - 1)
+            if (Screen == DemonMenu::Settings && Hover < DemonMenu::SetBack)
             {
                 const DemonMenu::FRect R = DemonMenu::ItemRect(W, H, Screen, Hover);
                 const int32 Dir = MouseX < R.X + R.W * 0.5f ? -1 : 1;

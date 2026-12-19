@@ -106,6 +106,13 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
         C.Difficulty = 2;
         C.bInvertY = true;
         C.bShowHints = false;
+        C.WindowMode = 2;
+        C.ResolutionIndex = 3;
+        C.bVSync = true;
+        C.GraphicsQuality = 1;
+        C.FieldOfView = 105.0f;
+        int32 SwappedWith = INDEX_NONE;
+        TestTrue(TEXT("settings: rebind fire to G"), DemonInput::RebindAction(C.KeyBindings, DemonInput::Fire, EKeys::G, SwappedWith));
         const FString Path = FPaths::ProjectSavedDir() / TEXT("DemonsTestSave.json");
         TestTrue(TEXT("save: writes file"), SaveDemonToFile(Path, C));
         FDemonCampaign Loaded;
@@ -120,6 +127,13 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
                  FMath::IsNearlyEqual(Loaded.MouseSensitivity, 0.6f, 0.001f) &&
                  FMath::IsNearlyEqual(Loaded.MasterVolume, 0.5f, 0.001f) &&
                  Loaded.Difficulty == 2 && Loaded.bInvertY && !Loaded.bShowHints);
+        TestTrue(TEXT("save: display settings restored"),
+                 Loaded.WindowMode == 2 && Loaded.ResolutionIndex == 3 && Loaded.bVSync &&
+                 Loaded.GraphicsQuality == 1 && FMath::IsNearlyEqual(Loaded.FieldOfView, 105.0f, 0.01f));
+        TestTrue(TEXT("save: key bindings restored"),
+                 Loaded.KeyBindings.Num() == DemonInput::ActionCount &&
+                 Loaded.KeyBindings[DemonInput::Fire] == EKeys::G &&
+                 Loaded.KeyBindings[DemonInput::Forward] == EKeys::W);
         IFileManager::Get().Delete(*Path);
     }
     return true;
@@ -144,7 +158,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
     {
         FDemonCampaign C;
         C.LoadChapters();
-        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"difficulty\":9,\"invert_y\":true,\"show_hints\":false,\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
+        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"difficulty\":9,\"invert_y\":true,\"show_hints\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
         TestTrue(TEXT("dirty save still parses"), ApplyDemonSave(Dirty, C));
         TestEqual(TEXT("dirty: negative money clamped"), C.Money, 0);
         TestEqual(TEXT("dirty: negative xp clamped"), C.XP, 0);
@@ -155,6 +169,25 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("dirty: volume clamped"), FMath::IsNearlyEqual(C.MasterVolume, 0.0f, 0.001f));
         TestEqual(TEXT("dirty: difficulty clamped"), C.Difficulty, 2);
         TestTrue(TEXT("dirty: flags parsed"), C.bInvertY && !C.bShowHints);
+        TestEqual(TEXT("dirty: window mode clamped"), C.WindowMode, 2);
+        TestEqual(TEXT("dirty: resolution index clamped"), C.ResolutionIndex, 0);
+        TestTrue(TEXT("dirty: vsync parsed"), C.bVSync);
+        TestEqual(TEXT("dirty: graphics quality clamped"), C.GraphicsQuality, 3);
+        TestTrue(TEXT("dirty: field of view clamped"), FMath::IsNearlyEqual(C.FieldOfView, 110.0f, 0.01f));
+        {
+            TSet<FKey> UniqueKeys;
+            bool bAllBindable = true;
+            for (const FKey& K : C.KeyBindings)
+            {
+                UniqueKeys.Add(K);
+                bAllBindable = bAllBindable && DemonInput::IsBindableKey(K);
+            }
+            TestEqual(TEXT("dirty: bindings repaired to action count"), C.KeyBindings.Num(), DemonInput::ActionCount);
+            TestEqual(TEXT("dirty: duplicate/invalid bindings made unique"), UniqueKeys.Num(), DemonInput::ActionCount);
+            TestTrue(TEXT("dirty: every binding is bindable"), bAllBindable);
+            TestTrue(TEXT("dirty: first binding preserved"), C.KeyBindings.IsValidIndex(0) && C.KeyBindings[0] == EKeys::X);
+            TestTrue(TEXT("dirty: invalid binding reset to default"), C.KeyBindings.IsValidIndex(2) && C.KeyBindings[2] == EKeys::A);
+        }
         TestEqual(TEXT("dirty: only valid unique mission keys kept"), C.CompletedMissions.Num(), 2);
         TestTrue(TEXT("dirty: mission keys sanitized"), C.CompletedMissions.Contains(TEXT("1.1")) && C.CompletedMissions.Contains(TEXT("1.2")));
         // v2 saves predate weapon ownership and must migrate to the full arsenal.
@@ -433,6 +466,30 @@ bool FDemonSimTest::RunTest(const FString& Parameters)
                  DemonDifficultyDamageScale(2) > DemonDifficultyDamageScale(1));
         TestTrue(TEXT("hard difficulty raises enemy accuracy"),
                  DemonDifficultyAccuracyScale(2) > DemonDifficultyAccuracyScale(0));
+    }
+
+    // --- Controls remapping + display option helpers ---
+    {
+        TArray<FKey> Bindings = DemonInput::DefaultBindings();
+        TestEqual(TEXT("controls: one binding per action"), Bindings.Num(), DemonInput::ActionCount);
+        TestTrue(TEXT("controls: default forward is W"), Bindings[DemonInput::Forward] == EKeys::W);
+        TestTrue(TEXT("controls: default fire is LMB"), Bindings[DemonInput::Fire] == EKeys::LeftMouseButton);
+        int32 SwappedWith = INDEX_NONE;
+        TestTrue(TEXT("controls: rebind fire to R"), DemonInput::RebindAction(Bindings, DemonInput::Fire, EKeys::R, SwappedWith));
+        TestEqual(TEXT("controls: conflicting reload swapped"), SwappedWith, (int32)DemonInput::Reload);
+        TestTrue(TEXT("controls: fire now R"), Bindings[DemonInput::Fire] == EKeys::R);
+        TestTrue(TEXT("controls: reload now LMB"), Bindings[DemonInput::Reload] == EKeys::LeftMouseButton);
+        TestFalse(TEXT("controls: escape is reserved"), DemonInput::RebindAction(Bindings, DemonInput::Aim, EKeys::Escape, SwappedWith));
+        TestTrue(TEXT("controls: rejected rebind keeps aim"), Bindings[DemonInput::Aim] == EKeys::RightMouseButton);
+        TestFalse(TEXT("controls: axis keys rejected"), DemonInput::IsBindableKey(EKeys::MouseX));
+        TestTrue(TEXT("controls: key labels are short"), DemonInput::KeyLabel(EKeys::LeftMouseButton) == TEXT("LMB"));
+        DemonInput::ResetBindings(Bindings);
+        TestTrue(TEXT("controls: reset restores defaults"), Bindings[DemonInput::Fire] == EKeys::LeftMouseButton &&
+                                                               Bindings[DemonInput::Reload] == EKeys::R);
+        TestEqual(TEXT("display: five resolutions"), DemonDisplay::ResolutionCount, 5);
+        TestTrue(TEXT("display: default resolution is 1600x900"), DemonDisplay::ResolutionAt(1) == FIntPoint(1600, 900));
+        TestTrue(TEXT("display: window mode labels"), FString(DemonDisplay::WindowModeLabel(1)) == TEXT("BORDERLESS"));
+        TestTrue(TEXT("display: quality labels"), FString(DemonDisplay::QualityLabel(3)) == TEXT("EPIC"));
     }
 
     // --- Explicit (data-driven) race checkpoints ---

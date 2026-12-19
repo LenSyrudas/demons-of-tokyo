@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "InputCoreTypes.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -244,6 +245,298 @@ inline float DemonNpcHitChance(float Accuracy, float Dist, float ShotRange, floa
     return FMath::Clamp(Chance, 0.08f, 0.95f);
 }
 
+/** Remappable gameplay actions. The save stores one key per action; defaults
+ *  match the original hard-coded controls. UI-only keys (W/S/A/D/arrows,
+ *  Enter, Escape, mouse click in menus) stay hard-coded so rebinding can never
+ *  trap the player inside the menus. */
+namespace DemonInput
+{
+    enum EAction : int32
+    {
+        Forward = 0,
+        Back,
+        Left,
+        Right,
+        Sprint,
+        Jump,
+        Aim,
+        Fire,
+        Melee,
+        Reload,
+        NextWeapon,
+        Interact,
+        ExitVehicle,
+        Shop,
+        SideJobs,
+        CityMap,
+        Pause,
+        Weapon1,
+        Weapon2,
+        Weapon3,
+        Weapon4,
+        Count
+    };
+
+    constexpr int32 ActionCount = (int32)Count;
+
+    struct FActionDef
+    {
+        const TCHAR* Name;
+        const TCHAR* DefaultKeyName;
+    };
+
+    inline const FActionDef& ActionDef(int32 Action)
+    {
+        static const FActionDef Defs[ActionCount] = {
+            {TEXT("MOVE FORWARD"), TEXT("W")},
+            {TEXT("MOVE BACK"), TEXT("S")},
+            {TEXT("MOVE LEFT"), TEXT("A")},
+            {TEXT("MOVE RIGHT"), TEXT("D")},
+            {TEXT("SPRINT"), TEXT("LeftShift")},
+            {TEXT("JUMP / HANDBRAKE"), TEXT("SpaceBar")},
+            {TEXT("AIM"), TEXT("RightMouseButton")},
+            {TEXT("FIRE / PUNCH"), TEXT("LeftMouseButton")},
+            {TEXT("MELEE"), TEXT("Q")},
+            {TEXT("RELOAD"), TEXT("R")},
+            {TEXT("NEXT WEAPON"), TEXT("Tab")},
+            {TEXT("INTERACT / ENTER"), TEXT("F")},
+            {TEXT("EXIT VEHICLE"), TEXT("E")},
+            {TEXT("BLACK MARKET"), TEXT("B")},
+            {TEXT("SIDE JOBS"), TEXT("J")},
+            {TEXT("CITY MAP"), TEXT("M")},
+            {TEXT("PAUSE"), TEXT("P")},
+            {TEXT("WEAPON 1"), TEXT("One")},
+            {TEXT("WEAPON 2"), TEXT("Two")},
+            {TEXT("WEAPON 3"), TEXT("Three")},
+            {TEXT("WEAPON 4"), TEXT("Four")},
+        };
+        return Defs[FMath::Clamp(Action, 0, ActionCount - 1)];
+    }
+
+    inline const TCHAR* ActionName(int32 Action)
+    {
+        return ActionDef(Action).Name;
+    }
+
+    inline FKey DefaultKey(int32 Action)
+    {
+        return FKey(FName(ActionDef(Action).DefaultKeyName));
+    }
+
+    inline TArray<FKey> DefaultBindings()
+    {
+        TArray<FKey> Out;
+        Out.Reserve(ActionCount);
+        for (int32 i = 0; i < ActionCount; ++i)
+        {
+            Out.Add(DefaultKey(i));
+        }
+        return Out;
+    }
+
+    /** Keys that can be assigned to a gameplay action (keyboard/mouse buttons,
+     *  no axes, gamepad, touch, virtual/gesture keys or the Escape cancel key). */
+    inline bool IsBindableKey(const FKey& Key)
+    {
+        if (!Key.IsValid() || Key == EKeys::Invalid || Key == EKeys::Escape)
+        {
+            return false;
+        }
+        if (Key.IsAxis1D() || Key.IsAxis2D() || Key.IsAxis3D() || Key.IsButtonAxis())
+        {
+            return false;
+        }
+        if (Key.IsGamepadKey() || Key.IsTouch() || Key.IsGesture() || Key.IsVirtual() || Key.IsDeprecated())
+        {
+            return false;
+        }
+        return EKeys::GetKeyDetails(Key).IsValid();
+    }
+
+    inline FString KeyLabel(const FKey& Key)
+    {
+        if (!Key.IsValid() || Key == EKeys::Invalid)
+        {
+            return TEXT("-");
+        }
+        if (Key == EKeys::LeftMouseButton) { return TEXT("LMB"); }
+        if (Key == EKeys::RightMouseButton) { return TEXT("RMB"); }
+        if (Key == EKeys::MiddleMouseButton) { return TEXT("MMB"); }
+        if (Key == EKeys::ThumbMouseButton) { return TEXT("MOUSE4"); }
+        if (Key == EKeys::ThumbMouseButton2) { return TEXT("MOUSE5"); }
+        if (Key == EKeys::LeftShift) { return TEXT("SHIFT"); }
+        if (Key == EKeys::RightShift) { return TEXT("R SHIFT"); }
+        if (Key == EKeys::LeftControl) { return TEXT("CTRL"); }
+        if (Key == EKeys::RightControl) { return TEXT("R CTRL"); }
+        if (Key == EKeys::LeftAlt) { return TEXT("ALT"); }
+        if (Key == EKeys::RightAlt) { return TEXT("R ALT"); }
+        if (Key == EKeys::SpaceBar) { return TEXT("SPACE"); }
+        if (Key == EKeys::Escape) { return TEXT("ESC"); }
+        if (Key == EKeys::Enter) { return TEXT("ENTER"); }
+        if (Key == EKeys::BackSpace) { return TEXT("BACKSPACE"); }
+        if (Key == EKeys::Delete) { return TEXT("DELETE"); }
+        if (Key == EKeys::Tab) { return TEXT("TAB"); }
+        if (Key == EKeys::Up) { return TEXT("UP"); }
+        if (Key == EKeys::Down) { return TEXT("DOWN"); }
+        if (Key == EKeys::Left) { return TEXT("LEFT"); }
+        if (Key == EKeys::Right) { return TEXT("RIGHT"); }
+        FString Name = Key.GetDisplayName(false).ToString().ToUpper();
+        if (Name.IsEmpty())
+        {
+            Name = Key.GetFName().ToString().ToUpper();
+        }
+        return Name;
+    }
+
+    inline FKey KeyFor(const TArray<FKey>& Bindings, int32 Action)
+    {
+        if (Bindings.IsValidIndex(Action) && IsBindableKey(Bindings[Action]))
+        {
+            return Bindings[Action];
+        }
+        return DefaultKey(Action);
+    }
+
+    inline int32 FindActionForKey(const TArray<FKey>& Bindings, const FKey& Key)
+    {
+        for (int32 i = 0; i < ActionCount; ++i)
+        {
+            if (Bindings.IsValidIndex(i) && Bindings[i] == Key)
+            {
+                return i;
+            }
+        }
+        return INDEX_NONE;
+    }
+
+    inline void ResetBindings(TArray<FKey>& Bindings)
+    {
+        Bindings = DefaultBindings();
+    }
+
+    /** Assign NewKey to Action. If another action already uses NewKey the two
+     *  bindings swap, keeping every action on a unique key. Returns false for
+     *  invalid/reserved keys or out-of-range actions. */
+    inline bool RebindAction(TArray<FKey>& Bindings, int32 Action, const FKey& NewKey, int32& OutSwappedWith)
+    {
+        OutSwappedWith = INDEX_NONE;
+        if (Action < 0 || Action >= ActionCount || !IsBindableKey(NewKey))
+        {
+            return false;
+        }
+        if (Bindings.Num() != ActionCount)
+        {
+            ResetBindings(Bindings);
+        }
+        const FKey OldKey = Bindings[Action];
+        if (OldKey == NewKey)
+        {
+            return true;
+        }
+        const int32 Conflict = FindActionForKey(Bindings, NewKey);
+        if (Conflict != INDEX_NONE && Conflict != Action)
+        {
+            Bindings[Conflict] = OldKey;
+            OutSwappedWith = Conflict;
+        }
+        Bindings[Action] = NewKey;
+        return true;
+    }
+
+    /** Repair missing, invalid, reserved or duplicate entries loaded from disk. */
+    inline void SanitizeBindings(TArray<FKey>& Bindings)
+    {
+        if (Bindings.Num() != ActionCount)
+        {
+            Bindings.SetNum(ActionCount);
+        }
+        for (int32 i = 0; i < ActionCount; ++i)
+        {
+            if (!IsBindableKey(Bindings[i]))
+            {
+                Bindings[i] = DefaultKey(i);
+            }
+        }
+        TSet<FKey> Used;
+        for (int32 i = 0; i < ActionCount; ++i)
+        {
+            if (Used.Contains(Bindings[i]))
+            {
+                const FKey Default = DefaultKey(i);
+                if (!Used.Contains(Default))
+                {
+                    Bindings[i] = Default;
+                }
+                else
+                {
+                    for (TCHAR Ch = TEXT('A'); Ch <= TEXT('Z'); ++Ch)
+                    {
+                        const FKey Candidate(FName(*FString::Printf(TEXT("%c"), Ch)));
+                        if (IsBindableKey(Candidate) && !Used.Contains(Candidate))
+                        {
+                            Bindings[i] = Candidate;
+                            break;
+                        }
+                    }
+                }
+            }
+            Used.Add(Bindings[i]);
+        }
+    }
+}
+
+/** Display options (persisted alongside the campaign). */
+namespace DemonDisplay
+{
+    constexpr int32 ResolutionCount = 5;
+    constexpr int32 WindowModeCount = 3;
+    constexpr int32 QualityCount = 4;
+    constexpr float MinFOV = 75.0f;
+    constexpr float MaxFOV = 110.0f;
+
+    inline FIntPoint ResolutionAt(int32 Index)
+    {
+        switch (FMath::Clamp(Index, 0, ResolutionCount - 1))
+        {
+        case 0: return FIntPoint(1280, 720);
+        case 1: return FIntPoint(1600, 900);
+        case 2: return FIntPoint(1920, 1080);
+        case 3: return FIntPoint(2560, 1440);
+        default: return FIntPoint(3840, 2160);
+        }
+    }
+
+    inline FString ResolutionLabel(int32 Index)
+    {
+        const FIntPoint R = ResolutionAt(Index);
+        return FString::Printf(TEXT("%d x %d"), R.X, R.Y);
+    }
+
+    inline const TCHAR* WindowModeLabel(int32 Mode)
+    {
+        if (Mode <= 0)
+        {
+            return TEXT("WINDOWED");
+        }
+        if (Mode == 1)
+        {
+            return TEXT("BORDERLESS");
+        }
+        return TEXT("FULLSCREEN");
+    }
+
+    inline const TCHAR* QualityLabel(int32 Quality)
+    {
+        switch (FMath::Clamp(Quality, 0, QualityCount - 1))
+        {
+        case 0: return TEXT("LOW");
+        case 1: return TEXT("MEDIUM");
+        case 2: return TEXT("HIGH");
+        default: return TEXT("EPIC");
+        }
+    }
+}
+
 /** Chapter / mission campaign state loaded from Content/Data/chapters.json
  *  (written by unreal/chapter_system_unreal.py) with an embedded fallback. */
 struct FDemonCampaign
@@ -262,6 +555,14 @@ struct FDemonCampaign
     int32 Difficulty = 1;        // 0 easy, 1 normal, 2 hard
     bool bInvertY = false;
     bool bShowHints = true;
+    // Display options (persisted).
+    int32 WindowMode = 1;        // 0 windowed, 1 borderless, 2 fullscreen
+    int32 ResolutionIndex = 1;   // index into DemonDisplay::ResolutionAt (1600x900 default)
+    bool bVSync = false;
+    int32 GraphicsQuality = 3;   // 0 low, 1 medium, 2 high, 3 epic
+    float FieldOfView = 90.0f;   // 75..110 degrees
+    // Remappable gameplay keys (one unique key per DemonInput::EAction).
+    TArray<FKey> KeyBindings = DemonInput::DefaultBindings();
 
     // --- Progression & economy (persisted) ---
     int32 OwnedWeaponMask = 1;                 // bit 0 pistol; bits 1-3 SMG/shotgun/rifle
@@ -1258,7 +1559,7 @@ inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, floa
 }
 
 /** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
-inline constexpr int32 DemonSaveVersion = 4;
+inline constexpr int32 DemonSaveVersion = 5;
 
 inline FString DemonSaveBackupPath(const FString& Path)
 {
@@ -1278,6 +1579,15 @@ inline void SanitizeDemonCampaign(FDemonCampaign& C)
     C.MouseSensitivity = FMath::Clamp(C.MouseSensitivity, 0.4f, 2.0f);
     C.MasterVolume = FMath::Clamp(C.MasterVolume, 0.0f, 1.0f);
     C.Difficulty = FMath::Clamp(C.Difficulty, 0, 2);
+    C.WindowMode = FMath::Clamp(C.WindowMode, 0, DemonDisplay::WindowModeCount - 1);
+    C.ResolutionIndex = FMath::Clamp(C.ResolutionIndex, 0, DemonDisplay::ResolutionCount - 1);
+    C.GraphicsQuality = FMath::Clamp(C.GraphicsQuality, 0, DemonDisplay::QualityCount - 1);
+    if (!FMath::IsFinite(C.FieldOfView))
+    {
+        C.FieldOfView = 90.0f;
+    }
+    C.FieldOfView = FMath::Clamp(C.FieldOfView, DemonDisplay::MinFOV, DemonDisplay::MaxFOV);
+    DemonInput::SanitizeBindings(C.KeyBindings);
 
     // Progression/economy fields.
     C.OwnedWeaponMask = (C.OwnedWeaponMask | 1) & 0xF;
@@ -1359,6 +1669,18 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
     Obj->SetNumberField(TEXT("difficulty"), C.Difficulty);
     Obj->SetBoolField(TEXT("invert_y"), C.bInvertY);
     Obj->SetBoolField(TEXT("show_hints"), C.bShowHints);
+    Obj->SetNumberField(TEXT("window_mode"), C.WindowMode);
+    Obj->SetNumberField(TEXT("resolution_index"), C.ResolutionIndex);
+    Obj->SetBoolField(TEXT("vsync"), C.bVSync);
+    Obj->SetNumberField(TEXT("graphics_quality"), C.GraphicsQuality);
+    Obj->SetNumberField(TEXT("field_of_view"), C.FieldOfView);
+    TArray<TSharedPtr<FJsonValue>> BindingsArr;
+    for (int32 i = 0; i < DemonInput::ActionCount; ++i)
+    {
+        const FKey K = DemonInput::KeyFor(C.KeyBindings, i);
+        BindingsArr.Add(MakeShared<FJsonValueString>(K.GetFName().ToString()));
+    }
+    Obj->SetArrayField(TEXT("key_bindings"), BindingsArr);
     TArray<TSharedPtr<FJsonValue>> OwnedArr;
     for (int32 i = 0; i < 4; ++i)
     {
@@ -1434,6 +1756,32 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     bool bFlag = false;
     if (Obj->TryGetBoolField(TEXT("invert_y"), bFlag)) { C.bInvertY = bFlag; }
     if (Obj->TryGetBoolField(TEXT("show_hints"), bFlag)) { C.bShowHints = bFlag; }
+    ReadClampedInt(TEXT("window_mode"), C.WindowMode, 0, DemonDisplay::WindowModeCount - 1);
+    ReadClampedInt(TEXT("resolution_index"), C.ResolutionIndex, 0, DemonDisplay::ResolutionCount - 1);
+    if (Obj->TryGetBoolField(TEXT("vsync"), bFlag)) { C.bVSync = bFlag; }
+    ReadClampedInt(TEXT("graphics_quality"), C.GraphicsQuality, 0, DemonDisplay::QualityCount - 1);
+    if (Obj->TryGetNumberField(TEXT("field_of_view"), FNum) && FMath::IsFinite(FNum))
+    {
+        C.FieldOfView = FMath::Clamp((float)FNum, DemonDisplay::MinFOV, DemonDisplay::MaxFOV);
+    }
+    const TArray<TSharedPtr<FJsonValue>>* BindingsArr = nullptr;
+    if (Obj->TryGetArrayField(TEXT("key_bindings"), BindingsArr) && BindingsArr)
+    {
+        C.KeyBindings.Reset();
+        C.KeyBindings.Reserve(DemonInput::ActionCount);
+        for (int32 i = 0; i < DemonInput::ActionCount; ++i)
+        {
+            FString KeyName;
+            if (i < BindingsArr->Num() && (*BindingsArr)[i].IsValid() && (*BindingsArr)[i]->TryGetString(KeyName) && !KeyName.IsEmpty())
+            {
+                C.KeyBindings.Add(FKey(FName(*KeyName)));
+            }
+            else
+            {
+                C.KeyBindings.Add(FKey());
+            }
+        }
+    }
 
     // Progression & economy fields. Saves written before v3 owned every weapon
     // unconditionally, so migrate them to the full arsenal + full ammo.

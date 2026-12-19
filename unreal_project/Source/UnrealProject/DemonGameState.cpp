@@ -20,6 +20,12 @@ void ADemonGameState::EnsureLoaded()
             Campaign.Difficulty = 1;
             Campaign.bInvertY = false;
             Campaign.bShowHints = true;
+            Campaign.WindowMode = 1;
+            Campaign.ResolutionIndex = 1;
+            Campaign.bVSync = false;
+            Campaign.GraphicsQuality = 3;
+            Campaign.FieldOfView = 90.0f;
+            Campaign.KeyBindings = DemonInput::DefaultBindings();
             Campaign.OwnedWeaponMask = 1;
             Campaign.EquippedWeapon = 0;
             Campaign.WeaponAmmo = {12, 0, 0, 0};

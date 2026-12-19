@@ -3,6 +3,7 @@
 #include "DemonEffects.h"
 #include "DemonCharacter.h"
 #include "DemonGameState.h"
+#include "DemonInput.h"
 #include "Components/AudioComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -430,13 +431,17 @@ void ADemonCar::Tick(float DeltaSeconds)
     float Handbrake = 0.0f;
     if (PC)
     {
-        const bool bW = PC->IsInputKeyDown(EKeys::W);
-        const bool bS = PC->IsInputKeyDown(EKeys::S);
+        ADemonGameState* DriveGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr;
+        const FDemonCampaign* InputOpt = DriveGS ? &DriveGS->Campaign : nullptr;
+        const bool bW = DemonActionDown(PC, InputOpt, DemonInput::Forward);
+        const bool bS = DemonActionDown(PC, InputOpt, DemonInput::Back);
         Throttle = (bW ? 1.0f : 0.0f) - (bS ? 1.0f : 0.0f);
-        Steer = (PC->IsInputKeyDown(EKeys::D) ? 1.0f : 0.0f) - (PC->IsInputKeyDown(EKeys::A) ? 1.0f : 0.0f);
-        // GTA-style: Space is the handbrake (Shift too); S brakes hard while
-        // rolling forward and reverses once nearly stopped.
-        Handbrake = (PC->IsInputKeyDown(EKeys::SpaceBar) || PC->IsInputKeyDown(EKeys::LeftShift)) ? 1.0f : 0.0f;
+        Steer = (DemonActionDown(PC, InputOpt, DemonInput::Right) ? 1.0f : 0.0f) -
+                (DemonActionDown(PC, InputOpt, DemonInput::Left) ? 1.0f : 0.0f);
+        // GTA-style: jump/handbrake key (and sprint) is the handbrake; back
+        // brakes hard while rolling forward and reverses once nearly stopped.
+        Handbrake = (DemonActionDown(PC, InputOpt, DemonInput::Jump) ||
+                     DemonActionDown(PC, InputOpt, DemonInput::Sprint)) ? 1.0f : 0.0f;
         Brake = 0.0f;
         if (bS && !bW && State.Speed > 30.0f)
         {
@@ -444,41 +449,41 @@ void ADemonCar::Tick(float DeltaSeconds)
             Brake = 1.0f;
         }
 
-        // ---- Drive-by combat: weapon switching, reload, RMB aim, LMB fire ----
+        // ---- Drive-by combat: weapon switching, reload, aim, fire ----
         if (Driver && !bWrecked && !bExploded)
         {
-            if (PC->WasInputKeyJustPressed(EKeys::One))
+            if (DemonActionPressed(PC, InputOpt, DemonInput::Weapon1))
             {
                 Driver->VehicleSwitchWeapon(0);
             }
-            if (PC->WasInputKeyJustPressed(EKeys::Two))
+            if (DemonActionPressed(PC, InputOpt, DemonInput::Weapon2))
             {
                 Driver->VehicleSwitchWeapon(1);
             }
-            if (PC->WasInputKeyJustPressed(EKeys::Three))
+            if (DemonActionPressed(PC, InputOpt, DemonInput::Weapon3))
             {
                 Driver->VehicleSwitchWeapon(2);
             }
-            if (PC->WasInputKeyJustPressed(EKeys::Four))
+            if (DemonActionPressed(PC, InputOpt, DemonInput::Weapon4))
             {
                 Driver->VehicleSwitchWeapon(3);
             }
-            if (PC->WasInputKeyJustPressed(EKeys::Tab))
+            if (DemonActionPressed(PC, InputOpt, DemonInput::NextWeapon))
             {
                 Driver->VehicleCycleWeapon();
             }
-            if (PC->WasInputKeyJustPressed(EKeys::R))
+            if (DemonActionPressed(PC, InputOpt, DemonInput::Reload))
             {
                 Driver->ReloadCurrentWeapon();
             }
-            const bool bAimNow = PC->IsInputKeyDown(EKeys::RightMouseButton);
+            const bool bAimNow = DemonActionDown(PC, InputOpt, DemonInput::Aim);
             if (bAimNow != bDriveAiming)
             {
                 bDriveAiming = bAimNow;
                 UE_LOG(LogTemp, Display, TEXT("DEMON DRIVEBY aim=%d weapon=%s"), bDriveAiming ? 1 : 0, *Driver->GetWeaponName());
             }
-            const bool bFirePressed = PC->WasInputKeyJustPressed(EKeys::LeftMouseButton);
-            const bool bAutoHeld = Driver->IsVehicleWeaponAuto() && PC->IsInputKeyDown(EKeys::LeftMouseButton);
+            const bool bFirePressed = DemonActionPressed(PC, InputOpt, DemonInput::Fire);
+            const bool bAutoHeld = Driver->IsVehicleWeaponAuto() && DemonActionDown(PC, InputOpt, DemonInput::Fire);
             if (bFirePressed || bAutoHeld)
             {
                 FireDriveBy();
@@ -490,7 +495,8 @@ void ADemonCar::Tick(float DeltaSeconds)
         }
 
         ToggleCooldown = FMath::Max(0.0f, ToggleCooldown - DeltaSeconds);
-        if ((PC->WasInputKeyJustPressed(EKeys::F) || PC->WasInputKeyJustPressed(EKeys::E)) && ToggleCooldown <= 0.0f && Driver)
+        if ((DemonActionPressed(PC, InputOpt, DemonInput::Interact) ||
+             DemonActionPressed(PC, InputOpt, DemonInput::ExitVehicle)) && ToggleCooldown <= 0.0f && Driver)
         {
             bDriveAiming = false;
             // Step out beside the car (driver's side) instead of teleporting
@@ -516,13 +522,8 @@ void ADemonCar::Tick(float DeltaSeconds)
         const bool bSpike = FMath::Abs(MX) > 35.0f || FMath::Abs(MY) > 35.0f;
         if (!bSpike && (!FMath::IsNearlyZero(MX) || !FMath::IsNearlyZero(MY)))
         {
-            float DriveSens = 1.0f;
-            float DriveInvertY = 1.0f;
-            if (ADemonGameState* DriveGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr)
-            {
-                DriveSens = DriveGS->Campaign.MouseSensitivity;
-                DriveInvertY = DriveGS->Campaign.bInvertY ? -1.0f : 1.0f;
-            }
+            const float DriveSens = DriveGS ? DriveGS->Campaign.MouseSensitivity : 1.0f;
+            const float DriveInvertY = (DriveGS && DriveGS->Campaign.bInvertY) ? -1.0f : 1.0f;
             OrbitYaw = FMath::Clamp(OrbitYaw - MX * 1.6f * DriveSens, -150.0f, 150.0f);
             OrbitPitch = FMath::Clamp(OrbitPitch + MY * 1.2f * DriveSens * DriveInvertY, -18.0f, 30.0f);
             LookIdleTimer = 0.0f;
@@ -553,7 +554,10 @@ void ADemonCar::Tick(float DeltaSeconds)
             const float Up = CamDist * FMath::Sin(PitchRad) + 70.0f;
             Camera->SetRelativeLocation(FVector(-Back * FMath::Cos(YawRad), -Back * FMath::Sin(YawRad), Up));
             Camera->SetRelativeRotation(FRotator(-PitchDeg, OrbitYaw, 0.0f));
-            Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bDriveAiming ? 72.0f : 86.0f, DeltaSeconds, 8.0f));
+            const float BaseFOV = InputOpt ? InputOpt->FieldOfView : 90.0f;
+            const float DriveFOV = FMath::Max(55.0f, BaseFOV - 4.0f);
+            const float AimFOV = FMath::Max(55.0f, BaseFOV - 18.0f);
+            Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bDriveAiming ? AimFOV : DriveFOV, DeltaSeconds, 8.0f));
         }
     }
     if (AutoDriveTime > 0.0f)

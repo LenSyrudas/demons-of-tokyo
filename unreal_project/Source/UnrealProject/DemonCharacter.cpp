@@ -6,6 +6,7 @@
 #include "DemonGameState.h"
 #include "DemonNPC.h"
 #include "DemonTypes.h"
+#include "DemonInput.h"
 #include "Animation/AnimSequence.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Camera/CameraComponent.h"
@@ -406,6 +407,11 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         return;
     }
     UCharacterMovementComponent* Move = GetCharacterMovement();
+    const FDemonCampaign* InputOpt = nullptr;
+    if (ADemonGameState* InputGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr)
+    {
+        InputOpt = &InputGS->Campaign;
+    }
 
     if (!bInputReady)
     {
@@ -471,16 +477,16 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         UE_LOG(LogTemp, Display, TEXT("DEMON INPUT: camera zoom arm=%.0f"), CamArm);
     }
 
-    // RMB = aim: shoulder-camera zoom, character turns to face the camera and
-    // strafes. Shift = sprint, Space = jump.
-    const bool bAiming = PC->IsInputKeyDown(EKeys::RightMouseButton);
+    // Aim: shoulder-camera zoom, character turns to face the camera and
+    // strafes. Sprint and jump use the remappable bindings.
+    const bool bAiming = DemonActionDown(PC, InputOpt, DemonInput::Aim);
     bAimingState = bAiming;
     if (bAiming != bWasAiming)
     {
         bWasAiming = bAiming;
         UE_LOG(LogTemp, Display, TEXT("DEMON INPUT: aim=%d"), bAiming ? 1 : 0);
     }
-    const bool bSprinting = PC->IsInputKeyDown(EKeys::LeftShift) && !bAiming;
+    const bool bSprinting = DemonActionDown(PC, InputOpt, DemonInput::Sprint) && !bAiming;
     if (bSprinting != bWasSprinting)
     {
         bWasSprinting = bSprinting;
@@ -493,7 +499,9 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, WantArm, DeltaSeconds, 10.0f);
         const FVector WantOffset = bAiming ? FVector(0.0f, 78.0f, 32.0f) : FVector::ZeroVector;
         CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, WantOffset, DeltaSeconds, 10.0f);
-        Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bAiming ? 78.0f : 90.0f, DeltaSeconds, 8.0f));
+        const float BaseFOV = InputOpt ? InputOpt->FieldOfView : 90.0f;
+        const float AimFOV = FMath::Max(55.0f, BaseFOV - 12.0f);
+        Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bAiming ? AimFOV : BaseFOV, DeltaSeconds, 8.0f));
     }
     if (Move)
     {
@@ -501,9 +509,11 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         Move->bOrientRotationToMovement = !bAiming;
     }
 
-    // ---- Movement: camera-relative WASD; character turns to travel (or faces camera while aiming) ----
-    const float Forward = (PC->IsInputKeyDown(EKeys::W) ? 1.0f : 0.0f) - (PC->IsInputKeyDown(EKeys::S) ? 1.0f : 0.0f);
-    const float Right = (PC->IsInputKeyDown(EKeys::D) ? 1.0f : 0.0f) - (PC->IsInputKeyDown(EKeys::A) ? 1.0f : 0.0f);
+    // ---- Movement: camera-relative move keys; character turns to travel (or faces camera while aiming) ----
+    const float Forward = (DemonActionDown(PC, InputOpt, DemonInput::Forward) ? 1.0f : 0.0f) -
+                          (DemonActionDown(PC, InputOpt, DemonInput::Back) ? 1.0f : 0.0f);
+    const float Right = (DemonActionDown(PC, InputOpt, DemonInput::Right) ? 1.0f : 0.0f) -
+                        (DemonActionDown(PC, InputOpt, DemonInput::Left) ? 1.0f : 0.0f);
     if (FMath::Abs(Forward) > 0.0f || FMath::Abs(Right) > 0.0f)
     {
         const FRotator ControlYaw(0.0f, PC->GetControlRotation().Yaw, 0.0f);
@@ -529,13 +539,13 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         SetActorRotation(FMath::RInterpTo(GetActorRotation(), Target, DeltaSeconds, 14.0f));
     }
 
-    // Jump on Space (hold for higher arc, release to cut).
-    if (PC->WasInputKeyJustPressed(EKeys::SpaceBar))
+    // Jump on the bound jump key (hold for higher arc, release to cut).
+    if (DemonActionPressed(PC, InputOpt, DemonInput::Jump))
     {
         Jump();
         UE_LOG(LogTemp, Display, TEXT("DEMON INPUT: jump"));
     }
-    if (!PC->IsInputKeyDown(EKeys::SpaceBar))
+    if (!DemonActionDown(PC, InputOpt, DemonInput::Jump))
     {
         StopJumping();
     }
@@ -569,9 +579,9 @@ void ADemonCharacter::Tick(float DeltaSeconds)
     AttackCooldown = FMath::Max(0.0f, AttackCooldown - DeltaSeconds);
     EnterCooldown = FMath::Max(0.0f, EnterCooldown - DeltaSeconds);
     Weapon.Tick(DeltaSeconds);
-    if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+    if (DemonActionPressed(PC, InputOpt, DemonInput::Fire))
     {
-        // GTA-style: LMB punches on foot; RMB aim + LMB fires the pistol.
+        // GTA-style: fire key punches on foot; aim + fire shoots.
         if (bAiming)
         {
             TryShoot();
@@ -581,16 +591,16 @@ void ADemonCharacter::Tick(float DeltaSeconds)
             TryAttack();
         }
     }
-    else if (bAiming && PC->IsInputKeyDown(EKeys::LeftMouseButton) &&
+    else if (bAiming && DemonActionDown(PC, InputOpt, DemonInput::Fire) &&
              GetDemonWeaponSpec(WeaponIndex).bAuto)
     {
-        TryShoot();   // automatic weapons fire while LMB is held
+        TryShoot();   // automatic weapons fire while the fire key is held
     }
-    if (PC->WasInputKeyJustPressed(EKeys::Q))
+    if (DemonActionPressed(PC, InputOpt, DemonInput::Melee))
     {
         TryAttack();
     }
-    if (PC->WasInputKeyJustPressed(EKeys::R))
+    if (DemonActionPressed(PC, InputOpt, DemonInput::Reload))
     {
         if (Weapon.StartReload())
         {
@@ -598,34 +608,34 @@ void ADemonCharacter::Tick(float DeltaSeconds)
             RealPose.PlayOneShot(TEXT("Pistol_Reload"), 1.35f);
         }
     }
-    // Weapon slots: 1 pistol, 2 SMG, 3 shotgun, 4 rifle, Tab cycles.
-    if (PC->WasInputKeyJustPressed(EKeys::One))
+    // Weapon slots: 1 pistol, 2 SMG, 3 shotgun, 4 rifle, next-weapon cycles.
+    if (DemonActionPressed(PC, InputOpt, DemonInput::Weapon1))
     {
         SwitchWeapon(0);
     }
-    if (PC->WasInputKeyJustPressed(EKeys::Two))
+    if (DemonActionPressed(PC, InputOpt, DemonInput::Weapon2))
     {
         SwitchWeapon(1);
     }
-    if (PC->WasInputKeyJustPressed(EKeys::Three))
+    if (DemonActionPressed(PC, InputOpt, DemonInput::Weapon3))
     {
         SwitchWeapon(2);
     }
-    if (PC->WasInputKeyJustPressed(EKeys::Four))
+    if (DemonActionPressed(PC, InputOpt, DemonInput::Weapon4))
     {
         SwitchWeapon(3);
     }
-    if (PC->WasInputKeyJustPressed(EKeys::Tab))
+    if (DemonActionPressed(PC, InputOpt, DemonInput::NextWeapon))
     {
         CycleWeapon();
     }
-    // F enters a car only when standing right beside it (GTA-style context
-    // key; short radius so it does not hijack mission F-interactions).
-    if (PC->WasInputKeyJustPressed(EKeys::F) && EnterCooldown <= 0.0f)
+    // Interact enters a car only when standing right beside it (GTA-style
+    // context key; short radius so it does not hijack mission interactions).
+    if (DemonActionPressed(PC, InputOpt, DemonInput::Interact) && EnterCooldown <= 0.0f)
     {
         TryEnterVehicle(330.0f);
     }
-    if (PC->WasInputKeyJustPressed(EKeys::E) && EnterCooldown <= 0.0f)
+    if (DemonActionPressed(PC, InputOpt, DemonInput::ExitVehicle) && EnterCooldown <= 0.0f)
     {
         TryEnterVehicle(380.0f);
     }
