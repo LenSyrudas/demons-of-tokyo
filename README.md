@@ -11,7 +11,7 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Police, panic & loot** — wanted levels and police pursuit/BUSTED, gunfire panic for pedestrians, kill cash/XP/ammo drops and mission resupply.
 - **Pause menu & settings** — Resume, Settings (mouse sensitivity, invert Y, difficulty, master volume, hints), Controls, Save Game and Quit to Desktop; settings persist across reloads.
 - **Real assets** — CC0/CC-BY models, mocap animation library, Poly Haven HDRI sky, ambientCG-based world materials and Kenney particles. See [ASSET_CREDITS.md](ASSET_CREDITS.md).
-- **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path and hidden volumetric-fog cost. Packaged Shipping build measures ~351 fps (zone 1) and ~539 fps (zone 5) at 1600×900 on the reference machine.
+- **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path and hidden volumetric-fog cost. Packaged Shipping build measures ~349–425 fps (zone 1) and ~433–539 fps (zone 5) at 1600×900 on the reference machine.
 
 ## Play (Windows Shipping build)
 

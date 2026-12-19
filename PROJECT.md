@@ -46,7 +46,7 @@ Status: **playable and packaged**. Shipping build succeeds; campaign automation 
 - Campaign headless: `DEMON_TEST_FRESH_SAVE=1 DEMON_SAVE_PATH=<scratch>.json DEMON_CAMPAIGN_TEST=1 ... -nullrhi -game` → `DEMON CAMPAIGN TEST: PASS completed=32/32 money=3573930 xp=77186 chapters=8 reload_ok=1 reload_completed=32`.
 - Combat: `DEMON_COMBAT_TEST=1` → `DEMON COMBAT TEST: PASS ... boss_enraged=1 mission_npcs=2`.
 - Drive-by: `DEMON_DRIVEBY_TEST=1` → `PASS targets=2 killed=2 weapon=RIFLE`.
-- Perf: `DEMON_PERF_TEST=1` + optional `DEMON_PERF_OUT`; packaged Shipping measured ~351 fps zone1 / ~539 fps zone5 at 1600×900.
+- Perf: `DEMON_PERF_TEST=1` + optional `DEMON_PERF_OUT`; packaged Shipping measured ~349–425 fps zone1 / ~433–539 fps zone5 at 1600×900.
 - Gate: `verify_gta_workspace.py` → `PASS: all checks satisfied`.
 - Packaged: `Dist/Windows/UnrealProject.exe` + zip `Dist/DemonsOfTokyo-Windows-Ship-v1.0.0.zip`; packaged campaign save verified 32/32 money=3573930 xp=77186 unlocked=8 wanted=5.
 
