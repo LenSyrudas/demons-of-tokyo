@@ -27,6 +27,7 @@ void ADemonGameState::EnsureLoaded()
             Campaign.VitalLevel = 0;
             Campaign.bOwnsGarage = false;
             Campaign.SavedArmor = 50.0f;
+            Campaign.SideJobsCompleted = 0;
             UE_LOG(LogTemp, Display, TEXT("DEMON SAVE test-fresh: fresh campaign (completed=0 unlocked=1)"));
             return;
         }

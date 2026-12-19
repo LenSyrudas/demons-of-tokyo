@@ -189,6 +189,38 @@ protected:
     FString ShopTestFail;
     void DriveShopTest(class APawn* Player, class APlayerController* PC, float Dt);
 
+    /** Repeatable side activities (Taxi, Courier, Street Race, Hit Contract, Rampage). */
+    int32 ActiveSideJob = 0;
+    int32 SideJobStage = 0;
+    int32 SideJobKills = 0;
+    float SideJobTimeLeft = 0.0f;
+    FVector2D SideJobBase = FVector2D(0.0f, 0.0f);
+    TArray<FVector2D> SideJobPoints;
+    UPROPERTY()
+    TArray<TObjectPtr<class ADemonNPC>> SideJobNpcs;
+    UPROPERTY()
+    TObjectPtr<class ADemonNPC> SideJobTargetNpc;
+    float SideJobLogTimer = 0.0f;
+    bool StartSideJob(int32 Kind, class APlayerController* PC);
+    void UpdateSideJob(class APawn* Player, class APlayerController* PC, float Dt);
+    void CompleteSideJob(class APlayerController* PC);
+    void FailSideJob(const TCHAR* Reason);
+    void CleanupSideJobNpcs();
+    FVector2D SideJobClamp(const FVector2D& P) const;
+    class ADemonNPC* SpawnSideJobNpc(int32 Chapter, const FString& Arch, const FVector2D& Pos);
+    /** Side-activity self-test (env DEMON_SIDEJOB_TEST): runs every job through
+     *  the real start/update/complete flow, then verifies timeout failure + save. */
+    int32 SideJobTestPhase = 0;
+    int32 SideJobTestIndex = 0;
+    int32 SideJobTestChecks = 0;
+    FString SideJobTestFail;
+    float SideJobTestTimer = 0.0f;
+    float SideJobTestStepTimer = 0.0f;
+    int32 SideJobTestStepCount = 0;
+    int32 SideJobTestMoneyBefore = 0;
+    int32 SideJobTestDoneBefore = 0;
+    void DriveSideJobTest(class APawn* Player, class APlayerController* PC, float Dt);
+
     void SpawnRuntimeActors();
     void BuildNavGrid();
     void PrepareActiveMission();

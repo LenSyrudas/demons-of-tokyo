@@ -158,6 +158,12 @@ void ADemonGameMode::BeginPlay()
         ShopTestTimer = 2.5f;
         UE_LOG(LogTemp, Display, TEXT("DEMON SHOP TEST: armed"));
     }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_SIDEJOB_TEST")).Len() > 0)
+    {
+        SideJobTestPhase = 1;   // headless side-activity self-test
+        SideJobTestTimer = 2.5f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB TEST: armed"));
+    }
 }
 
 void ADemonGameMode::BuildNavGrid()
@@ -609,6 +615,10 @@ void ADemonGameMode::PrepareActiveMission()
             {
                 ActiveMarker = Tracker.Checkpoints[0];
             }
+            else if (M.Type == TEXT("gather_intel"))
+            {
+                ActiveMarker = Tracker.NextGatherPoint();
+            }
             PrevMissionProgress = 0;
             PrepareMissionContent(Ch.Id, M);
             bHasActiveMission = true;
@@ -827,10 +837,20 @@ void ADemonGameMode::DriveCampaignTest(APawn* Player, APlayerController* PC, flo
             }
         }
     }
+    else if (Tracker.Type == TEXT("gather_intel"))
+    {
+        const FVector2D Node = Tracker.NextGatherPoint();
+        Teleport(FVector(Node.X, Node.Y, 110.0f));
+        CampaignTestTimer = 0.25f;
+    }
     else
     {
-        // reach_location / pickup_item / hack_terminal / escape_timer
+        // reach_location / pickup_item / hack_terminal / escape_timer / deliver_vehicle
         Teleport(Marker);
+        if (Tracker.Type == TEXT("deliver_vehicle"))
+        {
+            CampaignTestTimer = 0.25f;
+        }
     }
 }
 
@@ -902,6 +922,10 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     {
         DriveShopTest(Player, PC, DeltaSeconds);
     }
+    if (SideJobTestPhase > 0)
+    {
+        DriveSideJobTest(Player, PC, DeltaSeconds);
+    }
 
     const int32 Kills = KillsThisTick;
     KillsThisTick = 0;
@@ -912,12 +936,19 @@ void ADemonGameMode::Tick(float DeltaSeconds)
         const bool bInteract = (PC && PC->WasInputKeyJustPressed(EKeys::F)) ||
                                (CampaignTestPhase > 0 && Tracker.Type == TEXT("hack_terminal") &&
                                 FVector2D::Distance(FVector2D(PLoc.X, PLoc.Y), ActiveMarker) <= Tracker.InteractRange);
+        const bool bInVehicle = Cast<ADemonCar>(Player) != nullptr;
+        // The campaign audit auto-plays vehicle-delivery missions by teleporting.
+        const bool bTestInVehicle = bInVehicle || (CampaignTestPhase > 0 && Tracker.Type == TEXT("deliver_vehicle"));
         const bool bDone = Tracker.Update(DeltaSeconds,
                                           FVector2D(PLoc.X, PLoc.Y),
-                                          ActiveMarker, bInteract, Kills);
+                                          ActiveMarker, bInteract, Kills, bTestInVehicle);
         if (Tracker.Type == TEXT("race") && Tracker.NextCheckpoint < Tracker.Checkpoints.Num())
         {
             ActiveMarker = Tracker.Checkpoints[Tracker.NextCheckpoint];
+        }
+        else if (Tracker.Type == TEXT("gather_intel"))
+        {
+            ActiveMarker = Tracker.NextGatherPoint();
         }
         GS->ActiveMissionText = Tracker.ProgressText();
         GS->ActiveMarkerWorld = ActiveMarker;
@@ -971,6 +1002,8 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             PrepareActiveMission();
         }
     }
+
+    UpdateSideJob(Player, PC, DeltaSeconds);
 
     if (DriveTestPhase == 1)
     {
@@ -1266,6 +1299,10 @@ void ADemonGameMode::NotifyNPCKilled(int32 ChapterId, const FString& Archetype, 
 
 void ADemonGameMode::NotifyPlayerDied()
 {
+    if (ActiveSideJob != DemonSideJob::None)
+    {
+        FailSideJob(TEXT("player down"));
+    }
     if (ADemonGameState* GS = GetGameState<ADemonGameState>())
     {
         GS->Campaign.WantedLevel = 0;
@@ -2054,6 +2091,558 @@ void ADemonGameMode::DriveShopTest(APawn* Player, APlayerController* PC, float D
     }
 }
 
+FVector2D ADemonGameMode::SideJobClamp(const FVector2D& P) const
+{
+    const float Lim = DemonWorld::HalfMapCm - 4000.0f;
+    return FVector2D(FMath::Clamp(P.X, -Lim, Lim), FMath::Clamp(P.Y, -Lim, Lim));
+}
+
+ADemonNPC* ADemonGameMode::SpawnSideJobNpc(int32 Chapter, const FString& Arch, const FVector2D& Pos)
+{
+    UWorld* World = GetWorld();
+    if (!World)
+    {
+        return nullptr;
+    }
+    UStaticMesh* Mesh = DefaultNpcMesh;
+    if (TObjectPtr<UStaticMesh>* Found = ArchetypeMesh.Find(Arch))
+    {
+        if (*Found)
+        {
+            Mesh = *Found;
+        }
+    }
+    const FVector Loc(Pos.X, Pos.Y, 2.0f);
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    ADemonNPC* Npc = World->SpawnActor<ADemonNPC>(ADemonNPC::StaticClass(), Loc, FRotator::ZeroRotator, Params);
+    if (Npc)
+    {
+        Npc->InitFromMarker(Chapter, Arch, Loc);
+        Npc->SetBodyMesh(Mesh);
+    }
+    return Npc;
+}
+
+void ADemonGameMode::CleanupSideJobNpcs()
+{
+    for (ADemonNPC* Npc : SideJobNpcs)
+    {
+        if (Npc && !Npc->bDead)
+        {
+            Npc->SetActorHiddenInGame(true);
+            Npc->SetActorTickEnabled(false);
+            Npc->SetActorEnableCollision(false);
+            Npc->bDead = true;
+        }
+    }
+    SideJobNpcs.Reset();
+    SideJobTargetNpc = nullptr;
+}
+
+bool ADemonGameMode::StartSideJob(int32 Kind, APlayerController* PC)
+{
+    if (Kind < DemonSideJob::Taxi || Kind > DemonSideJob::Rampage)
+    {
+        return false;
+    }
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    UWorld* World = GetWorld();
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (!GS || !World || !Pawn)
+    {
+        return false;
+    }
+    if (ActiveSideJob != DemonSideJob::None)
+    {
+        UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB: abandoning old kind=%d for new kind=%d"), ActiveSideJob, Kind);
+        CleanupSideJobNpcs();
+    }
+    ActiveSideJob = Kind;
+    SideJobStage = 0;
+    SideJobKills = 0;
+    SideJobPoints.Reset();
+    SideJobTimeLeft = 0.0f;
+    SideJobLogTimer = 0.0f;
+
+    const FVector Loc = Pawn->GetActorLocation();
+    FVector Fwd = Pawn->GetActorForwardVector();
+    Fwd.Z = 0.0f;
+    if (!Fwd.Normalize())
+    {
+        Fwd = FVector(1.0f, 0.0f, 0.0f);
+    }
+    const FVector Right(-Fwd.Y, Fwd.X, 0.0f);
+    SideJobBase = FVector2D(Loc.X, Loc.Y);
+    auto Pt = [&](float Forward, float Lateral) -> FVector2D
+    {
+        return SideJobClamp(SideJobBase + FVector2D(Fwd.X * Forward + Right.X * Lateral,
+                                                    Fwd.Y * Forward + Right.Y * Lateral));
+    };
+    auto Around = [&](const FVector2D& Center, float Forward, float Lateral) -> FVector2D
+    {
+        return SideJobClamp(Center + FVector2D(Fwd.X * Forward + Right.X * Lateral,
+                                               Fwd.Y * Forward + Right.Y * Lateral));
+    };
+    const int32 Chapter = FMath::Clamp(GS->Campaign.CurrentChapter, 1, 8);
+    FVector2D Marker = SideJobBase;
+
+    if (Kind == DemonSideJob::Taxi)
+    {
+        SideJobPoints.Add(Pt(1200.0f, 0.0f));
+        SideJobPoints.Add(Pt(4200.0f, 1800.0f));
+        SideJobTimeLeft = 75.0f;
+        Marker = SideJobPoints[0];
+    }
+    else if (Kind == DemonSideJob::Courier)
+    {
+        SideJobPoints.Add(Pt(800.0f, -400.0f));
+        SideJobPoints.Add(Pt(3600.0f, 2600.0f));
+        SideJobTimeLeft = 70.0f;
+        Marker = SideJobPoints[0];
+    }
+    else if (Kind == DemonSideJob::StreetRace)
+    {
+        SideJobPoints.Add(Pt(1200.0f, 300.0f));
+        SideJobPoints.Add(Pt(2600.0f, 1900.0f));
+        SideJobPoints.Add(Pt(1200.0f, -1900.0f));
+        SideJobPoints.Add(Pt(-900.0f, 100.0f));
+        SideJobTimeLeft = 55.0f;
+        Marker = SideJobPoints[0];
+    }
+    else if (Kind == DemonSideJob::HitContract)
+    {
+        const FVector2D TargetPos = Pt(2000.0f, 250.0f);
+        if (ADemonNPC* Target = SpawnSideJobNpc(Chapter, TEXT("corporate_spy"), TargetPos))
+        {
+            Target->MaxHealth = 220.0f;
+            Target->Health = 220.0f;
+            Target->bIsBoss = false;
+            SideJobNpcs.Add(Target);
+            SideJobTargetNpc = Target;
+        }
+        for (int32 i = 0; i < 2; ++i)
+        {
+            const FVector2D GuardPos = Around(TargetPos, 220.0f + i * 140.0f, i == 0 ? 260.0f : -260.0f);
+            if (ADemonNPC* Guard = SpawnSideJobNpc(Chapter, TEXT("yakuza"), GuardPos))
+            {
+                SideJobNpcs.Add(Guard);
+            }
+        }
+        if (!SideJobTargetNpc)
+        {
+            ActiveSideJob = DemonSideJob::None;
+            return false;
+        }
+        Marker = TargetPos;
+        SideJobTimeLeft = 90.0f;
+    }
+    else if (Kind == DemonSideJob::Rampage)
+    {
+        const FVector2D Center = Pt(1100.0f, 0.0f);
+        for (int32 i = 0; i < 6; ++i)
+        {
+            const FString Arch = (i == 2 || i == 5) ? TEXT("racer") : TEXT("yakuza");
+            const FVector2D Pos = Pt(900.0f + (i % 2) * 420.0f, ((float)i - 2.5f) * 330.0f);
+            if (ADemonNPC* Npc = SpawnSideJobNpc(Chapter, Arch, Pos))
+            {
+                SideJobNpcs.Add(Npc);
+            }
+        }
+        if (SideJobNpcs.Num() == 0)
+        {
+            ActiveSideJob = DemonSideJob::None;
+            return false;
+        }
+        Marker = Center;
+        SideJobTimeLeft = 75.0f;
+    }
+
+    GS->SideJobMarkerWorld = Marker;
+    GS->SideJobText = FString::Printf(TEXT("SIDE JOB: %s"), DemonSideJob::NameForKind(Kind));
+    UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB: started kind=%d name=%s at (%.0f, %.0f) time=%.0f npcs=%d"),
+           Kind, DemonSideJob::NameForKind(Kind), Loc.X, Loc.Y, SideJobTimeLeft, SideJobNpcs.Num());
+    return true;
+}
+
+void ADemonGameMode::FailSideJob(const TCHAR* Reason)
+{
+    if (ActiveSideJob == DemonSideJob::None)
+    {
+        return;
+    }
+    const int32 Kind = ActiveSideJob;
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    CleanupSideJobNpcs();
+    if (GS)
+    {
+        GS->SideJobText.Reset();
+        GS->SideJobMarkerWorld = FVector2D(0.0f, 0.0f);
+        GS->ShowBanner(TEXT("SIDE JOB FAILED"), 1, 2.5f);
+    }
+    DemonAudio::Play(this, TEXT("SW_Interact"), 0.4f, 0.55f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB: failed kind=%d name=%s reason=%s"),
+           Kind, DemonSideJob::NameForKind(Kind), Reason);
+    ActiveSideJob = DemonSideJob::None;
+    SideJobStage = 0;
+    SideJobKills = 0;
+    SideJobTimeLeft = 0.0f;
+    SideJobPoints.Reset();
+}
+
+void ADemonGameMode::CompleteSideJob(APlayerController* PC)
+{
+    if (ActiveSideJob == DemonSideJob::None)
+    {
+        return;
+    }
+    const int32 Kind = ActiveSideJob;
+    const int32 Reward = DemonSideJob::RewardMoney(Kind);
+    const int32 RewardXp = DemonSideJob::RewardXP(Kind);
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    CleanupSideJobNpcs();
+    if (GS)
+    {
+        GS->Campaign.Money += Reward;
+        GS->Campaign.XP += RewardXp;
+        ++GS->Campaign.SideJobsCompleted;
+        if (ADemonCharacter* Ch = GetShopCharacter(PC))
+        {
+            SyncProgression(Ch, GS);
+        }
+        const bool bSaved = GS->SaveCampaign();
+        GS->SideJobText.Reset();
+        GS->SideJobMarkerWorld = FVector2D(0.0f, 0.0f);
+        GS->ShowBanner(FString::Printf(TEXT("SIDE JOB COMPLETE!   +$%d   +%d XP"), Reward, RewardXp), 0, 3.0f);
+        UE_LOG(LogTemp, Display,
+               TEXT("DEMON SIDEJOB: complete kind=%d name=%s reward=%d xp=%d total=%d money=%d saved=%d"),
+               Kind, DemonSideJob::NameForKind(Kind), Reward, RewardXp, GS->Campaign.SideJobsCompleted,
+               GS->Campaign.Money, bSaved ? 1 : 0);
+    }
+    DemonAudio::Play(this, TEXT("SW_MissionPass"), 0.8f);
+    DemonAudio::Play(this, TEXT("SW_Cash"), 0.45f);
+    ActiveSideJob = DemonSideJob::None;
+    SideJobStage = 0;
+    SideJobKills = 0;
+    SideJobTimeLeft = 0.0f;
+    SideJobPoints.Reset();
+}
+
+void ADemonGameMode::UpdateSideJob(APawn* Player, APlayerController* PC, float Dt)
+{
+    if (ActiveSideJob == DemonSideJob::None)
+    {
+        return;
+    }
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS)
+    {
+        FailSideJob(TEXT("no game state"));
+        return;
+    }
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (!Pawn)
+    {
+        Pawn = Player;
+    }
+    if (!Pawn)
+    {
+        FailSideJob(TEXT("no player"));
+        return;
+    }
+    const FVector Loc = Pawn->GetActorLocation();
+    const FVector2D PlayerPos(Loc.X, Loc.Y);
+    const bool bInVehicle = Cast<ADemonCar>(Pawn) != nullptr;
+    SideJobTimeLeft -= Dt;
+    SideJobLogTimer -= Dt;
+    if (SideJobTimeLeft <= 0.0f)
+    {
+        FailSideJob(TEXT("time expired"));
+        return;
+    }
+    const int32 Kind = ActiveSideJob;
+    float MarkerDist = 0.0f;
+
+    if (Kind == DemonSideJob::Taxi || Kind == DemonSideJob::Courier)
+    {
+        if (SideJobPoints.Num() < 2)
+        {
+            FailSideJob(TEXT("bad route"));
+            return;
+        }
+        const bool bNeedVehicle = Kind == DemonSideJob::Taxi;
+        const float Radius = bNeedVehicle ? 600.0f : 380.0f;
+        const FVector2D PlayerPos2D = PlayerPos;
+        if (SideJobStage == 0)
+        {
+            if (FVector2D::Distance(PlayerPos2D, SideJobPoints[0]) <= Radius && (!bNeedVehicle || bInVehicle))
+            {
+                SideJobStage = 1;
+                GS->SideJobMarkerWorld = SideJobPoints[1];
+                SideJobTimeLeft = FMath::Min(SideJobTimeLeft, bNeedVehicle ? 50.0f : 45.0f);
+                DemonAudio::Play(this, TEXT("SW_Interact"), 0.55f, 1.1f);
+                UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB: kind=%d stage=1 picked_up at (%.0f, %.0f) time=%.0f"),
+                       Kind, Loc.X, Loc.Y, SideJobTimeLeft);
+            }
+        }
+        else if (FVector2D::Distance(PlayerPos2D, SideJobPoints[1]) <= Radius && (!bNeedVehicle || bInVehicle))
+        {
+            CompleteSideJob(PC);
+            return;
+        }
+        const FVector2D Cur = SideJobPoints.IsValidIndex(SideJobStage) ? SideJobPoints[SideJobStage] : SideJobPoints[0];
+        MarkerDist = FVector2D::Distance(PlayerPos2D, Cur);
+        if (Kind == DemonSideJob::Taxi)
+        {
+            GS->SideJobText = SideJobStage == 0
+                ? FString::Printf(TEXT("SIDE JOB: TAXI - pick up fare (vehicle)  %.0f m  %.0fs"), MarkerDist / 100.0f, FMath::Max(0.0f, SideJobTimeLeft))
+                : FString::Printf(TEXT("SIDE JOB: TAXI - deliver fare  %.0f m  %.0fs"), MarkerDist / 100.0f, FMath::Max(0.0f, SideJobTimeLeft));
+        }
+        else
+        {
+            GS->SideJobText = SideJobStage == 0
+                ? FString::Printf(TEXT("SIDE JOB: COURIER - pick up package  %.0f m  %.0fs"), MarkerDist / 100.0f, FMath::Max(0.0f, SideJobTimeLeft))
+                : FString::Printf(TEXT("SIDE JOB: COURIER - deliver package  %.0f m  %.0fs"), MarkerDist / 100.0f, FMath::Max(0.0f, SideJobTimeLeft));
+        }
+    }
+    else if (Kind == DemonSideJob::StreetRace)
+    {
+        if (!SideJobPoints.IsValidIndex(SideJobStage))
+        {
+            FailSideJob(TEXT("bad route"));
+            return;
+        }
+        if (bInVehicle && FVector2D::Distance(PlayerPos, SideJobPoints[SideJobStage]) <= 700.0f)
+        {
+            ++SideJobStage;
+            if (SideJobStage >= SideJobPoints.Num())
+            {
+                CompleteSideJob(PC);
+                return;
+            }
+            GS->SideJobMarkerWorld = SideJobPoints[SideJobStage];
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.15f);
+            UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB: street_race checkpoint=%d/%d at (%.0f, %.0f)"),
+                   SideJobStage, SideJobPoints.Num(), Loc.X, Loc.Y);
+        }
+        MarkerDist = FVector2D::Distance(PlayerPos, SideJobPoints[SideJobStage]);
+        GS->SideJobText = FString::Printf(TEXT("SIDE JOB: STREET RACE - checkpoint %d/%d  %.0f m  %.0fs"),
+                                           SideJobStage + 1, SideJobPoints.Num(), MarkerDist / 100.0f, FMath::Max(0.0f, SideJobTimeLeft));
+    }
+    else if (Kind == DemonSideJob::HitContract)
+    {
+        if (!SideJobTargetNpc || SideJobTargetNpc->bDead)
+        {
+            CompleteSideJob(PC);
+            return;
+        }
+        const FVector TargetLoc = SideJobTargetNpc->GetActorLocation();
+        MarkerDist = FVector2D::Distance(PlayerPos, FVector2D(TargetLoc.X, TargetLoc.Y));
+        GS->SideJobText = FString::Printf(TEXT("SIDE JOB: HIT CONTRACT - eliminate target  %.0f m  %.0fs"),
+                                          MarkerDist / 100.0f, FMath::Max(0.0f, SideJobTimeLeft));
+    }
+    else if (Kind == DemonSideJob::Rampage)
+    {
+        int32 Dead = 0;
+        for (ADemonNPC* Npc : SideJobNpcs)
+        {
+            if (!Npc || Npc->bDead)
+            {
+                ++Dead;
+            }
+        }
+        SideJobKills = Dead;
+        if (SideJobNpcs.Num() > 0 && Dead >= SideJobNpcs.Num())
+        {
+            CompleteSideJob(PC);
+            return;
+        }
+        MarkerDist = FVector2D::Distance(PlayerPos, GS->SideJobMarkerWorld);
+        GS->SideJobText = FString::Printf(TEXT("SIDE JOB: RAMPAGE - eliminate %d/%d  %.0f m  %.0fs"),
+                                          Dead, SideJobNpcs.Num(), MarkerDist / 100.0f, FMath::Max(0.0f, SideJobTimeLeft));
+    }
+
+    if (SideJobLogTimer <= 0.0f)
+    {
+        SideJobLogTimer = 2.0f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB: progress kind=%d stage=%d time=%.1f kills=%d text=%s"),
+               Kind, SideJobStage, SideJobTimeLeft, SideJobKills, *GS->SideJobText);
+    }
+}
+
+void ADemonGameMode::DriveSideJobTest(APawn* Player, APlayerController* PC, float Dt)
+{
+    UWorld* World = GetWorld();
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!World || !GS || !PC)
+    {
+        return;
+    }
+    auto Check = [this](bool bCond, const TCHAR* Desc)
+    {
+        ++SideJobTestChecks;
+        if (!bCond)
+        {
+            if (SideJobTestFail.IsEmpty())
+            {
+                SideJobTestFail = Desc;
+            }
+            UE_LOG(LogTemp, Error, TEXT("DEMON SIDEJOB TEST: check failed: %s"), Desc);
+        }
+    };
+    auto BeginJob = [this, &GS, PC](int32 Kind)
+    {
+        SideJobTestMoneyBefore = GS->Campaign.Money;
+        SideJobTestDoneBefore = GS->Campaign.SideJobsCompleted;
+        SideJobTestIndex = Kind;
+        SideJobTestStepCount = 0;
+        SideJobTestStepTimer = 0.35f;
+        const bool bStarted = StartSideJob(Kind, PC);
+        if (!bStarted)
+        {
+            ++SideJobTestChecks;
+            if (SideJobTestFail.IsEmpty())
+            {
+                SideJobTestFail = TEXT("start side job");
+            }
+            UE_LOG(LogTemp, Error, TEXT("DEMON SIDEJOB TEST: check failed: start side job kind=%d"), Kind);
+        }
+    };
+
+    if (SideJobTestPhase == 1)
+    {
+        SideJobTestTimer -= Dt;
+        if (SideJobTestTimer > 0.0f)
+        {
+            return;
+        }
+        SideJobTestChecks = 0;
+        SideJobTestFail.Reset();
+        ADemonCharacter* Ch = Cast<ADemonCharacter>(PC->GetPawn());
+        if (Ch && FirstCar && !FirstCar->Driver)
+        {
+            FirstCar->EnterVehicle(Ch);
+            PC->Possess(FirstCar);
+        }
+        if (!Cast<ADemonCar>(PC->GetPawn()))
+        {
+            Check(false, TEXT("test vehicle acquired"));
+            const bool bPass = SideJobTestFail.IsEmpty();
+            UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB TEST: %s checks=%d money=%d side_jobs=%d"),
+                   bPass ? TEXT("PASS") : TEXT("FAIL"), SideJobTestChecks, GS->Campaign.Money, GS->Campaign.SideJobsCompleted);
+            SideJobTestPhase = 4;
+            SideJobTestTimer = 1.0f;
+            return;
+        }
+        BeginJob(DemonSideJob::Taxi);
+        SideJobTestPhase = 2;
+        return;
+    }
+    if (SideJobTestPhase == 2)
+    {
+        SideJobTestStepTimer -= Dt;
+        if (SideJobTestStepTimer > 0.0f)
+        {
+            return;
+        }
+        const int32 Kind = SideJobTestIndex;
+        if (ActiveSideJob != Kind)
+        {
+            Check(GS->Campaign.SideJobsCompleted == SideJobTestDoneBefore + 1, TEXT("completion increments side job count"));
+            Check(GS->Campaign.Money >= SideJobTestMoneyBefore + DemonSideJob::RewardMoney(Kind), TEXT("completion pays reward"));
+            Check(SideJobTestStepCount < 15, TEXT("completion reached in test budget"));
+            UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB TEST: completed kind=%d name=%s money=%d xp=%d count=%d"),
+                   Kind, DemonSideJob::NameForKind(Kind), GS->Campaign.Money, GS->Campaign.XP, GS->Campaign.SideJobsCompleted);
+            if (Kind >= DemonSideJob::Rampage)
+            {
+                SideJobTestPhase = 3;
+                SideJobTestStepTimer = 0.45f;
+                BeginJob(DemonSideJob::Courier);
+                SideJobTimeLeft = 0.05f;   // force timeout failure
+                return;
+            }
+            BeginJob(Kind + 1);
+            return;
+        }
+        ++SideJobTestStepCount;
+        if (SideJobTestStepCount > 15)
+        {
+            Check(false, TEXT("side job did not complete within test budget"));
+            const int32 NextKind = Kind >= DemonSideJob::Rampage ? DemonSideJob::None : Kind + 1;
+            FailSideJob(TEXT("test timeout"));
+            if (NextKind == DemonSideJob::None)
+            {
+                SideJobTestPhase = 3;
+                SideJobTestStepTimer = 0.45f;
+                BeginJob(DemonSideJob::Courier);
+                SideJobTimeLeft = 0.05f;
+            }
+            else
+            {
+                BeginJob(NextKind);
+            }
+            return;
+        }
+        if (Kind == DemonSideJob::Taxi || Kind == DemonSideJob::Courier || Kind == DemonSideJob::StreetRace)
+        {
+            APawn* P = PC->GetPawn();
+            if (P)
+            {
+                const FVector2D Target = GS->SideJobMarkerWorld;
+                P->SetActorLocation(FVector(Target.X, Target.Y, 52.0f), false, nullptr, ETeleportType::TeleportPhysics);
+            }
+            SideJobTestStepTimer = 0.35f;
+        }
+        else
+        {
+            for (ADemonNPC* Npc : SideJobNpcs)
+            {
+                if (Npc && !Npc->bDead)
+                {
+                    Npc->TakeHit(9999.0f);
+                }
+            }
+            SideJobTestStepTimer = 0.35f;
+        }
+        return;
+    }
+    if (SideJobTestPhase == 3)
+    {
+        SideJobTestStepTimer -= Dt;
+        if (SideJobTestStepTimer > 0.0f)
+        {
+            return;
+        }
+        Check(ActiveSideJob == DemonSideJob::None, TEXT("timed out side job cleared"));
+        Check(GS->Campaign.SideJobsCompleted == SideJobTestDoneBefore, TEXT("failed side job does not increment count"));
+        Check(GS->Campaign.Money == SideJobTestMoneyBefore, TEXT("failed side job pays nothing"));
+        FDemonCampaign Reload;
+        Reload.LoadChapters();
+        bool bUsedBackup = false;
+        bool bPrimaryCorrupt = false;
+        const bool bReload = LoadDemonFromFile(ADemonGameState::DefaultSavePath(), Reload, &bUsedBackup, &bPrimaryCorrupt);
+        Check(bReload && !bUsedBackup && !bPrimaryCorrupt, TEXT("side job save reloads cleanly"));
+        Check(Reload.SideJobsCompleted == 5, TEXT("side job completions persisted"));
+        const bool bPass = SideJobTestFail.IsEmpty();
+        UE_LOG(LogTemp, Display,
+               TEXT("DEMON SIDEJOB TEST: %s checks=%d money=%d xp=%d side_jobs=%d reload=%d"),
+               bPass ? TEXT("PASS") : TEXT("FAIL"), SideJobTestChecks, GS->Campaign.Money, GS->Campaign.XP,
+               GS->Campaign.SideJobsCompleted, Reload.SideJobsCompleted);
+        SideJobTestPhase = 4;
+        SideJobTestTimer = 1.0f;
+        return;
+    }
+    if (SideJobTestPhase == 4)
+    {
+        SideJobTestTimer -= Dt;
+        if (SideJobTestTimer <= 0.0f)
+        {
+            SideJobTestPhase = 0;
+            FPlatformMisc::RequestExit(false);
+        }
+    }
+}
+
 void ADemonGameMode::OpenPauseMenu(APlayerController* PC)
 {
     ADemonGameState* GS = GetGameState<ADemonGameState>();
@@ -2126,7 +2715,8 @@ void ADemonGameMode::SetMenuScreen(APlayerController* PC, int32 Screen)
     LastMenuMouseY = -1.0f;
     const TCHAR* ScreenName = Screen == DemonMenu::Settings ? TEXT("settings")
                                : (Screen == DemonMenu::Controls ? TEXT("controls")
-                               : (Screen == DemonMenu::Shop ? TEXT("shop") : TEXT("pause")));
+                               : (Screen == DemonMenu::Shop ? TEXT("shop")
+                               : (Screen == DemonMenu::SideJobs ? TEXT("sidejobs") : TEXT("pause"))));
     UE_LOG(LogTemp, Display, TEXT("DEMON MENU: screen=%s"), ScreenName);
 }
 
@@ -2199,6 +2789,10 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
             DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.15f);
             break;
         case 4:
+            SetMenuScreen(PC, DemonMenu::SideJobs);
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.1f);
+            break;
+        case 5:
             {
                 if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
                 {
@@ -2210,7 +2804,7 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
                 DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.2f);
             }
             break;
-        case 5:
+        case 6:
             {
                 // Production hardening: persist free-roam progress before exit and
                 // refuse to quit if the save cannot be written, so quitting never
@@ -2247,6 +2841,24 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
         else
         {
             AttemptShopPurchase(GS->MenuIndex, PC);
+        }
+    }
+    else if (GS->MenuScreen == DemonMenu::SideJobs)
+    {
+        if (GS->MenuIndex >= DemonMenu::SideJobsItemCount - 1)
+        {
+            SetMenuScreen(PC, DemonMenu::Pause);
+            GS->MenuIndex = 4;
+        }
+        else
+        {
+            const int32 Kind = DemonSideJob::KindForItem(GS->MenuIndex);
+            ClosePauseMenu(PC);
+            if (!StartSideJob(Kind, PC))
+            {
+                GS->ShowBanner(TEXT("SIDE JOB UNAVAILABLE"), 1, 2.0f);
+                UE_LOG(LogTemp, Warning, TEXT("DEMON SIDEJOB: failed to start kind=%d"), Kind);
+            }
         }
     }
     else if (GS->MenuScreen == DemonMenu::Settings)
@@ -2297,6 +2909,7 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     const bool bKeyP = MenuKeyJustPressed(PC, EKeys::P);
     const bool bKeyEsc = MenuKeyJustPressed(PC, EKeys::Escape);
     const bool bKeyB = MenuKeyJustPressed(PC, EKeys::B);
+    const bool bKeyJ = MenuKeyJustPressed(PC, EKeys::J);
     const bool bKeyW = MenuKeyJustPressed(PC, EKeys::W);
     const bool bKeyUp = MenuKeyJustPressed(PC, EKeys::Up);
     const bool bKeyS = MenuKeyJustPressed(PC, EKeys::S);
@@ -2317,6 +2930,14 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
             SetMenuScreen(PC, DemonMenu::Shop);
             GS->MenuIndex = 0;
             UE_LOG(LogTemp, Display, TEXT("DEMON MENU: shop hotkey opened screen=shop"));
+            return;
+        }
+        if (bKeyJ)
+        {
+            OpenPauseMenu(PC);
+            SetMenuScreen(PC, DemonMenu::SideJobs);
+            GS->MenuIndex = 0;
+            UE_LOG(LogTemp, Display, TEXT("DEMON MENU: side jobs hotkey opened screen=sidejobs"));
             return;
         }
         if (bPausePressed)
@@ -2343,7 +2964,8 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
                 GS->bSettingsDirty = false;
             }
             const int32 ReturnIndex = GS->MenuScreen == DemonMenu::Settings ? 1
-                                       : (GS->MenuScreen == DemonMenu::Controls ? 2 : 3);
+                                       : (GS->MenuScreen == DemonMenu::Controls ? 2
+                                       : (GS->MenuScreen == DemonMenu::Shop ? 3 : 4));
             SetMenuScreen(PC, DemonMenu::Pause);
             GS->MenuIndex = ReturnIndex;
         }
@@ -2353,6 +2975,12 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     {
         SetMenuScreen(PC, DemonMenu::Pause);
         GS->MenuIndex = 3;
+        return;
+    }
+    if (GS->MenuScreen == DemonMenu::SideJobs && bKeyJ)
+    {
+        SetMenuScreen(PC, DemonMenu::Pause);
+        GS->MenuIndex = 4;
         return;
     }
     const int32 Screen = GS->MenuScreen;

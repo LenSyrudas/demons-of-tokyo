@@ -269,6 +269,7 @@ struct FDemonCampaign
     int32 VitalLevel = 0;                      // 0..2 -> +25 max health and +25 max armor per rank
     bool bOwnsGarage = false;                  // unlocks vehicle delivery
     float SavedArmor = 50.0f;                  // armor restored on load
+    int32 SideJobsCompleted = 0;               // lifetime count of finished side activities
 
     void LoadChapters()
     {
@@ -567,6 +568,66 @@ namespace DemonShop
     }
 }
 
+/** Repeatable side activities catalog shared by the side jobs menu, HUD and tests. */
+namespace DemonSideJob
+{
+    enum EKind : int32
+    {
+        None = 0,
+        Taxi = 1,
+        Courier = 2,
+        StreetRace = 3,
+        HitContract = 4,
+        Rampage = 5
+    };
+
+    inline constexpr int32 JobCount = 5;
+
+    inline int32 KindForItem(int32 Item)
+    {
+        return (Item >= 0 && Item < JobCount) ? (Item + 1) : 0;
+    }
+
+    inline const TCHAR* NameForKind(int32 Kind)
+    {
+        switch (Kind)
+        {
+        case Taxi: return TEXT("TAXI RUN");
+        case Courier: return TEXT("COURIER RUN");
+        case StreetRace: return TEXT("STREET RACE");
+        case HitContract: return TEXT("HIT CONTRACT");
+        case Rampage: return TEXT("RAMPAGE");
+        default: return TEXT("NONE");
+        }
+    }
+
+    inline int32 RewardMoney(int32 Kind)
+    {
+        switch (Kind)
+        {
+        case Taxi: return 1200;
+        case Courier: return 900;
+        case StreetRace: return 2500;
+        case HitContract: return 3000;
+        case Rampage: return 2200;
+        default: return 0;
+        }
+    }
+
+    inline int32 RewardXP(int32 Kind)
+    {
+        switch (Kind)
+        {
+        case Taxi: return 80;
+        case Courier: return 60;
+        case StreetRace: return 150;
+        case HitContract: return 200;
+        case Rampage: return 180;
+        default: return 0;
+        }
+    }
+}
+
 /** Armor absorbs 60% of incoming damage until depleted. */
 inline void ApplyDemonDamage(float& Health, float& Armor, float Damage)
 {
@@ -600,7 +661,9 @@ struct FDemonMissionTracker
     int32 NextCheckpoint = 0;
     bool bStarted = false;
     bool bCompleted = false;
+    FVector2D TargetPos = FVector2D(0.0f, 0.0f);
     TArray<FVector2D> Checkpoints;
+    TArray<bool> Visited;
 
     void Configure(const FDemonMission& Mission)
     {
@@ -612,16 +675,44 @@ struct FDemonMissionTracker
         NextCheckpoint = 0;
         bStarted = false;
         bCompleted = false;
+        TargetPos = Mission.TargetKm * DemonWorld::CmPerKm;
         Checkpoints.Reset();
         for (const FVector2D& Km : Mission.CheckpointsKm)
         {
             Checkpoints.Add(Km * DemonWorld::CmPerKm);
         }
+        // gather_intel spawns data nodes around the target if the data file has
+        // no explicit checkpoint list.
+        if (Type == TEXT("gather_intel") && Checkpoints.Num() < CountNeeded)
+        {
+            static const FVector2D Offsets[4] = {
+                FVector2D(0.0f, 0.0f), FVector2D(2200.0f, 1400.0f),
+                FVector2D(-1400.0f, 2400.0f), FVector2D(2600.0f, -1800.0f)};
+            const int32 Existing = Checkpoints.Num();
+            for (int32 i = Existing; i < CountNeeded && i < 4; ++i)
+            {
+                Checkpoints.Add(TargetPos + Offsets[i]);
+            }
+        }
+        Visited.Init(false, Checkpoints.Num());
+    }
+
+    /** Next uncollected gather_intel node (or last known point). */
+    FVector2D NextGatherPoint() const
+    {
+        for (int32 i = 0; i < Checkpoints.Num(); ++i)
+        {
+            if (!Visited.IsValidIndex(i) || !Visited[i])
+            {
+                return Checkpoints[i];
+            }
+        }
+        return Checkpoints.Num() > 0 ? Checkpoints.Last() : TargetPos;
     }
 
     /** Advance one frame; returns true on the frame the mission completes. */
     bool Update(float Dt, const FVector2D& PlayerPos, const FVector2D& MarkerPos,
-                bool bInteract, int32 KillsDelta)
+                bool bInteract, int32 KillsDelta, bool bInVehicle = false)
     {
         if (bCompleted)
         {
@@ -635,6 +726,46 @@ struct FDemonMissionTracker
             if (Dist <= InteractRange)
             {
                 Progress = CountNeeded;
+                bCompleted = true;
+            }
+        }
+        else if (Type == TEXT("deliver_vehicle"))
+        {
+            if (bInVehicle && Dist <= FMath::Max(InteractRange, 650.0f))
+            {
+                Progress = CountNeeded;
+                bCompleted = true;
+            }
+            else
+            {
+                Progress = 0;
+            }
+        }
+        else if (Type == TEXT("gather_intel"))
+        {
+            if (Visited.Num() != Checkpoints.Num())
+            {
+                Visited.Init(false, Checkpoints.Num());
+            }
+            for (int32 i = 0; i < Checkpoints.Num(); ++i)
+            {
+                if (!Visited[i] && FVector2D::Distance(PlayerPos, Checkpoints[i]) <= InteractRange)
+                {
+                    Visited[i] = true;
+                }
+            }
+            int32 Got = 0;
+            for (bool bSeen : Visited)
+            {
+                if (bSeen)
+                {
+                    ++Got;
+                }
+            }
+            Progress = Got;
+            if (Checkpoints.Num() > 0 && Got >= Checkpoints.Num())
+            {
+                Progress = Checkpoints.Num();
                 bCompleted = true;
             }
         }
@@ -735,6 +866,14 @@ struct FDemonMissionTracker
         if (Type == TEXT("reach_location") || Type == TEXT("pickup_item"))
         {
             return TEXT("travel to the marker");
+        }
+        if (Type == TEXT("deliver_vehicle"))
+        {
+            return TEXT("deliver the vehicle to the marker (arrive driving)");
+        }
+        if (Type == TEXT("gather_intel"))
+        {
+            return FString::Printf(TEXT("collect intel %d/%d"), Progress, Checkpoints.Num());
         }
         if (Type == TEXT("hack_terminal"))
         {
@@ -1117,7 +1256,7 @@ inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, floa
 }
 
 /** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
-inline constexpr int32 DemonSaveVersion = 3;
+inline constexpr int32 DemonSaveVersion = 4;
 
 inline FString DemonSaveBackupPath(const FString& Path)
 {
@@ -1155,6 +1294,7 @@ inline void SanitizeDemonCampaign(FDemonCampaign& C)
     }
     C.VitalLevel = FMath::Clamp(C.VitalLevel, 0, DemonShop::MaxVitalLevel);
     C.SavedArmor = FMath::Clamp(C.SavedArmor, 0.0f, (float)DemonShop::MaxArmorForLevel(C.VitalLevel));
+    C.SideJobsCompleted = FMath::Clamp(C.SideJobsCompleted, 0, 99999);
     C.WeaponAmmo.SetNum(4);
     C.WeaponReserve.SetNum(4);
     for (int32 i = 0; i < 4; ++i)
@@ -1239,6 +1379,7 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
     Obj->SetNumberField(TEXT("vital_level"), C.VitalLevel);
     Obj->SetBoolField(TEXT("owns_garage"), C.bOwnsGarage);
     Obj->SetNumberField(TEXT("saved_armor"), C.SavedArmor);
+    Obj->SetNumberField(TEXT("side_jobs_completed"), C.SideJobsCompleted);
     TArray<TSharedPtr<FJsonValue>> Arr;
     for (const FString& Key : C.CompletedMissions)
     {
@@ -1313,6 +1454,7 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     }
     ReadClampedInt(TEXT("equipped_weapon"), C.EquippedWeapon, 0, 3);
     ReadClampedInt(TEXT("vital_level"), C.VitalLevel, 0, DemonShop::MaxVitalLevel);
+    ReadClampedInt(TEXT("side_jobs_completed"), C.SideJobsCompleted, 0, 99999);
     bool bGarageFlag = false;
     if (Obj->TryGetBoolField(TEXT("owns_garage"), bGarageFlag))
     {

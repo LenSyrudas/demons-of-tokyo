@@ -13,14 +13,16 @@ namespace DemonMenu
         Pause = 1,
         Settings = 2,
         Controls = 3,
-        Shop = 4
+        Shop = 4,
+        SideJobs = 5
     };
 
-    constexpr int32 PauseItemCount = 6;
+    constexpr int32 PauseItemCount = 7;
     constexpr int32 SettingsItemCount = 6;
     constexpr int32 ControlsItemCount = 1;
-    constexpr int32 ControlsInfoLines = 9;
+    constexpr int32 ControlsInfoLines = 10;
     constexpr int32 ShopItemCount = DemonShop::Count;
+    constexpr int32 SideJobsItemCount = DemonSideJob::JobCount + 1;
     constexpr float RowHeight = 54.0f;
     constexpr float ShopRowHeight = 44.0f;
 
@@ -55,6 +57,10 @@ namespace DemonMenu
         if (Screen == Shop)
         {
             return ShopItemCount;
+        }
+        if (Screen == SideJobs)
+        {
+            return SideJobsItemCount;
         }
         return Screen == Pause ? PauseItemCount : 0;
     }

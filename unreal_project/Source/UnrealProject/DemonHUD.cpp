@@ -137,12 +137,18 @@ void ADemonHUD::DrawHUD()
         ObjLine += FString::Printf(TEXT("   [%.0f m]"), DistM);
     }
     Text(36.0f, 82.0f, ObjLine, FLinearColor(0.98f, 0.92f, 0.55f, 1.0f));
+    if (!GS->SideJobText.IsEmpty())
+    {
+        Text(36.0f, 110.0f, GS->SideJobText, FLinearColor(1.0f, 0.62f, 0.16f, 1.0f));
+    }
 
     // ---------------- Top-right: money, XP, wanted stars ----------------
     Text(W - 36.0f, 24.0f, FString::Printf(TEXT("$%d"), C.Money),
          FLinearColor(0.35f, 0.95f, 0.45f, 1.0f), false, true);
     Text(W - 36.0f, 54.0f, FString::Printf(TEXT("XP %d"), C.XP),
          FLinearColor(0.75f, 0.85f, 1.0f, 1.0f), false, true);
+    Text(W - 36.0f, 82.0f, FString::Printf(TEXT("SIDE JOBS %d"), C.SideJobsCompleted),
+         FLinearColor(0.72f, 0.72f, 0.78f, 0.9f), false, true);
     for (int32 i = 0; i < 5; ++i)
     {
         const float SX = W - 48.0f - (float)(4 - i) * 34.0f;
@@ -242,6 +248,10 @@ void ADemonHUD::DrawHUD()
     if (GS->ActiveMarkerWorld.X != 0.0f || GS->ActiveMarkerWorld.Y != 0.0f)
     {
         Blip(GS->ActiveMarkerWorld, FLinearColor(1.0f, 0.85f, 0.08f, 1.0f), 9.0f, true);
+    }
+    if (!GS->SideJobText.IsEmpty())
+    {
+        Blip(GS->SideJobMarkerWorld, FLinearColor(1.0f, 0.55f, 0.1f, 1.0f), 10.0f, true);
     }
     for (const FVector2D& Cp : GS->ActiveCheckpoints)
     {
@@ -486,7 +496,7 @@ void ADemonHUD::DrawHUD()
     // ---------------- Bottom-centre control hint (dim) ----------------
     if (C.bShowHints && GS->MenuScreen == DemonMenu::None)
     {
-        const FString Hint = TEXT("WASD move/drive  Space jump/handbrake  RMB aim  LMB shoot/punch  Q melee  1-4/Tab weapon  R reload  F enter/carjack  E exit  B shop  Esc pause  Drive-by: RMB aim + LMB fire");
+        const FString Hint = TEXT("WASD move/drive  Space jump/handbrake  RMB aim  LMB shoot/punch  Q melee  1-4/Tab weapon  R reload  F enter/carjack  E exit  B shop  J jobs  Esc pause  Drive-by: RMB aim + LMB fire");
         Text(W * 0.5f, H - 26.0f, Hint, FLinearColor(0.65f, 0.78f, 0.95f, 0.75f), true);
     }
 
@@ -550,6 +560,11 @@ void ADemonHUD::DrawHUD()
             }
             Subtitle = FString::Printf(TEXT("CASH: $%d    WEAPONS: %d/4    VITAL: %d/2"), C.Money, OwnedCount, C.VitalLevel);
         }
+        else if (Screen == DemonMenu::SideJobs)
+        {
+            Title = TEXT("SIDE JOBS");
+            Subtitle = FString::Printf(TEXT("COMPLETED: %d    REPEATABLE WORK - PAID ON SUCCESS"), C.SideJobsCompleted);
+        }
         MText(W * 0.5f, P.Y + 18.0f, Title, FLinearColor(1.0f, 0.84f, 0.22f, 1.0f), 1.9f, true);
         MText(W * 0.5f, P.Y + 76.0f, Subtitle, FLinearColor(0.72f, 0.80f, 0.92f, 0.95f), 0.88f, true);
         DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.55f), P.X + 36.0f, P.Y + 108.0f, P.W - 72.0f, 1.5f);
@@ -558,7 +573,7 @@ void ADemonHUD::DrawHUD()
         TArray<FString> Values;
         if (Screen == DemonMenu::Pause)
         {
-            Labels = {TEXT("RESUME"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("BLACK MARKET"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
+            Labels = {TEXT("RESUME"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("BLACK MARKET"), TEXT("SIDE JOBS"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
             Values.Init(FString(), Labels.Num());
         }
         else if (Screen == DemonMenu::Settings)
@@ -583,6 +598,7 @@ void ADemonHUD::DrawHUD()
                 TEXT("1 2 3 4 Tab    Switch owned weapon (locked slots need shopping)"),
                 TEXT("F / E          Enter or carjack / leave vehicle"),
                 TEXT("B / Pause      Black Market shop / pause menu"),
+                TEXT("J / Pause      Side Jobs (taxi, courier, race, hit, rampage)"),
                 TEXT("Esc / P        Pause menu    F near mission: interact"),
                 TEXT("Drive-by       RMB aim + LMB fire, 1-4/Tab weapons, R reload"),
             };
@@ -610,6 +626,15 @@ void ADemonHUD::DrawHUD()
                            : FString::Printf(TEXT("$%d  RANK %d/2"), DemonShop::PriceForItem(DemonShop::VitalUpgrade, C), C.VitalLevel));
             Values.Add(C.bOwnsGarage ? FString(TEXT("OWNED")) : Dollar(DemonShop::PriceForItem(DemonShop::GaragePass, C)));
             Values.Add(!C.bOwnsGarage ? FString(TEXT("NEEDS GARAGE")) : Dollar(DemonShop::PriceForItem(DemonShop::RequestCar, C)));
+            Values.Add(FString());
+        }
+        else if (Screen == DemonMenu::SideJobs)
+        {
+            Labels = {TEXT("TAXI RUN"), TEXT("COURIER RUN"), TEXT("STREET RACE"), TEXT("HIT CONTRACT"), TEXT("RAMPAGE"), TEXT("BACK")};
+            for (int32 i = 0; i < DemonSideJob::JobCount; ++i)
+            {
+                Values.Add(FString::Printf(TEXT("$%d   +%d XP"), DemonSideJob::RewardMoney(i + 1), DemonSideJob::RewardXP(i + 1)));
+            }
             Values.Add(FString());
         }
 
@@ -655,7 +680,9 @@ void ADemonHUD::DrawHUD()
             ? TEXT("W/S or Mouse: Select    Enter / Click: Confirm    Esc / P: Resume")
             : (Screen == DemonMenu::Shop
                    ? TEXT("W/S or Mouse: Select    Enter / Click: Buy    Esc or B: Back")
-                   : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back"));
+                   : (Screen == DemonMenu::SideJobs
+                          ? TEXT("W/S or Mouse: Select    Enter / Click: Start Job    Esc or J: Back")
+                          : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back")));
         MText(W * 0.5f, P.Y + P.H - 44.0f, Footer, FLinearColor(0.62f, 0.72f, 0.86f, 0.9f), 0.72f, true);
 
         if (!GS->MenuNotice.IsEmpty() && World->GetRealTimeSeconds() < GS->MenuNoticeUntil)

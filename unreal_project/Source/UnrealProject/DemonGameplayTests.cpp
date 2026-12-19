@@ -65,6 +65,24 @@ bool FDemonCampaignTest::RunTest(const FString& Parameters)
     }
     TestTrue(TEXT("race missions exist in campaign data"), RaceMissions >= 3);
 
+    // Mission variety: chapter data uses a broad set of objective types.
+    {
+        TSet<FString> Types;
+        bool bDeliver = false, bGather = false;
+        for (const FDemonChapter& Ch : C.Chapters)
+        {
+            for (const FDemonMission& M : Ch.Missions)
+            {
+                Types.Add(M.Type);
+                bDeliver = bDeliver || M.Type == TEXT("deliver_vehicle");
+                bGather = bGather || M.Type == TEXT("gather_intel");
+            }
+        }
+        TestTrue(TEXT("campaign includes at least 9 mission types"), Types.Num() >= 9);
+        TestTrue(TEXT("campaign includes deliver_vehicle missions"), bDeliver);
+        TestTrue(TEXT("campaign includes gather_intel missions"), bGather);
+    }
+
     // Persistence round trip (Saved/DemonsSave.json format)
     {
         C.MouseSensitivity = 0.6f;
@@ -148,6 +166,13 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("vital level caps health"), DemonShop::MaxHealthForLevel(2), 150);
         TestEqual(TEXT("vital level caps armor"), DemonShop::MaxArmorForLevel(2), 100);
         TestEqual(TEXT("vital level is clamped in helpers"), DemonShop::MaxHealthForLevel(9), 150);
+        // Side activities catalog.
+        TestEqual(TEXT("five side jobs"), DemonSideJob::JobCount, 5);
+        TestEqual(TEXT("taxi reward"), DemonSideJob::RewardMoney(DemonSideJob::Taxi), 1200);
+        TestEqual(TEXT("street race reward"), DemonSideJob::RewardMoney(DemonSideJob::StreetRace), 2500);
+        TestEqual(TEXT("hit contract reward"), DemonSideJob::RewardMoney(DemonSideJob::HitContract), 3000);
+        TestEqual(TEXT("item to side job mapping"), DemonSideJob::KindForItem(4), DemonSideJob::Rampage);
+        TestTrue(TEXT("side job names populated"), FString(DemonSideJob::NameForKind(DemonSideJob::Courier)) == TEXT("COURIER RUN"));
     }
     // v3 progression fields round-trip.
     {
@@ -166,6 +191,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         C.VitalLevel = 1;
         C.bOwnsGarage = true;
         C.SavedArmor = 70.0f;
+        C.SideJobsCompleted = 7;
         TestTrue(TEXT("progression save writes"), SaveDemonToFile(Path, C));
         FDemonCampaign L;
         L.LoadChapters();
@@ -178,6 +204,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("progression: vital restored"), L.VitalLevel, 1);
         TestTrue(TEXT("progression: garage restored"), L.bOwnsGarage);
         TestTrue(TEXT("progression: armor restored"), FMath::IsNearlyEqual(L.SavedArmor, 70.0f, 0.01f));
+        TestEqual(TEXT("progression: side jobs completed restored"), L.SideJobsCompleted, 7);
         FM.DeleteDirectory(*Dir, false, true);
     }
     // Atomic save, backup rotation, corrupt-primary fallback and non-clobber.
@@ -313,6 +340,29 @@ bool FDemonSimTest::RunTest(const FString& Parameters)
         FDemonMissionTracker T; T.Configure(M);
         TestFalse(TEXT("reach not complete far"), T.Update(0.1f, FVector2D(5000, 0), FVector2D(0, 0), false, 0));
         TestTrue(TEXT("reach completes in range"), T.Update(0.1f, FVector2D(100, 0), FVector2D(0, 0), false, 0));
+    }
+    {
+        FDemonMission DV; DV.Type = TEXT("deliver_vehicle"); DV.Count = 1;
+        DV.TargetKm = FVector2D(0.1f, 0.1f);
+        FDemonMissionTracker DT; DT.Configure(DV);
+        const FVector2D Mark(10000.0f, 10000.0f);
+        TestFalse(TEXT("deliver_vehicle not complete on foot"), DT.Update(0.1f, Mark, Mark, false, 0, false));
+        TestTrue(TEXT("deliver_vehicle completes while driving"), DT.Update(0.1f, Mark, Mark, false, 0, true));
+    }
+    {
+        FDemonMission GI; GI.Type = TEXT("gather_intel"); GI.Count = 3;
+        GI.TargetKm = FVector2D(0.0f, 0.0f);
+        GI.CheckpointsKm = {FVector2D(0.0f, 0.0f), FVector2D(0.02f, 0.0f), FVector2D(0.0f, 0.03f)};
+        FDemonMissionTracker GT; GT.Configure(GI);
+        TestEqual(TEXT("gather_intel loads 3 data nodes"), GT.Checkpoints.Num(), 3);
+        TestTrue(TEXT("gather_intel next point is first node"), GT.NextGatherPoint().Equals(FVector2D(0.0f, 0.0f), 0.1f));
+        TestFalse(TEXT("gather node 1 not complete"), GT.Update(0.1f, FVector2D(0.0f, 0.0f), FVector2D(0.0f, 0.0f), false, 0));
+        TestEqual(TEXT("gather node 1 progress"), GT.Progress, 1);
+        TestTrue(TEXT("gather next point moves to node 2"), GT.NextGatherPoint().Equals(FVector2D(2000.0f, 0.0f), 1.0f));
+        TestFalse(TEXT("gather node 2 not complete"), GT.Update(0.1f, FVector2D(2000.0f, 0.0f), FVector2D(0.0f, 0.0f), false, 0));
+        TestEqual(TEXT("gather node 2 progress"), GT.Progress, 2);
+        TestTrue(TEXT("gather completes on final node"), GT.Update(0.1f, FVector2D(0.0f, 3000.0f), FVector2D(0.0f, 0.0f), false, 0));
+        TestEqual(TEXT("gather final progress"), GT.Progress, 3);
     }
     {
         FDemonMission H; H.Type = TEXT("hack_terminal"); H.Count = 3;

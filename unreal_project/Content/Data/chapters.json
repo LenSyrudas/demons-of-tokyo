@@ -67,8 +67,8 @@
         },
         {
           "id": 4,
-          "title": "First Payday",
-          "type": "pickup_item",
+          "title": "Chop Shop Run",
+          "type": "deliver_vehicle",
           "target": {
             "x": -0.4,
             "y": 0.1
@@ -245,8 +245,8 @@
         },
         {
           "id": 4,
-          "title": "Racing Empire",
-          "type": "defeat_boss",
+          "title": "Pink Slip Delivery",
+          "type": "deliver_vehicle",
           "target": {
             "x": 2.75,
             "y": 1.25
@@ -283,8 +283,8 @@
         },
         {
           "id": 2,
-          "title": "Data Heist",
-          "type": "hack_terminal",
+          "title": "Data Nodes",
+          "type": "gather_intel",
           "target": {
             "x": -2.25,
             "y": -1.75
@@ -293,7 +293,21 @@
           "rewards": {
             "money": 55000,
             "xp": 1100
-          }
+          },
+          "checkpoints": [
+            {
+              "x": -2.275,
+              "y": -1.73
+            },
+            {
+              "x": -2.225,
+              "y": -1.76
+            },
+            {
+              "x": -2.285,
+              "y": -1.785
+            }
+          ]
         },
         {
           "id": 3,
@@ -311,8 +325,8 @@
         },
         {
           "id": 4,
-          "title": "Corporate Collapse",
-          "type": "escape_timer",
+          "title": "Corporate Getaway",
+          "type": "deliver_vehicle",
           "target": {
             "x": -2.25,
             "y": -1.25
@@ -349,8 +363,8 @@
         },
         {
           "id": 2,
-          "title": "The Approach",
-          "type": "reach_location",
+          "title": "Getaway Wheels",
+          "type": "deliver_vehicle",
           "target": {
             "x": 2.75,
             "y": -1.75
@@ -415,8 +429,8 @@
         },
         {
           "id": 2,
-          "title": "The Temple",
-          "type": "hack_terminal",
+          "title": "Temple Relics",
+          "type": "gather_intel",
           "target": {
             "x": 0.3,
             "y": 3.5
@@ -425,7 +439,21 @@
           "rewards": {
             "money": 35000,
             "xp": 800
-          }
+          },
+          "checkpoints": [
+            {
+              "x": 0.275,
+              "y": 3.48
+            },
+            {
+              "x": 0.32,
+              "y": 3.53
+            },
+            {
+              "x": 0.33,
+              "y": 3.47
+            }
+          ]
         },
         {
           "id": 3,
@@ -481,17 +509,31 @@
         },
         {
           "id": 2,
-          "title": "The Mainframe",
-          "type": "hack_terminal",
+          "title": "Firewall Shards",
+          "type": "gather_intel",
           "target": {
             "x": -3.3,
             "y": 0.3
           },
-          "count": 1,
+          "count": 3,
           "rewards": {
             "money": 80000,
             "xp": 1800
-          }
+          },
+          "checkpoints": [
+            {
+              "x": -3.325,
+              "y": 0.285
+            },
+            {
+              "x": -3.275,
+              "y": 0.315
+            },
+            {
+              "x": -3.325,
+              "y": 0.33
+            }
+          ]
         },
         {
           "id": 3,

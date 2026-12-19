@@ -20,6 +20,10 @@ public:
     TArray<FVector2D> MinimapMarkers;
     TArray<FVector2D> ActiveCheckpoints;
 
+    /** Runtime overlay for the active repeatable side job. */
+    FString SideJobText;
+    FVector2D SideJobMarkerWorld = FVector2D(0.0f, 0.0f);
+
     /** GTA-style centre-screen banner ("MISSION PASSED!", "WASTED", "BUSTED"). */
     FString BannerText;
     int32 BannerStyle = 0;   // 0 = gold, 1 = red (wasted), 2 = blue (busted)
