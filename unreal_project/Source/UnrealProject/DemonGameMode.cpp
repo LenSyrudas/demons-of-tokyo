@@ -5,6 +5,7 @@
 #include "DemonNPC.h"
 #include "DemonHUD.h"
 #include "DemonAudio.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -739,6 +740,25 @@ void ADemonGameMode::Tick(float DeltaSeconds)
 
     APlayerController* PC = World->GetFirstPlayerController();
     APawn* Player = PC ? PC->GetPawn() : nullptr;
+
+    // Keep the is_sky HDRI dome centred on the camera so the sunset sky is
+    // visible everywhere on the 21 km map (sky pass, unaffected by fog/clip).
+    if (!SkyDomeActor || !IsValid(SkyDomeActor))
+    {
+        SkyDomeActor = nullptr;
+        for (TActorIterator<AActor> It(World); It; ++It)
+        {
+            if (It->GetActorNameOrLabel() == TEXT("SkyDome"))
+            {
+                SkyDomeActor = *It;
+                break;
+            }
+        }
+    }
+    if (SkyDomeActor && PC && PC->PlayerCameraManager)
+    {
+        SkyDomeActor->SetActorLocation(PC->PlayerCameraManager->GetCameraLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+    }
 
     if (!bHasActiveMission)
     {

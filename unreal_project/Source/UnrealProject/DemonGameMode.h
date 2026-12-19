@@ -92,6 +92,7 @@ protected:
     /** Audio: looping city ambience + mission progress blips. */
     UPROPERTY()
     TObjectPtr<class UAudioComponent> AmbienceAudio;
+    TObjectPtr<class AActor> SkyDomeActor;
     int32 PrevMissionProgress = 0;
 
     /** Enemies spawned for the active defeat_enemies / defeat_boss mission. */

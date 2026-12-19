@@ -111,7 +111,7 @@ CHAPTER_NPC_ARCHETYPES = {
 
 MARKER_PREFIXES = ('Chapter_', 'Mission_', 'Vehicle_', 'NPC_')
 CLEAR_PREFIXES = ('Chapter_', 'Mission_', 'Vehicle_', 'NPC_', 'Building_', 'World_',
-                  'SunLight', 'PlayerStart', 'StaticMeshActor')
+                  'SunLight', 'PlayerStart', 'StaticMeshActor', 'SkyDome')
 
 # Engine material palette mirroring blender_project_base_assets.MATERIAL_COLORS.
 # key -> (engine material name, (r, g, b), diffuse texture, uv tiling, roughness)
@@ -163,6 +163,17 @@ KIT_MATERIALS_SPEC = {
 
 TEXTURE_SIZE = 256
 TEXTURE_DIR = os.path.join(WORKSPACE_ROOT, 'textures') if WORKSPACE_ROOT else 'textures'
+SKY_DIR = os.path.join(WORKSPACE_ROOT, 'textures', 'real', 'sky') if WORKSPACE_ROOT else 'textures/real/sky'
+PARTICLE_DIR = os.path.join(WORKSPACE_ROOT, 'textures', 'particles', 'kenney') if WORKSPACE_ROOT else 'textures/particles/kenney'
+PARTICLE_TEX_NAMES = (
+    'fire_01', 'fire_02', 'flame_01', 'flame_02', 'flame_03', 'flame_04', 'flame_05', 'flame_06',
+    'smoke_01', 'smoke_02', 'smoke_03', 'smoke_04', 'smoke_05', 'smoke_06', 'smoke_07', 'smoke_08',
+    'smoke_09', 'smoke_10', 'spark_01', 'spark_02', 'spark_03', 'spark_04', 'spark_05', 'spark_06',
+    'spark_07', 'muzzle_01', 'muzzle_02', 'muzzle_03', 'muzzle_04', 'muzzle_05',
+    'scorch_01', 'scorch_02', 'scorch_03',
+)
+SKY_CUBEMAP_ASSET = '/Game/Sky/SkyHDRI'
+SKY_EQUIRECT_ASSET = '/Game/Sky/T_SkyEquirectJpg'
 
 # ---------------------------------------------------------------------------
 # Audio: synthesized WAV sounds imported as /Game/Audio/SW_* SoundWaves.
@@ -448,6 +459,161 @@ def ensure_audio():
     unreal.log(f'Audio ready: {ready}/{len(AUDIO_SOUNDS)} sounds ({len(AUDIO_LOOPS)} loops, '
                f'real recorded: {real_count}/{len(AUDIO_SOUNDS)})')
     return ready
+
+
+def ensure_sky_assets():
+    """Import the real Poly Haven sky HDRI as a TextureCube (SkyLight source)
+    plus a tonemapped equirectangular 2D texture (skydome material)."""
+    ensure_directory('/Game/Sky')
+    tasks = []
+    hdr = os.path.join(SKY_DIR, 'SkyHDRI.hdr')
+    if os.path.isfile(hdr) and not unreal.EditorAssetLibrary.does_asset_exist(SKY_CUBEMAP_ASSET):
+        t = unreal.AssetImportTask()
+        t.set_editor_property('filename', hdr.replace('\\', '/'))
+        t.set_editor_property('destination_path', '/Game/Sky')
+        t.set_editor_property('destination_name', 'SkyHDRI')
+        t.set_editor_property('replace_existing', True)
+        t.set_editor_property('automated', True)
+        t.set_editor_property('save', True)
+        t.set_editor_property('factory', unreal.TextureFactory())
+        tasks.append(t)
+    eq = os.path.join(SKY_DIR, 'T_SkyEquirect.jpg')
+    if os.path.isfile(eq) and not unreal.EditorAssetLibrary.does_asset_exist(SKY_EQUIRECT_ASSET):
+        t = unreal.AssetImportTask()
+        t.set_editor_property('filename', eq.replace('\\', '/'))
+        t.set_editor_property('destination_path', '/Game/Sky')
+        t.set_editor_property('destination_name', 'T_SkyEquirectJpg')
+        t.set_editor_property('replace_existing', True)
+        t.set_editor_property('automated', True)
+        t.set_editor_property('save', True)
+        t.set_editor_property('factory', unreal.TextureFactory())
+        tasks.append(t)
+    if tasks:
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
+    cube = unreal.EditorAssetLibrary.load_asset(SKY_CUBEMAP_ASSET)
+    equirect = unreal.EditorAssetLibrary.load_asset(SKY_EQUIRECT_ASSET)
+    if cube is not None and not isinstance(cube, unreal.TextureCube):
+        unreal.log_warning(f'Sky HDRI import class unexpected: {type(cube)}')
+    unreal.log(f'Sky HDRI ready: cubemap={cube is not None} equirect={equirect is not None}')
+    return cube, equirect
+
+
+def ensure_particle_textures():
+    """Import the Kenney CC0 particle-pack sprites as /Game/Particles/T_<stem>."""
+    ensure_directory('/Game/Particles')
+    tasks = []
+    for stem in PARTICLE_TEX_NAMES:
+        src = os.path.join(PARTICLE_DIR, stem + '.png')
+        if not os.path.isfile(src):
+            unreal.log_warning(f'Particle sprite missing: {src}')
+            continue
+        t = unreal.AssetImportTask()
+        t.set_editor_property('filename', src.replace('\\', '/'))
+        t.set_editor_property('destination_path', '/Game/Particles')
+        t.set_editor_property('destination_name', 'T_' + stem)
+        t.set_editor_property('replace_existing', True)
+        t.set_editor_property('automated', True)
+        t.set_editor_property('save', True)
+        t.set_editor_property('factory', unreal.TextureFactory())
+        tasks.append(t)
+    if tasks:
+        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
+    out = {}
+    for stem in PARTICLE_TEX_NAMES:
+        tex = unreal.EditorAssetLibrary.load_asset(f'/Game/Particles/T_{stem}')
+        if tex is not None:
+            out[stem] = tex
+    unreal.log(f'Particle sprites ready: {len(out)}/{len(PARTICLE_TEX_NAMES)}')
+    return out
+
+
+def create_sprite_material(name, default_texture=None, additive=True, sky=False, sky_texture=None):
+    """Create an unlit sprite material usable by UMaterialInstanceDynamic:
+    params SpriteTex / Opacity / Tint / Boost. Fire is additive, smoke
+    translucent, and the sky dome is an unlit two-sided is-sky material."""
+    full_path = f'/Game/Materials/{name}'
+    if unreal.EditorAssetLibrary.does_asset_exist(full_path):
+        existing = unreal.EditorAssetLibrary.load_asset(full_path)
+        if existing is not None and sky:
+            try:
+                mel = unreal.MaterialEditingLibrary
+                changed = False
+                for prop, val in (('is_sky', True), ('disable_depth_test', True), ('two_sided', True),
+                                  ('blend_mode', unreal.BlendMode.BLEND_OPAQUE),
+                                  ('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)):
+                    if existing.get_editor_property(prop) != val:
+                        existing.set_editor_property(prop, val)
+                        changed = True
+                if changed:
+                    mel.recompile_material(existing)
+                    unreal.EditorAssetLibrary.save_asset(full_path)
+                    unreal.log(f'Updated sky material flags: {full_path}')
+            except Exception as exc:
+                unreal.log_warning(f'sky material flag update failed: {exc}')
+        return existing
+    mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, '/Game/Materials', unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        unreal.log_warning(f'Failed to create sprite material {name}')
+        return None
+    mel = unreal.MaterialEditingLibrary
+    try:
+        mat.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+        mat.set_editor_property('two_sided', True)
+        if sky:
+            mat.set_editor_property('blend_mode', unreal.BlendMode.BLEND_OPAQUE)
+            mat.set_editor_property('is_sky', True)
+            mat.set_editor_property('disable_depth_test', True)
+        else:
+            mat.set_editor_property('blend_mode', unreal.BlendMode.BLEND_ADDITIVE if additive else unreal.BlendMode.BLEND_TRANSLUCENT)
+        if sky:
+            ts = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample)
+            if sky_texture is not None:
+                ts.set_editor_property('texture', sky_texture)
+            mel.connect_material_property(ts, 'RGB', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+            mel.recompile_material(mat)
+            unreal.EditorAssetLibrary.save_asset(full_path)
+            unreal.log(f'Created sky material: {full_path} (direct equirect TextureSample, is_sky)')
+            return mat
+        tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D)
+        tex.set_editor_property('parameter_name', 'SpriteTex')
+        if default_texture is not None:
+            try:
+                tex.set_editor_property('texture', default_texture)
+            except Exception:
+                pass
+        opacity = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
+        opacity.set_editor_property('parameter_name', 'Opacity')
+        opacity.set_editor_property('default_value', 1.0)
+        tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter)
+        tint.set_editor_property('parameter_name', 'Tint')
+        tint.set_editor_property('default_value', unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+        boost = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
+        boost.set_editor_property('parameter_name', 'Boost')
+        boost.set_editor_property('default_value', 1.0)
+        mul1 = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+        mel.connect_material_expressions(tex, 'RGB', mul1, 'A')
+        mel.connect_material_expressions(tint, '', mul1, 'B')
+        mul2 = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+        mel.connect_material_expressions(mul1, '', mul2, 'A')
+        mel.connect_material_expressions(opacity, '', mul2, 'B')
+        mul3 = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+        mel.connect_material_expressions(mul2, '', mul3, 'A')
+        mel.connect_material_expressions(boost, '', mul3, 'B')
+        mel.connect_material_property(mul3, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+        if not additive:
+            alpha = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+            mel.connect_material_expressions(tex, 'A', alpha, 'A')
+            mel.connect_material_expressions(opacity, '', alpha, 'B')
+            mel.connect_material_property(alpha, '', unreal.MaterialProperty.MP_OPACITY)
+        mel.recompile_material(mat)
+        unreal.EditorAssetLibrary.save_asset(full_path)
+        unreal.log(f'Created sprite material: {full_path} ({"additive" if additive else "translucent"})')
+        return mat
+    except Exception as exc:
+        unreal.log_warning(f'sprite material {name} failed: {exc}')
+        return mat
+
 
 # World-aligned materials for huge surfaces (terrain, roads, mountains): their
 # UVs come from world position / tile size in cm instead of the mesh's 0..1
@@ -1458,7 +1624,6 @@ def spawn_environment():
         (unreal.SkyAtmosphere, 'World_SkyAtmosphere', (0, 0, 0)),
         (unreal.SkyLight, 'World_SkyLight', (0, 0, 1000)),
         (unreal.ExponentialHeightFog, 'World_Fog', (0, 0, 100)),
-        (unreal.VolumetricCloud, 'World_Clouds', (0, 0, 0)),
     ):
         try:
             actor = unreal.EditorLevelLibrary.spawn_actor_from_class(cls, unreal.Vector(*loc))
@@ -1468,8 +1633,17 @@ def spawn_environment():
                     try:
                         comp = actor.get_component_by_class(unreal.SkyLightComponent)
                         comp.set_editor_property('mobility', unreal.ComponentMobility.MOVABLE)
-                        comp.set_editor_property('real_time_capture', True)
-                        comp.set_editor_property('intensity', 1.0)
+                        hdri_cube = unreal.EditorAssetLibrary.load_asset(SKY_CUBEMAP_ASSET)
+                        if hdri_cube is not None:
+                            comp.set_editor_property('source_type', unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
+                            comp.set_editor_property('cubemap', hdri_cube)
+                            comp.set_editor_property('real_time_capture', False)
+                            comp.set_editor_property('intensity', 1.05)
+                            comp.set_editor_property('indirect_lighting_intensity', 1.0)
+                            unreal.log('SkyLight using real HDRI cubemap /Game/Sky/SkyHDRI')
+                        else:
+                            comp.set_editor_property('real_time_capture', True)
+                            comp.set_editor_property('intensity', 1.0)
                     except Exception as exc:
                         unreal.log_warning(f'SkyLight setup failed: {exc}')
                 elif cls is unreal.ExponentialHeightFog:
@@ -1930,6 +2104,23 @@ def spawn_gameplay_content(assets, manifest):
             unreal.log_warning(f'mountain actor {i} failed to spawn')
     spawn_directional_light()
     spawn_environment()
+    sky_mat = assets.get('sky_material')
+    sky_sphere = assets.get('sky_mesh')
+    if sky_mat is not None and sky_sphere is not None:
+        dome = spawn_static_mesh_actor(0.0, 0.0, 0.0, sky_sphere, label='SkyDome',
+                                       scale_x=0.5, scale_y=0.5, scale_z=0.5,
+                                       material=sky_mat)
+        if dome is not None:
+            set_actor_collision_profile(dome, 'NoCollision')
+            try:
+                comp = dome.get_component_by_class(unreal.StaticMeshComponent)
+                if comp is not None:
+                    comp.set_editor_property('cast_shadow', False)
+                    comp.set_editor_property('affect_dynamic_indirect_lighting', False)
+                    comp.set_mobility(unreal.ComponentMobility.MOVABLE)
+            except Exception as exc:
+                unreal.log_warning(f'skydome component tweak failed: {exc}')
+            unreal.log('Spawned HDRI skydome (is_sky equirect sphere, 500m radius, camera-follow)')
     spawn_collision_floor()
     city_count = 0
     for i, mesh in enumerate(assets.get('city_meshes', [])):
@@ -2070,6 +2261,16 @@ def build_level() -> None:
 
     kit = build_kit_materials()
 
+    # Real sky HDRI (Poly Haven) + Kenney particle sprites & sprite materials.
+    sky_cube, sky_equirect = ensure_sky_assets()
+    sky_dome_mesh = _load_or_import_real_glb('sky_dome', 'sky', 'static')
+    particle_tex = ensure_particle_textures()
+    fire_mat = create_sprite_material('M_FireSprite', particle_tex.get('fire_01'), additive=True)
+    smoke_mat = create_sprite_material('M_SmokeSprite', particle_tex.get('smoke_01'), additive=False)
+    sky_mat = create_sprite_material('M_SkyDome', None, sky=True, sky_texture=sky_equirect)
+    unreal.log(f'Sky & particle materials ready: fire={fire_mat is not None} smoke={smoke_mat is not None} '
+               f'sky={sky_mat is not None} particles={len(particle_tex)}')
+
     terrain_mesh = _import_fbx(FBX_MANIFEST['terrain'][0], '/Game/Terrain')
     apply_kit_materials(terrain_mesh, kit)
     features_mesh = _import_fbx(FBX_MANIFEST['terrain'][1], '/Game/Terrain')
@@ -2163,6 +2364,8 @@ def build_level() -> None:
         'skeletal': skeletal_assets,
         'real_trees': real_models['trees'],
         'real_props': real_models['props'],
+        'sky_material': sky_mat,
+        'sky_mesh': sky_dome_mesh,
     }, manifest)
     verify_world()
     unreal.EditorLevelLibrary.save_current_level()

@@ -1,5 +1,6 @@
 #include "DemonCar.h"
 #include "DemonAudio.h"
+#include "DemonEffects.h"
 #include "DemonCharacter.h"
 #include "Components/AudioComponent.h"
 #include "Camera/CameraComponent.h"
@@ -184,12 +185,14 @@ void ADemonCar::TakeHit(float Damage)
         State.Speed = 0.0f;
         Driver->TakeHit(45.0f);
         DemonAudio::PlayAt(this, TEXT("SW_HitFlesh"), GetActorLocation(), 0.8f, 0.6f, 5000.0f);
+        ADemonSpriteFX::SpawnWreckSmoke(GetWorld(), GetActorLocation());
         UE_LOG(LogTemp, Display, TEXT("DEMON CAR wrecked: %s"), *GetName());
         return;
     }
     bExploded = true;
     const FVector EL = GetActorLocation();
     DemonAudio::PlayAt(this, TEXT("SW_Explosion"), EL, 1.0f, 1.0f, 20000.0f);
+    ADemonSpriteFX::SpawnExplosion(GetWorld(), EL, 1.0f);
     UE_LOG(LogTemp, Display, TEXT("DEMON CAR exploded: %s at (%.0f, %.0f)"), *GetName(), EL.X, EL.Y);
     if (UWorld* W = GetWorld())
     {

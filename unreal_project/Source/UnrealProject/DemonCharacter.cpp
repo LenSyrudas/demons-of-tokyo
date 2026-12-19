@@ -1,5 +1,6 @@
 #include "DemonCharacter.h"
 #include "DemonAudio.h"
+#include "DemonEffects.h"
 #include "DemonCar.h"
 #include "DemonGameMode.h"
 #include "DemonGameState.h"
@@ -654,6 +655,13 @@ void ADemonCharacter::TryShoot()
     DemonAudio::Play(this, WeaponIndex == 1 ? TEXT("SW_ShotSmg") : TEXT("SW_ShotPistol"),
                      0.9f, FMath::FRandRange(0.94f, 1.05f));
     UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON shot ammo=%d/%d"), Weapon.Ammo, Weapon.Reserve);
+    if (Camera && GetWorld())
+    {
+        const FVector AimDir = Camera->GetForwardVector();
+        const FVector Muzzle = Camera->GetComponentLocation() + AimDir * 150.0f
+                               + Camera->GetRightVector() * 16.0f - FVector(0.0f, 0.0f, 14.0f);
+        ADemonSpriteFX::SpawnMuzzleFlash(GetWorld(), Muzzle, AimDir);
+    }
     // Gunfire makes nearby ordinary pedestrians panic and run (GTA crowd).
     if (UWorld* ShotWorld = GetWorld())
     {

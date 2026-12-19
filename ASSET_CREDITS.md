@@ -147,3 +147,42 @@ Models used (files in `models/real/props/`, engine `StaticMesh` assets under
 Changes: all mesh parts joined, transforms baked, base pivot kept at ground
 origin, plain GLB re-exported; spawned as static actors along the promenade
 (137 placements; street lamps replace the old box lamps).
+
+### Sky HDRI — Poly Haven `belfast_sunset_puresky` (CC0 1.0)
+
+Author: Greg Zaal / Poly Haven — https://polyhaven.com/a/belfast_sunset_puresky — CC0.
+Source file in `harpreetsahota/grand-theft-gpu-assets/polyhaven-hdris/`:
+`belfast_sunset_puresky_2k.hdr`.
+
+- `textures/real/sky/SkyHDRI.hdr` — original 2K equirect HDR; imported as
+  `TextureCube` `/Game/Sky/SkyHDRI` and used as the `SkyLight` cubemap source
+  (`SLS_SPECIFIED_CUBEMAP`, intensity 1.05) for real HDRI ambient lighting.
+- `textures/real/sky/T_SkyEquirect.jpg` — 2048×1024 JPG derived from the HDR
+  (ffmpeg HDR→SDR tonemap) for the visible skydome material
+  `/Game/Materials/M_SkyDome` (unlit, two-sided, is-sky, direct TextureSample).
+- `models/real/sky/sky_dome.glb` — lat-long UV sphere generated in Blender 5.1
+  for this project; imported as `/Game/Models/Sky/sky_dome`, spawned as
+  `SkyDome` (500 m radius, movable) and kept centred on the player camera in
+  `DemonGameMode::Tick` so the sunset sky is visible everywhere on the 21 km map.
+- `textures/real/sky/T_SkyEquirect.png` is kept as an intermediate raw HDR dump
+  only (the PNG import was unreliable in UE; JPG is the shipped texture).
+- Upstream attribution/licence: `models/real/licenses/hdris-ATTRIBUTION.md`,
+  `hdris-LICENSE-CC0.md`.
+
+### Particle sprites — Kenney Particle Pack 1.1 (CC0 1.0)
+
+Author: Kenney Vleugels (kenney.nl) — https://kenney.nl/assets/particle-pack — CC0.
+Source: `harpreetsahota/grand-theft-gpu-assets/kenney-media/particle-pack/`.
+
+33 sprites in `textures/particles/kenney/`: `fire_01..02`, `flame_01..06`,
+`smoke_01..10`, `spark_01..07`, `muzzle_01..05`, `scorch_01..03`;
+imported as `/Game/Particles/T_<stem>`. Licence text kept in
+`textures/particles/kenney/License.txt`; attribution under
+`models/real/licenses/particles-*`.
+
+Changes: palette PNGs re-saved as 8-bit RGBA PNG (alpha preserved) for reliable
+Unreal import. Used by `ADemonSpriteFX` (`DemonEffects.cpp`) with unlit sprite
+materials `/Game/Materials/M_FireSprite` (additive) and `M_SmokeSprite`
+(translucent, MID params `SpriteTex`/`Opacity`/`Tint`/`Boost`) for car
+explosions (flash/fireballs/smoke/sparks/ground scorch), wreck smoke and
+player muzzle flashes.
