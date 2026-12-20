@@ -93,6 +93,90 @@
           2.24
         ]
       }
+    },
+    "hero_torii": {
+      "file": "pipeline/art/export/hero_torii.fbx",
+      "object": "Hero_Torii",
+      "vertex_count": 816,
+      "triangle_count": 1464,
+      "materials": [
+        "m_concrete_dark",
+        "m_roof",
+        "m_accentred",
+        "m_neon_board",
+        "m_neon_amber",
+        "m_neon_cyan",
+        "m_neon_pink",
+        "m_lamp",
+        "m_accentyellow",
+        "m_metal"
+      ],
+      "bounds_m": {
+        "min": [
+          -0.62,
+          -6.2,
+          0.0
+        ],
+        "max": [
+          0.62,
+          6.2,
+          8.25
+        ]
+      }
+    },
+    "hero_gt": {
+      "file": "pipeline/art/export/hero_gt.fbx",
+      "object": "Hero_GT",
+      "vertex_count": 656,
+      "triangle_count": 1160,
+      "materials": [
+        "m_bodyred",
+        "m_glass",
+        "m_roof",
+        "m_accentyellow",
+        "m_tyre",
+        "m_metal",
+        "m_headlight",
+        "m_neon_cyan",
+        "m_neon_red"
+      ],
+      "bounds_m": {
+        "min": [
+          -2.42,
+          -1.07,
+          0.0
+        ],
+        "max": [
+          2.31,
+          1.07,
+          1.27
+        ]
+      }
+    },
+    "hero_neko": {
+      "file": "pipeline/art/export/hero_neko.fbx",
+      "object": "Hero_Neko",
+      "vertex_count": 1042,
+      "triangle_count": 1988,
+      "materials": [
+        "m_accentred",
+        "m_accentyellow",
+        "m_bodywhite",
+        "m_neon_amber",
+        "m_lamp"
+      ],
+      "bounds_m": {
+        "min": [
+          -0.34,
+          -0.31,
+          0.0
+        ],
+        "max": [
+          0.38,
+          0.36,
+          1.18
+        ]
+      }
     }
   }
 }

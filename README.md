@@ -22,11 +22,12 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Flagship Neo-Kyoto, day/night, cinematic cards & adaptive score (v1.8.0)** — 5-tier pagoda landmark, open-front enterable night-market shop with solid walls/counter, 4 food stalls with lanterns/awnings and a holographic billboard tower around the spawn promenade; 10-minute day/night cycle (golden hour → night → dawn → day) driving sun pitch/colour, skylight, fog and the sky-dome MID tint; cinematic letterbox mission briefing cards with dispatch subtitles; 26 ambient pedestrians in Neo-Kyoto; and an adaptive `SW_Combat` music layer that fades in during wanted/combat/boss fights.
 - **District interiors, radio variety, police dispatch & side-job cards (v1.9.0)** — one enterable open-front shop interior in every district plaza (solid walls/counter, shelves, neon sign, warm light); second radio station `SW_Radio2` alternating between cars; side-job start/complete briefing cards and `[FIXER]` subtitles; `[POLICE]` dispatch subtitles and escalated wanted response (4 units at wanted 3, 5 at wanted 4+); subtle NPC height variation.
 - **Bespoke art / animation / voice pipeline (v1.10.0)** - new `pipeline/` toolchain with one-command runner and 178-check verifier: a Blender 5.1 procedural hero-art author (`hero_pagoda` 8.6k tris with curved upturned roofs and lanterns, `hero_ramen_stall` with counter/noren/pots/menu board, `hero_vending` with lit products) imported into `/Game/Bespoke` and spawned in Neo-Kyoto; an analytic 80-bone additive animation compiler producing `Bespoke_Victory_Loop`, `Bespoke_Dance_Loop`, `Bespoke_Bow`, `Bespoke_Shopkeeper_Loop` and `Bespoke_Boss_Loop` in `demon_bespoke_anims.bin` (merged at runtime to 31 clips), used by a street dancer, a shopkeeper, bosses and the player's mission-pass victory pose; and an offline Windows SAPI voice-over pipeline with category DSP, 15 `VO_*` lines imported as SoundWaves and played with subtitles for mission-type dispatch briefings, mission pass, fixer start/pass, police wanted 1-5/lost and both radio station idents. See [pipeline/README.md](pipeline/README.md).
-- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.10.0 measures ~149 fps (zone 1) and ~223 fps (zone 5) at 1600×900 on the reference machine (v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
+- **Neon Neko collectibles, Kitsune GT, hero torii & expanded voice (v1.11.0)** - 16 save-backed Neon Neko lucky-cat statues (2 per district, bespoke `hero_neko` mesh) with radar gold blips, HUD `NEKO n/16` counter, +$250/+25 XP each, +$2,000/+500 XP full-set bonus, pickup banner, FX/audio and `VO_Collectible`/`VO_Collectible_All`; bespoke `hero_gt` "Kitsune GT" wedge sports car (lofted red chassis, glass cabin, wing, splitter, lights, wheels) replaces the first Neo-Kyoto car marker, ambient traffic and garage delivery car; bespoke `hero_torii` gates (curved kasagi, plaque, lanterns) replace all 8 box-built landmark torii; 8 new voice lines (boss dispatch, shop buy/deny, fast-travel arrival, collectibles, 2 radio DJ chatter lines) bring the VO set to 23, plus the pipeline now verifies 269 checks across 6 hero assets. Save version 8 adds `collectibles_found` with v7 migration.
+- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.11.0 measures ~263 fps (zone 1) and ~391 fps (zone 5) at 1600×900 on the reference machine (v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.10.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.10.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.11.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.11.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -66,8 +67,8 @@ Saves are written atomically with a previous-good `.bak` copy; if the primary is
 ## Save & settings hardening
 
 - Atomic save: serialize → write + verify `.tmp` → rotate a valid primary to `.bak` → replace primary.
-- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/master/music/SFX volume/difficulty/display mode/resolution/quality/FOV/brightness/colorblind/UI scale/weather/armor/vital rank/side-job count, validates/dedupes completed mission keys, sanitizes owned weapons/ammo/loadout and repairs missing/invalid/duplicate keyboard and gamepad bindings (save_version 7).
-- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo; v3 saves gain side-job counters with default 0; v4 saves gain default display options and key bindings; v5 saves gain default audio/accessibility options and gamepad bindings; v6 saves default to Rain weather.
+- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/master/music/SFX volume/difficulty/display mode/resolution/quality/FOV/brightness/colorblind/UI scale/weather/armor/vital rank/side-job count, validates/dedupes completed mission keys, sanitizes owned weapons/ammo/loadout and repairs missing/invalid/duplicate keyboard and gamepad bindings and filters/dedupes Neon Neko collectible keys (save_version 8).
+- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo; v3 saves gain side-job counters with default 0; v4 saves gain default display options and key bindings; v5 saves gain default audio/accessibility options and gamepad bindings; v6 saves default to Rain weather; v7 saves gain an empty `collectibles_found` collection.
 - If the primary is corrupt, the game loads `.bak`, logs the recovery and rebuilds the primary; if no valid backup exists it starts a fresh campaign with a warning.
 - Quit to Desktop saves first; if the save cannot be written the quit is cancelled and a `SAVE FAILED - QUIT CANCELLED` notice is shown.
 - Every successful Black Market purchase deducts cash once, applies immediately, captures the loadout and writes the hardened save.
@@ -89,7 +90,7 @@ Regenerate the bespoke art, animation and voice assets (optional; outputs are co
 
 ```bash
 python pipeline/run_pipeline.py            # art (Blender 5.1) -> anim -> voice -> verify
-python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=178 ...
+python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=269 art=6 ... voice_lines=23
 ```
 
 See [pipeline/README.md](pipeline/README.md) for the stage details, asset catalogue and how to add hero meshes, clips and voice lines.
@@ -112,7 +113,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.10.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.11.0.zip` for distribution.
 
 ## Verification
 

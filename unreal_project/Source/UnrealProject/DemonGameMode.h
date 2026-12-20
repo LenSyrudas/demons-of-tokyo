@@ -75,7 +75,14 @@ protected:
     int32 LastWantedAnnounced = 0;
     int32 LastRadioStation = -1;
     float RadioCaptionTimer = 0.0f;
+    float RadioDJTimer = 0.0f;
+    int32 RadioDJIndex = 0;
     float WantedDecayTimer = 0.0f;
+    /** Runtime Neon Neko collectible actors/locations/keys (2 per district). */
+    UPROPERTY()
+    TArray<TObjectPtr<AActor>> CollectibleActors;
+    TArray<FVector> CollectibleLocations;
+    TArray<FString> CollectibleKeys;
     TArray<FPendingRespawn> PendingRespawns;
     UPROPERTY()
     TObjectPtr<class ADemonCar> FirstCar;
@@ -210,6 +217,8 @@ protected:
     void FailSideJob(const TCHAR* Reason);
     /** Play the mission-type-appropriate recorded dispatch briefing line. */
     void PlayMissionDispatchVoice(const FString& MissionType);
+    /** Animate and collect Neon Neko statues near the player. */
+    void UpdateCollectibles(class APawn* Player, class ADemonGameState* GS, float Dt);
     void CleanupSideJobNpcs();
     FVector2D SideJobClamp(const FVector2D& P) const;
     class ADemonNPC* SpawnSideJobNpc(int32 Chapter, const FString& Arch, const FVector2D& Pos);

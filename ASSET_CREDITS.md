@@ -240,8 +240,9 @@ project itself:
 
 - **Hero art** (`pipeline/art/blender_bespoke_assets.py` -> `pipeline/art/export/*.fbx`,
   imported to `/Game/Bespoke/`): `hero_pagoda` (8,588 tris), `hero_ramen_stall`
-  (2,984 tris), `hero_vending` (600 tris). Procedurally modelled in Blender 5.1;
-  materials are the project's existing kit PBR/emissive materials.
+  (2,984 tris), `hero_vending` (600 tris), `hero_torii` (1,464 tris),
+  `hero_gt` (1,160 tris) and `hero_neko` (1,988 tris). Procedurally modelled in
+  Blender 5.1; materials are the project's existing kit PBR/emissive materials.
 - **Bespoke animation clips** (`pipeline/animation/compile_bespoke_anims.py` ->
   `unreal_project/Content/Anim/demon_bespoke_anims.bin`):
   `Bespoke_Victory_Loop`, `Bespoke_Dance_Loop`, `Bespoke_Bow`,
@@ -249,8 +250,9 @@ project itself:
   performances layered on the CC0 Quaternius UAL base clips listed above; the
   upstream UAL licence/attribution files remain applicable to the underlying
   base motion.
-- **Voice-over lines** (`pipeline/voice/generate_voice.py` ->
-  `audio/voice/VO_*.wav`): original script and DSP processing rendered offline
+- **Voice-over lines** (`pipeline/voice/generate_voice.py` -> 23 `VO_*` lines in
+  `audio/voice/VO_*.wav`, including v1.11.0 boss dispatch, shop, travel,
+  collectible and radio DJ chatter lines): original script and DSP processing rendered offline
   with the locally installed Windows SAPI desktop voices (Microsoft David
   Desktop / Microsoft Zira Desktop) through `System.Speech`. No third-party
   voice recordings or cloud TTS services are used. See

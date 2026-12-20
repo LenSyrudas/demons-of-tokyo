@@ -19,6 +19,8 @@ public:
     FVector2D ActiveMarkerWorld = FVector2D(0.0f, 0.0f);
     TArray<FVector2D> MinimapMarkers;
     TArray<FVector2D> ActiveCheckpoints;
+    /** Uncollected Neon Neko statues (radar gold blips). */
+    TArray<FVector2D> CollectibleMarkers;
 
     /** Runtime overlay for the active repeatable side job. */
     FString SideJobText;

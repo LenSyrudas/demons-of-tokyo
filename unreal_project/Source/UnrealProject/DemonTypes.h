@@ -767,6 +767,43 @@ namespace DemonDisplay
     }
 }
 
+/** Neon Neko collectibles: two lucky-cat statues per district (16 total). */
+namespace DemonCollectible
+{
+    inline constexpr int32 Zones = 8;
+    inline constexpr int32 PerZone = 2;
+    inline constexpr int32 Count = Zones * PerZone;
+    inline constexpr int32 RewardMoney = 250;
+    inline constexpr int32 RewardXP = 25;
+    inline constexpr int32 CompleteBonusMoney = 2000;
+    inline constexpr int32 CompleteBonusXP = 500;
+
+    inline FString KeyFor(int32 Zone, int32 Index)
+    {
+        return FString::Printf(TEXT("%d.%d"), Zone, Index);
+    }
+
+    /** Deterministic world offset (cm) from a district centre for a collectible. */
+    inline FVector2D OffsetCm(int32 Zone, int32 Index)
+    {
+        // Slightly different spots per district so the two statues do not sit
+        // on top of the fountain, statue, flagship shop or pagoda.
+        static const FVector2D Offsets[Zones][PerZone] = {
+            {FVector2D(-7600.0f, -5600.0f), FVector2D(9200.0f, 6800.0f)},
+            {FVector2D(-9000.0f, 7200.0f), FVector2D(8600.0f, -6200.0f)},
+            {FVector2D(-8200.0f, -7000.0f), FVector2D(9400.0f, 5200.0f)},
+            {FVector2D(-6800.0f, 6400.0f), FVector2D(7600.0f, -7600.0f)},
+            {FVector2D(-9400.0f, 5000.0f), FVector2D(7200.0f, 7400.0f)},
+            {FVector2D(-7200.0f, -6800.0f), FVector2D(8800.0f, 5400.0f)},
+            {FVector2D(-8600.0f, 6200.0f), FVector2D(9600.0f, -5800.0f)},
+            {FVector2D(-7800.0f, 7000.0f), FVector2D(8400.0f, -7000.0f)},
+        };
+        const int32 Z = FMath::Clamp(Zone - 1, 0, Zones - 1);
+        const int32 I = FMath::Clamp(Index, 0, PerZone - 1);
+        return Offsets[Z][I];
+    }
+}
+
 /** Chapter / mission campaign state loaded from Content/Data/chapters.json
  *  (written by unreal/chapter_system_unreal.py) with an embedded fallback. */
 struct FDemonCampaign
@@ -812,6 +849,7 @@ struct FDemonCampaign
     bool bOwnsGarage = false;                  // unlocks vehicle delivery
     float SavedArmor = 50.0f;                  // armor restored on load
     int32 SideJobsCompleted = 0;               // lifetime count of finished side activities
+    TArray<FString> CollectiblesFound;          // Neon Neko keys "zone.index" collected
 
     void LoadChapters()
     {
@@ -1092,6 +1130,7 @@ inline void ResetDemonCampaignToDefaults(FDemonCampaign& C)
     C.bOwnsGarage = false;
     C.SavedArmor = 50.0f;
     C.SideJobsCompleted = 0;
+    C.CollectiblesFound.Reset();
     C.bLoaded = true;
 }
 
@@ -1839,7 +1878,7 @@ inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, floa
 }
 
 /** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
-inline constexpr int32 DemonSaveVersion = 7;
+inline constexpr int32 DemonSaveVersion = 8;
 
 inline FString DemonSaveBackupPath(const FString& Path)
 {
@@ -1948,6 +1987,30 @@ inline void SanitizeDemonCampaign(FDemonCampaign& C)
         }
     }
     C.CompletedMissions = MoveTemp(Clean);
+
+    // Neon Neko collectibles: keep only known "zone.index" keys, deduped.
+    {
+        TSet<FString> ValidNeko;
+        for (int32 Zone = 1; Zone <= DemonCollectible::Zones; ++Zone)
+        {
+            for (int32 Idx = 0; Idx < DemonCollectible::PerZone; ++Idx)
+            {
+                ValidNeko.Add(DemonCollectible::KeyFor(Zone, Idx));
+            }
+        }
+        TSet<FString> SeenNeko;
+        TArray<FString> CleanNeko;
+        for (FString Key : C.CollectiblesFound)
+        {
+            Key.TrimStartAndEndInline();
+            if (ValidNeko.Contains(Key) && !SeenNeko.Contains(Key))
+            {
+                SeenNeko.Add(Key);
+                CleanNeko.Add(Key);
+            }
+        }
+        C.CollectiblesFound = MoveTemp(CleanNeko);
+    }
 }
 
 inline FString SerializeDemonSave(const FDemonCampaign& C)
@@ -2014,6 +2077,12 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
     Obj->SetBoolField(TEXT("owns_garage"), C.bOwnsGarage);
     Obj->SetNumberField(TEXT("saved_armor"), C.SavedArmor);
     Obj->SetNumberField(TEXT("side_jobs_completed"), C.SideJobsCompleted);
+    TArray<TSharedPtr<FJsonValue>> NekoArr;
+    for (const FString& Key : C.CollectiblesFound)
+    {
+        NekoArr.Add(MakeShared<FJsonValueString>(Key));
+    }
+    Obj->SetArrayField(TEXT("collectibles_found"), NekoArr);
     TArray<TSharedPtr<FJsonValue>> Arr;
     for (const FString& Key : C.CompletedMissions)
     {
@@ -2213,6 +2282,24 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
         }
     }
 
+    const TArray<TSharedPtr<FJsonValue>>* NekoField = nullptr;
+    if (Obj->TryGetArrayField(TEXT("collectibles_found"), NekoField) && NekoField)
+    {
+        C.CollectiblesFound.Reset();
+        int32 AddedNeko = 0;
+        for (const TSharedPtr<FJsonValue>& V : *NekoField)
+        {
+            FString Key;
+            if (V.IsValid() && V->TryGetString(Key))
+            {
+                C.CollectiblesFound.Add(Key);
+                if (++AddedNeko >= 64)
+                {
+                    break;
+                }
+            }
+        }
+    }
     const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
     if (Obj->TryGetArrayField(TEXT("completed_missions"), Arr) && Arr)
     {

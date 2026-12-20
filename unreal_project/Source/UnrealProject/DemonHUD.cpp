@@ -169,10 +169,12 @@ void ADemonHUD::DrawHUD()
          FLinearColor(0.75f, 0.85f, 1.0f, 1.0f), false, true);
     Text(W - 36.0f, 82.0f, FString::Printf(TEXT("SIDE JOBS %d"), C.SideJobsCompleted),
          FLinearColor(0.72f, 0.72f, 0.78f, 0.9f), false, true);
+    Text(W - 36.0f, 108.0f, FString::Printf(TEXT("NEKO %d/%d"), C.CollectiblesFound.Num(), DemonCollectible::Count),
+         FLinearColor(1.0f, 0.78f, 0.22f, 0.95f), false, true);
     for (int32 i = 0; i < 5; ++i)
     {
         const float SX = W - 48.0f - (float)(4 - i) * 34.0f;
-        const float SY = 108.0f;
+        const float SY = 134.0f;
         if (i < C.WantedLevel)
         {
             DrawStar(Canvas, SX, SY, 14.0f, FLinearColor(1.0f, 0.84f, 0.12f, 0.98f));
@@ -256,6 +258,16 @@ void ADemonHUD::DrawHUD()
         }
     };
 
+    // Uncollected Neon Neko statues: gold blips inside radar range.
+    for (const FVector2D& Nk : GS->CollectibleMarkers)
+    {
+        FVector2D P;
+        if (RadarPoint(Nk, false, P))
+        {
+            DrawRect(FLinearColor(0.04f, 0.03f, 0.0f, 0.9f), P.X - 4.5f, P.Y - 4.5f, 9.0f, 9.0f);
+            DrawRect(FLinearColor(1.0f, 0.78f, 0.12f, 1.0f), P.X - 3.0f, P.Y - 3.0f, 6.0f, 6.0f);
+        }
+    }
     // Other mission markers: only ones actually near (the rest are other districts).
     for (const FVector2D& Mk : GS->MinimapMarkers)
     {

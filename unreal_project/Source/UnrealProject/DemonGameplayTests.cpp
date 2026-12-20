@@ -178,7 +178,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
     {
         FDemonCampaign C;
         C.LoadChapters();
-        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"music_volume\":-2,\"sfx_volume\":9,\"difficulty\":9,\"invert_y\":true,\"toggle_aim\":true,\"show_hints\":false,\"subtitles\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"brightness\":99,\"colorblind_mode\":99,\"ui_scale\":99,\"weather_mode\":99,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"gamepad_bindings\":[\"Gamepad_FaceButton_Bottom\",\"NotAKey\",\"Gamepad_FaceButton_Bottom\"],\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
+        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"music_volume\":-2,\"sfx_volume\":9,\"difficulty\":9,\"invert_y\":true,\"toggle_aim\":true,\"show_hints\":false,\"subtitles\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"brightness\":99,\"colorblind_mode\":99,\"ui_scale\":99,\"weather_mode\":99,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"gamepad_bindings\":[\"Gamepad_FaceButton_Bottom\",\"NotAKey\",\"Gamepad_FaceButton_Bottom\"],\"collectibles_found\":[\"1.0\",\"1.0\",\"99.9\",\"bad\",\"2.1\"],\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
         TestTrue(TEXT("dirty save still parses"), ApplyDemonSave(Dirty, C));
         TestEqual(TEXT("dirty: negative money clamped"), C.Money, 0);
         TestEqual(TEXT("dirty: negative xp clamped"), C.XP, 0);
@@ -201,6 +201,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("dirty: colorblind mode clamped"), C.ColorblindMode, 3);
         TestTrue(TEXT("dirty: ui scale clamped"), FMath::IsNearlyEqual(C.UIScale, 1.3f, 0.001f));
         TestEqual(TEXT("dirty: weather mode clamped"), C.WeatherMode, 1);
+        TestTrue(TEXT("dirty: collectibles filtered/deduped"), C.CollectiblesFound.Num() == 2 && C.CollectiblesFound.Contains(TEXT("1.0")) && C.CollectiblesFound.Contains(TEXT("2.1")));
         {
             TSet<FKey> UniqueKeys;
             bool bAllBindable = true;
@@ -280,6 +281,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         C.bOwnsGarage = true;
         C.SavedArmor = 70.0f;
         C.SideJobsCompleted = 7;
+        C.CollectiblesFound = {TEXT("1.0"), TEXT("3.1"), TEXT("8.0")};
         TestTrue(TEXT("progression save writes"), SaveDemonToFile(Path, C));
         FDemonCampaign L;
         L.LoadChapters();
@@ -293,6 +295,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("progression: garage restored"), L.bOwnsGarage);
         TestTrue(TEXT("progression: armor restored"), FMath::IsNearlyEqual(L.SavedArmor, 70.0f, 0.01f));
         TestEqual(TEXT("progression: side jobs completed restored"), L.SideJobsCompleted, 7);
+        TestTrue(TEXT("progression: collectibles restored"), L.CollectiblesFound.Num() == 3 && L.CollectiblesFound.Contains(TEXT("1.0")) && L.CollectiblesFound.Contains(TEXT("3.1")) && L.CollectiblesFound.Contains(TEXT("8.0")));
         FM.DeleteDirectory(*Dir, false, true);
     }
     // Atomic save, backup rotation, corrupt-primary fallback and non-clobber.

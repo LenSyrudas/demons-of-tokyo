@@ -194,6 +194,75 @@ def roof_shell(parts, top_x, top_y, eave_x, eave_y, z_top, z_eave, lift, thickne
     return ob
 
 
+def closed_loft(name, stations, mat_key, ring_fn, parts):
+    """Closed lofted mesh along +X.  `stations` is a list of (x, ...) tuples
+    passed to ring_fn(station) -> list of (y, z) points (same count per ring)."""
+    verts = []
+    faces = []
+    rings = []
+    for st in stations:
+        ring = []
+        for (y, z) in ring_fn(st):
+            ring.append(len(verts))
+            verts.append((st[0], y, z))
+        rings.append(ring)
+    n = len(rings[0])
+    for i in range(len(rings) - 1):
+        a, b = rings[i], rings[i + 1]
+        for j in range(n):
+            j2 = (j + 1) % n
+            faces.append((a[j], a[j2], b[j2], b[j]))
+    faces.append(tuple(reversed(rings[0])))
+    faces.append(tuple(rings[-1]))
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+    ob = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(ob)
+    _paint(ob, mat_key)
+    parts.append(ob)
+    return ob
+
+
+def curved_beam(name, y_half, z_base, x_half, thickness, end_lift, mat_key, parts, seg=16):
+    """Curved torii kasagi: a rectangular beam along Y whose ends sweep up."""
+    verts = []
+    faces = []
+    for i in range(seg + 1):
+        y = -y_half + (2.0 * y_half) * (i / float(seg))
+        lift = end_lift * (abs(y) / y_half) ** 3
+        zc = z_base + lift
+        for dx, dz in ((-x_half, -thickness * 0.5), (x_half, -thickness * 0.5),
+                       (x_half, thickness * 0.5), (-x_half, thickness * 0.5)):
+            verts.append((dx, y, zc + dz))
+    for i in range(seg):
+        a = i * 4
+        b = (i + 1) * 4
+        for j in range(4):
+            j2 = (j + 1) % 4
+            faces.append((a + j, a + j2, b + j2, b + j))
+    faces.append((0, 1, 2, 3))
+    faces.append((seg * 4 + 3, seg * 4 + 2, seg * 4 + 1, seg * 4))
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(mesh)
+    bm.free()
+    ob = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(ob)
+    _paint(ob, mat_key)
+    parts.append(ob)
+    return ob
+
+
 def join_parts(parts, name):
     bpy.ops.object.select_all(action='DESELECT')
     for ob in parts:
@@ -483,10 +552,183 @@ def build_vending():
     return join_parts(parts, 'Hero_Vending')
 
 
+# ---------------------------------------------------------------------------
+# hero_torii
+# ---------------------------------------------------------------------------
+def build_torii():
+    """Vermilion torii gate straddling the road: pillars on stone footings,
+    nuki tie beam, shimaki + curved kasagi with upturned ends, centre plaque
+    with neon trim and two hanging shrine lanterns.  Spans 12.4 m across Y."""
+    parts = []
+    pillar_y = 3.9
+    for side in (-1.0, 1.0):
+        py = side * pillar_y
+        cyl(parts, (0, py, 0.30), 0.62, 0.60, 'm_concrete_dark', verts=16, name='footing')
+        cyl(parts, (0, py, 0.78), 0.44, 0.52, 'm_roof', verts=16, name='pillar_foot')
+        cyl(parts, (0, py, 3.75), 0.35, 6.45, 'm_accentred', verts=16, name='pillar')
+        # Dark joint rings at tie-beam height.
+        cyl(parts, (0, py, 5.55), 0.41, 0.14, 'm_roof', verts=16, name='pillar_ring')
+        cyl(parts, (0, py, 6.82), 0.41, 0.16, 'm_roof', verts=16, name='pillar_ring')
+    # Nuki tie beam + wedges.
+    box(parts, (0, 0, 5.55), (0.44, 9.7, 0.44), 'm_accentred', name='nuki')
+    for side in (-1.0, 1.0):
+        for off in (-0.62, 0.62):
+            box(parts, (0, side * pillar_y + off, 5.55), (0.50, 0.16, 0.56), 'm_roof', name='nuki_wedge')
+    # Shimaki (vermilion under-beam) + curved dark kasagi + top cap.
+    box(parts, (0, 0, 6.90), (0.58, 10.6, 0.30), 'm_accentred', name='shimaki')
+    curved_beam('kasagi', 6.2, 7.38, 0.48, 0.34, 0.62, 'm_roof', parts, seg=18)
+    curved_beam('kasagi_cap', 6.05, 7.58, 0.55, 0.10, 0.62, 'm_accentred', parts, seg=18)
+    # Centre plaque on both faces with neon frame.
+    for sx in (-1.0, 1.0):
+        x = sx * 0.36
+        box(parts, (x, 0, 6.15), (0.10, 1.02, 0.82), 'm_neon_board', name='plaque')
+        box(parts, (x + sx * 0.055, 0, 6.54), (0.035, 0.90, 0.07), 'm_neon_amber', name='plaque_neon')
+        box(parts, (x + sx * 0.055, 0, 5.76), (0.035, 0.90, 0.07), 'm_neon_amber', name='plaque_neon')
+        for sy in (-1.0, 1.0):
+            box(parts, (x + sx * 0.055, sy * 0.43, 6.15), (0.035, 0.07, 0.72), 'm_neon_amber', name='plaque_neon')
+        box(parts, (x + sx * 0.06, 0, 6.15), (0.04, 0.34, 0.10), 'm_neon_cyan', name='plaque_glyph')
+        box(parts, (x + sx * 0.06, 0, 6.36), (0.04, 0.24, 0.08), 'm_neon_pink', name='plaque_glyph')
+    # Two hanging shrine lanterns with chains and tassels.
+    for side in (-1.0, 1.0):
+        ly = side * 2.05
+        cyl(parts, (0, ly, 4.98), 0.24, 0.58, 'm_lamp', verts=12, name='lantern')
+        cyl(parts, (0, ly, 5.30), 0.15, 0.09, 'm_roof', verts=12, name='lantern_cap')
+        cyl(parts, (0, ly, 4.66), 0.15, 0.09, 'm_roof', verts=12, name='lantern_cap')
+        cyl(parts, (0, ly, 4.50), 0.04, 0.24, 'm_accentyellow', verts=6, name='tassel')
+        box(parts, (0, ly, 5.55), (0.05, 0.05, 0.52), 'm_metal', name='chain')
+    return join_parts(parts, 'Hero_Torii')
+
+
+# ---------------------------------------------------------------------------
+# hero_gt
+# ---------------------------------------------------------------------------
+def _car_body_ring(st):
+    _x, w, zb, zt = st
+    return [
+        (-w * 0.78, zb), (w * 0.78, zb),
+        (w, zb + 0.14), (w * 0.95, zt - 0.12),
+        (w * 0.62, zt), (-w * 0.62, zt),
+        (-w * 0.95, zt - 0.12), (-w, zb + 0.14),
+    ]
+
+
+def _car_cabin_ring(st):
+    _x, w, zb, zt = st
+    return [
+        (-w * 0.86, zb), (w * 0.86, zb),
+        (w, zb + 0.06), (w * 0.86, zt - 0.05),
+        (w * 0.58, zt), (-w * 0.58, zt),
+        (-w * 0.86, zt - 0.05), (-w, zb + 0.06),
+    ]
+
+
+def build_gt():
+    """Bespoke wedge sports car ('Kitsune GT'): 4.6 m long, 1.95 m wide,
+    +X is forward, wheel bottoms at z=0.  Body-coloured lofted chassis,
+    dark glass cabin, spoiler, splitter, diffuser, lights, exhausts, wheels."""
+    parts = []
+    # Lower chassis loft.
+    body_stations = [
+        (-2.30, 0.78, 0.34, 0.78),
+        (-2.05, 0.94, 0.30, 0.88),
+        (-1.20, 0.98, 0.28, 0.90),
+        (-0.40, 0.96, 0.28, 0.84),
+        (0.45, 0.95, 0.28, 0.78),
+        (1.35, 0.93, 0.28, 0.72),
+        (2.05, 0.82, 0.30, 0.62),
+        (2.30, 0.66, 0.34, 0.52),
+    ]
+    closed_loft('chassis', body_stations, 'm_bodyred', _car_body_ring, parts)
+    # Glass cabin loft + body-coloured roof strip.
+    cabin_stations = [
+        (-1.28, 0.66, 0.80, 0.90),
+        (-0.96, 0.76, 0.80, 1.10),
+        (-0.25, 0.78, 0.80, 1.24),
+        (0.20, 0.76, 0.80, 1.22),
+        (0.72, 0.66, 0.80, 0.88),
+    ]
+    closed_loft('cabin', cabin_stations, 'm_glass', _car_cabin_ring, parts)
+    box(parts, (-0.22, 0, 1.245), (1.02, 0.86, 0.055), 'm_bodyred', name='roof')
+    # Underbody shadow block + side skirts.
+    box(parts, (0, 0, 0.24), (4.1, 1.66, 0.10), 'm_roof', name='underbody')
+    for sy in (-1.0, 1.0):
+        box(parts, (0.0, sy * 0.98, 0.33), (2.75, 0.08, 0.12), 'm_roof', name='side_skirt')
+        box(parts, (0.1, sy * 0.985, 0.56), (2.9, 0.025, 0.07), 'm_accentyellow', name='side_stripe')
+    # Wheels (cylinder axis along Y) + rims + gold hubs.
+    for wx in (-1.42, 1.42):
+        for wy in (-0.88, 0.88):
+            cyl(parts, (wx, wy, 0.34), 0.34, 0.26, 'm_tyre', verts=18, rot=(math.pi / 2, 0, 0), name='tyre')
+            cyl(parts, (wx, wy, 0.34), 0.20, 0.275, 'm_metal', verts=14, rot=(math.pi / 2, 0, 0), name='rim')
+            cyl(parts, (wx, wy, 0.34), 0.07, 0.29, 'm_accentyellow', verts=10, rot=(math.pi / 2, 0, 0), name='hub')
+    # Headlights + DRL strips at the nose.
+    for sy in (-1.0, 1.0):
+        box(parts, (2.255, sy * 0.48, 0.55), (0.07, 0.34, 0.10), 'm_headlight', name='headlight')
+        box(parts, (2.29, sy * 0.48, 0.44), (0.04, 0.26, 0.035), 'm_neon_cyan', name='drl')
+    # Full-width red tail light bar + twin exhausts + diffuser.
+    box(parts, (-2.315, 0, 0.72), (0.055, 1.42, 0.085), 'm_neon_red', name='tail_bar')
+    for sy in (-1.0, 1.0):
+        box(parts, (-2.30, sy * 0.56, 0.60), (0.06, 0.28, 0.12), 'm_neon_red', name='tail_lamp')
+        cyl(parts, (-2.34, sy * 0.34, 0.35), 0.065, 0.16, 'm_metal', verts=10, rot=(0, math.pi / 2, 0), name='exhaust')
+    box(parts, (-2.12, 0, 0.27), (0.34, 1.62, 0.06), 'm_roof', name='diffuser')
+    box(parts, (2.14, 0, 0.25), (0.32, 1.70, 0.055), 'm_roof', name='splitter')
+    # Rear wing on two posts with end plates.
+    for sy in (-0.52, 0.52):
+        box(parts, (-2.02, sy, 0.97), (0.09, 0.08, 0.30), 'm_roof', name='wing_post')
+    box(parts, (-2.10, 0, 1.13), (0.36, 1.78, 0.065), 'm_roof', name='wing')
+    for sy in (-1.0, 1.0):
+        box(parts, (-2.10, sy * 0.90, 1.08), (0.42, 0.05, 0.20), 'm_bodyred', name='wing_endplate')
+    # Mirrors.
+    for sy in (-1.0, 1.0):
+        box(parts, (0.58, sy * 1.01, 0.91), (0.16, 0.12, 0.07), 'm_bodyred', name='mirror')
+    return join_parts(parts, 'Hero_GT')
+
+
+# ---------------------------------------------------------------------------
+# hero_neko (collectible maneki-neko lucky cat statue, ~1.1 m tall)
+# ---------------------------------------------------------------------------
+def build_neko():
+    parts = []
+    # Pedestal.
+    cyl(parts, (0, 0, 0.06), 0.30, 0.12, 'm_accentred', verts=16, name='pedestal')
+    cyl(parts, (0, 0, 0.135), 0.26, 0.035, 'm_accentyellow', verts=16, name='pedestal_trim')
+    # Body + head (front is -Y).
+    sphere(parts, (0, 0.02, 0.48), 0.25, 'm_bodywhite', segs=14, rings=10, scale=(0.95, 1.0, 1.28), name='body')
+    sphere(parts, (0, -0.02, 0.88), 0.21, 'm_bodywhite', segs=14, rings=10, scale=(1.12, 1.0, 0.95), name='head')
+    # Ears (cones pointing up) + inner ear accents.
+    for sx in (-1.0, 1.0):
+        cone(parts, (sx * 0.14, -0.02, 1.06), 0.095, 0.012, 0.18, 'm_bodywhite', verts=10, name='ear')
+        cone(parts, (sx * 0.14, -0.075, 1.055), 0.055, 0.008, 0.11, 'm_accentred', verts=8, name='ear_inner')
+    # Eyes, nose, cheeks.
+    for sx in (-1.0, 1.0):
+        sphere(parts, (sx * 0.08, -0.205, 0.92), 0.030, 'm_neon_amber', segs=8, rings=6, name='eye')
+        sphere(parts, (sx * 0.145, -0.16, 0.85), 0.036, 'm_accentred', segs=8, rings=6, scale=(1.0, 0.5, 1.0), name='cheek')
+    sphere(parts, (0, -0.225, 0.865), 0.020, 'm_accentred', segs=8, rings=6, name='nose')
+    # Red collar + gold bell.
+    cyl(parts, (0, 0.0, 0.745), 0.175, 0.055, 'm_accentred', verts=16, name='collar')
+    sphere(parts, (0, -0.19, 0.72), 0.045, 'm_accentyellow', segs=10, rings=6, name='bell')
+    # Raised right paw (maneki-neko beckoning) with red cuff.
+    cyl(parts, (0.29, -0.05, 0.88), 0.072, 0.34, 'm_bodywhite', verts=12, name='raised_arm')
+    cyl(parts, (0.29, -0.05, 0.99), 0.088, 0.055, 'm_accentred', verts=12, name='cuff')
+    sphere(parts, (0.29, -0.05, 1.085), 0.095, 'm_bodywhite', segs=12, rings=8, name='raised_paw')
+    # Left paw resting on the coin.
+    sphere(parts, (-0.25, -0.12, 0.60), 0.085, 'm_bodywhite', segs=12, rings=8, name='left_paw')
+    # Gold koban coin with glowing emblem.
+    cyl(parts, (0, -0.255, 0.56), 0.145, 0.045, 'm_accentyellow', verts=16, rot=(math.pi / 2, 0, 0), name='coin')
+    cyl(parts, (0, -0.283, 0.56), 0.075, 0.025, 'm_lamp', verts=12, rot=(math.pi / 2, 0, 0), name='coin_glow')
+    box(parts, (0, -0.30, 0.56), (0.05, 0.02, 0.10), 'm_accentred', name='coin_mark')
+    # Tail curled behind.
+    cyl(parts, (-0.20, 0.20, 0.46), 0.06, 0.30, 'm_bodywhite', verts=10, rot=(0.5, 0.3, 0), name='tail')
+    sphere(parts, (-0.27, 0.29, 0.60), 0.07, 'm_bodywhite', segs=10, rings=6, name='tail_tip')
+    return join_parts(parts, 'Hero_Neko')
+
+
 ASSETS = (
     ('hero_pagoda', 'Hero_Pagoda', build_pagoda),
     ('hero_ramen_stall', 'Hero_RamenStall', build_ramen_stall),
     ('hero_vending', 'Hero_Vending', build_vending),
+    ('hero_torii', 'Hero_Torii', build_torii),
+    ('hero_gt', 'Hero_GT', build_gt),
+    ('hero_neko', 'Hero_Neko', build_neko),
 )
 
 

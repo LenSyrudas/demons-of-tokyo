@@ -133,6 +133,62 @@
       "text": "Kitsune Wave, ninety eight point seven. Synthwave, all night long.",
       "subtitle": "[RADIO] KITSUNE WAVE 98.7 - SYNTHWAVE",
       "seconds": 5.0
+    },
+    {
+      "id": "VO_Dispatch_Boss",
+      "speaker": "dispatch",
+      "text": "This is the one. Target is a heavy. Do not hold back.",
+      "subtitle": "[DISPATCH] Target is a heavy. Do not hold back.",
+      "seconds": 4.2
+    },
+    {
+      "id": "VO_Collectible",
+      "speaker": "fixer",
+      "text": "Lucky cat secured. Nice find.",
+      "subtitle": "[NEKO] Lucky cat recovered.",
+      "seconds": 3.2
+    },
+    {
+      "id": "VO_Collectible_All",
+      "speaker": "fixer",
+      "text": "All sixteen lucky cats. Now that's how you clean up a city.",
+      "subtitle": "[NEKO] All sixteen lucky cats found!",
+      "seconds": 5.0
+    },
+    {
+      "id": "VO_Shop_Buy",
+      "speaker": "fixer",
+      "text": "Pleasure doing business.",
+      "subtitle": "[FIXER] Pleasure doing business.",
+      "seconds": 2.6
+    },
+    {
+      "id": "VO_Shop_Deny",
+      "speaker": "fixer",
+      "text": "Come back when you've got the cash.",
+      "subtitle": "[FIXER] Not enough cash.",
+      "seconds": 3.2
+    },
+    {
+      "id": "VO_Travel_Arrive",
+      "speaker": "dispatch",
+      "text": "Transit complete. Welcome to the district.",
+      "subtitle": "[DISPATCH] Transit complete.",
+      "seconds": 3.6
+    },
+    {
+      "id": "VO_Radio_DJ1",
+      "speaker": "radio0",
+      "text": "Traffic is heavy on the promenade tonight. Keep your headlights on, Neo-Kyoto.",
+      "subtitle": "[RADIO] DJ: Traffic is heavy on the promenade tonight.",
+      "seconds": 5.5
+    },
+    {
+      "id": "VO_Radio_DJ2",
+      "speaker": "radio1",
+      "text": "Another night in the neon district. Stay sharp out there.",
+      "subtitle": "[RADIO] DJ: Another night in the neon district. Stay sharp.",
+      "seconds": 4.5
     }
   ]
 }

@@ -168,6 +168,94 @@
       "subtitle": "[RADIO] KITSUNE WAVE 98.7 - SYNTHWAVE",
       "seconds": 4.835,
       "file": "audio/voice/VO_Radio_Station1.wav"
+    },
+    {
+      "id": "VO_Dispatch_Boss",
+      "speaker": "dispatch",
+      "category": "dispatch",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "text": "This is the one. Target is a heavy. Do not hold back.",
+      "subtitle": "[DISPATCH] Target is a heavy. Do not hold back.",
+      "seconds": 4.045,
+      "file": "audio/voice/VO_Dispatch_Boss.wav"
+    },
+    {
+      "id": "VO_Collectible",
+      "speaker": "fixer",
+      "category": "clean",
+      "voice": "Microsoft David Desktop",
+      "rate": 0,
+      "text": "Lucky cat secured. Nice find.",
+      "subtitle": "[NEKO] Lucky cat recovered.",
+      "seconds": 2.77,
+      "file": "audio/voice/VO_Collectible.wav"
+    },
+    {
+      "id": "VO_Collectible_All",
+      "speaker": "fixer",
+      "category": "clean",
+      "voice": "Microsoft David Desktop",
+      "rate": 0,
+      "text": "All sixteen lucky cats. Now that's how you clean up a city.",
+      "subtitle": "[NEKO] All sixteen lucky cats found!",
+      "seconds": 4.196,
+      "file": "audio/voice/VO_Collectible_All.wav"
+    },
+    {
+      "id": "VO_Shop_Buy",
+      "speaker": "fixer",
+      "category": "clean",
+      "voice": "Microsoft David Desktop",
+      "rate": 0,
+      "text": "Pleasure doing business.",
+      "subtitle": "[FIXER] Pleasure doing business.",
+      "seconds": 1.303,
+      "file": "audio/voice/VO_Shop_Buy.wav"
+    },
+    {
+      "id": "VO_Shop_Deny",
+      "speaker": "fixer",
+      "category": "clean",
+      "voice": "Microsoft David Desktop",
+      "rate": 0,
+      "text": "Come back when you've got the cash.",
+      "subtitle": "[FIXER] Not enough cash.",
+      "seconds": 1.719,
+      "file": "audio/voice/VO_Shop_Deny.wav"
+    },
+    {
+      "id": "VO_Travel_Arrive",
+      "speaker": "dispatch",
+      "category": "dispatch",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "text": "Transit complete. Welcome to the district.",
+      "subtitle": "[DISPATCH] Transit complete.",
+      "seconds": 2.752,
+      "file": "audio/voice/VO_Travel_Arrive.wav"
+    },
+    {
+      "id": "VO_Radio_DJ1",
+      "speaker": "radio0",
+      "category": "radio",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 0,
+      "text": "Traffic is heavy on the promenade tonight. Keep your headlights on, Neo-Kyoto.",
+      "subtitle": "[RADIO] DJ: Traffic is heavy on the promenade tonight.",
+      "seconds": 5.629,
+      "file": "audio/voice/VO_Radio_DJ1.wav"
+    },
+    {
+      "id": "VO_Radio_DJ2",
+      "speaker": "radio1",
+      "category": "radio",
+      "voice": "Microsoft David Desktop",
+      "rate": 1,
+      "text": "Another night in the neon district. Stay sharp out there.",
+      "subtitle": "[RADIO] DJ: Another night in the neon district. Stay sharp.",
+      "seconds": 3.349,
+      "file": "audio/voice/VO_Radio_DJ2.wav"
     }
   ]
 }

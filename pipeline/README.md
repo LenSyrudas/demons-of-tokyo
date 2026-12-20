@@ -55,6 +55,9 @@ with `apply_scale_options='FBX_SCALE_ALL'`, and writes
 | `hero_pagoda` | `hero_pagoda.fbx` | 8,588 | 7 | Neo-Kyoto pagoda at `(-24000, 10500)` cm, 22 m tall: stone plinth + steps, five red lacquer tiers, balconies/railings, curved closed-shell roofs with upturned corners, glowing window slits, 20 hanging lanterns, metal finial + orb. |
 | `hero_ramen_stall` | `hero_ramen_stall.fbx` | 2,984 | 15 | Two bespoke night-market stalls at `(-11500, 2320)` and `(-7500, 2320)` cm, yaw 180: counter, stools, pots, bowls, back shelves + bottles, menu board, noren curtains, striped awning, lanterns, neon roof sign. |
 | `hero_vending` | `hero_vending.fbx` | 600 | 9 | Five promenade vending machines at `x = -13000, -2000, 4200, 12500, 18500` cm on both kerbs, lit product rows + coin panel + pickup slot. |
+| `hero_torii` | `hero_torii.fbx` | 1,464 | 10 | All 8 landmark torii gates at each district centre + `(2200, 0)` cm: stone footings, vermilion pillars, nuki/shimaki beams, curved upturned kasagi, double-sided neon plaque, two hanging lanterns. Replaces the boxy gates; no collision so traffic passes through. |
+| `hero_gt` | `hero_gt.fbx` | 1,160 | 9 | Bespoke "Kitsune GT" wedge sports car (4.6 m x 1.95 m x 1.3 m): lofted red chassis, dark glass cabin, spoiler, splitter, diffuser, twin exhausts, wheels, headlights/DRL, full-width red tail bar. Used as the first Neo-Kyoto `Vehicle_1_0` marker, ambient traffic car and Black Market garage delivery car. |
+| `hero_neko` | `hero_neko.fbx` | 1,988 | 5 | Golden/white maneki-neko collectible statue (~1.1 m) with pedestal, collar/bell, raised paw and glowing koban coin. Spawned twice per district as the 16 Neon Neko collectibles. |
 
 Material slots use the exact `build_unreal.KIT_MATERIALS_SPEC` keys (`m_wood`,
 `m_accentred`, `m_roof`, `m_lamp`, `m_neon_*`, ...). `ensure_bespoke_art()` in
@@ -116,19 +119,24 @@ HUD subtitle. `generate_voice.py`:
 3. normalises, fades edges, writes `audio/voice/<id>.wav`, and records actual
    durations/text/subtitles in `pipeline/voice/voice_manifest.json`.
 
-Current script (15 lines): 4 mission-type dispatch briefings + mission-pass,
-fixer start/pass, police wanted levels 1–5 + suspect-lost, and two radio
-station idents.
+Current script (23 lines): 5 mission-type dispatch briefings (default, combat,
+drive, tech, boss) + mission-pass, fixer start/pass, shop buy/deny, collectible
+pickup + all-found, fast-travel arrival, police wanted levels 1–5 + suspect-lost,
+two radio station idents and two radio DJ chatter lines.
 
 `ensure_voice_audio()` in `build_unreal.py` imports every WAV as a non-looping
 `/Game/Audio/VO_*` SoundWave. `ADemonGameMode` plays them with subtitles:
 
-- `PlayMissionDispatchVoice(M.Type)` on mission start (combat / drive / tech /
-  default dispatch line); `VO_Dispatch_Pass` on mission pass;
+- `PlayMissionDispatchVoice(M.Type)` on mission start (boss / combat / drive /
+  tech / default dispatch line); `VO_Dispatch_Pass` on mission pass;
 - `VO_Fixer_Start` / `VO_Fixer_Pass` around side jobs;
+- `VO_Shop_Buy` / `VO_Shop_Deny` on Black Market purchases and denials;
+- `VO_Travel_Arrive` on successful fast travel;
+- `VO_Collectible` / `VO_Collectible_All` on Neon Neko pickup and full set;
 - `VO_Police_Wanted1..5` / `VO_Police_Lost` when the wanted level changes;
 - `VO_Radio_Station0/1` when entering a car, matching the car's radio station
-  (`ADemonCar::GetRadioStationIndex()`), plus rotating station captions.
+  (`ADemonCar::GetRadioStationIndex()`), plus rotating station captions and
+  `VO_Radio_DJ1/2` chatter every ~26 s while driving.
 
 To add or change a line: edit `voice_lines.json`, run
 `python pipeline/run_pipeline.py --stage voice`, then `build_unreal.py`.
@@ -137,38 +145,53 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **178** assertions across:
+`pipeline/verify_pipeline.py` currently checks **269** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
-  real-world bounds;
+  real-world bounds (all six hero assets);
 - DRNA parsing, 30 fps match, 80-bone Bip01 set equality, unit quaternions,
   pelvis range, loop flags;
 - voice manifest/WAV format, non-silence, duration, every ID referenced in C++;
-- `build_unreal.py` importers/spawners and C++ wiring for clips and voice.
+- `build_unreal.py` importers/spawners, save v8 collectibles schema and C++
+  wiring for clips, collectibles and voice.
 
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=178 art=3 anim_clips=5 voice_lines=15
+PIPELINE VERIFY: PASS checks=269 art=6 anim_clips=5 voice_lines=23
 ```
 
 The Unreal rebuild log should contain:
 
 ```
-Voice ready: 15/15 VO lines
-Bespoke art ready: ['hero_pagoda', 'hero_ramen_stall', 'hero_vending']
-Spawned flagship district actors: 43 (bespoke=['hero_pagoda', 'hero_ramen_stall', 'hero_vending'])
+Voice ready: 23/23 VO lines
+Bespoke art ready: ['hero_gt', 'hero_neko', 'hero_pagoda', 'hero_ramen_stall', 'hero_torii', 'hero_vending']
+Spawned landmark torii gates: 8
+Spawned flagship district actors: 43 (bespoke=[...])
 ```
 
 and a gameplay run should log:
 
 ```
+DEMON COLLECTIBLES: spawned=16 mesh=hero_neko
+DEMON CAR SPAWN: DemonCar_0 at (1500, 0) mesh=hero_gt
 DEMON ANIM: merged 5 bespoke clips from .../demon_bespoke_anims.bin (fps=30)
 DEMON ANIM: 31 total clips after bespoke merge (1846 frames)
 DEMON ANIM: npc bespoke idle=Bespoke_Shopkeeper_Loop arch=civilian
 DEMON ANIM: npc bespoke idle=Bespoke_Dance_Loop arch=civilian
 DEMON AUDIO play=VO_Dispatch_Start
 ```
+
+### Neon Neko collectibles
+
+`DemonCollectible` in `DemonTypes.h` defines 16 collectibles (2 per district)
+with deterministic plaza offsets, +$250 / +25 XP each and a +$2,000 / +500 XP
+full-set bonus. `ADemonGameMode::SpawnRuntimeActors` spawns `hero_neko` statues,
+`UpdateCollectibles` bobs/spins nearby statues, collects them within 240 cm,
+saves the campaign (save version 8, `collectibles_found` array), plays
+`SW_Pickup` + `SW_Cash` + `VO_Collectible`, shows a gold banner and keeps the
+HUD `NEKO n/16` counter and radar gold blips in sync. Old v7 saves migrate with
+an empty collection.
 
 ### Dev photo hooks
 

@@ -671,6 +671,56 @@ void ADemonGameMode::SpawnRuntimeActors()
         UE_LOG(LogTemp, Display, TEXT("DEMON AMBIENT: traffic=%d zones=%d"), Traffic, FMath::Min(Traffic, 9));
     }
 
+    // --- Neon Neko collectibles: 2 lucky-cat statues per district (16 total) ---
+    CollectibleActors.Reset();
+    CollectibleLocations.Reset();
+    CollectibleKeys.Reset();
+    {
+        UStaticMesh* NekoMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Bespoke/hero_neko.hero_neko"));
+        if (!NekoMesh)
+        {
+            NekoMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+        }
+        int32 SpawnedNeko = 0;
+        for (int32 Zone = 1; Zone <= DemonCollectible::Zones; ++Zone)
+        {
+            const FVector* ZoneLoc = ZoneCenters.Find(Zone);
+            if (!ZoneLoc)
+            {
+                continue;
+            }
+            for (int32 Idx = 0; Idx < DemonCollectible::PerZone; ++Idx)
+            {
+                const FString Key = DemonCollectible::KeyFor(Zone, Idx);
+                const FVector2D Off = DemonCollectible::OffsetCm(Zone, Idx);
+                const FVector Loc(ZoneLoc->X + Off.X, ZoneLoc->Y + Off.Y, 16.0f);
+                FActorSpawnParameters Params;
+                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                AStaticMeshActor* Neko = World->SpawnActor<AStaticMeshActor>(
+                    AStaticMeshActor::StaticClass(), Loc, FRotator(0.0f, Idx * 90.0f, 0.0f), Params);
+                if (!Neko)
+                {
+                    continue;
+                }
+                if (UStaticMeshComponent* SM = Neko->GetStaticMeshComponent())
+                {
+                    SM->SetMobility(EComponentMobility::Movable);
+                    SM->SetStaticMesh(NekoMesh);
+                    SM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                    SM->SetCastShadow(true);
+                }
+                const bool bAlready = GS && GS->Campaign.CollectiblesFound.Contains(Key);
+                Neko->SetActorHiddenInGame(bAlready);
+                CollectibleActors.Add(Neko);
+                CollectibleLocations.Add(Loc);
+                CollectibleKeys.Add(Key);
+                ++SpawnedNeko;
+            }
+        }
+        UE_LOG(LogTemp, Display, TEXT("DEMON COLLECTIBLES: spawned=%d mesh=%s"),
+               SpawnedNeko, NekoMesh ? *NekoMesh->GetName() : TEXT("none"));
+    }
+
     // Police car mesh: pick a Vehicle_ marker whose mesh name contains "police".
     for (const FCarDef& D : CarDefs)
     {
@@ -697,7 +747,11 @@ void ADemonGameMode::SpawnRuntimeActors()
 void ADemonGameMode::PlayMissionDispatchVoice(const FString& MissionType)
 {
     const TCHAR* Voice = TEXT("VO_Dispatch_Start");
-    if (MissionType == TEXT("defeat_boss") || MissionType == TEXT("defeat_enemies") ||
+    if (MissionType == TEXT("defeat_boss"))
+    {
+        Voice = TEXT("VO_Dispatch_Boss");
+    }
+    else if (MissionType == TEXT("defeat_enemies") ||
         MissionType == TEXT("defend_area") || MissionType == TEXT("escape_timer"))
     {
         Voice = TEXT("VO_Dispatch_Combat");
@@ -711,6 +765,83 @@ void ADemonGameMode::PlayMissionDispatchVoice(const FString& MissionType)
         Voice = TEXT("VO_Dispatch_Tech");
     }
     DemonAudio::Play(this, Voice, 0.95f);
+}
+
+void ADemonGameMode::UpdateCollectibles(APawn* Player, ADemonGameState* GS, float Dt)
+{
+    UWorld* World = GetWorld();
+    if (!World || !GS || CollectibleActors.Num() == 0)
+    {
+        return;
+    }
+    const float Now = World->GetTimeSeconds();
+    const FVector PlayerLoc = Player ? Player->GetActorLocation() : FVector::ZeroVector;
+    for (int32 i = 0; i < CollectibleActors.Num(); ++i)
+    {
+        AActor* A = CollectibleActors[i];
+        if (!A || A->IsHidden() || !CollectibleLocations.IsValidIndex(i) || !CollectibleKeys.IsValidIndex(i))
+        {
+            continue;
+        }
+        const FVector Base = CollectibleLocations[i];
+        // Gentle bob + spin so the gold statues read as collectibles.
+        if (FVector::DistSquared2D(PlayerLoc, Base) < 12000.0f * 12000.0f)
+        {
+            A->SetActorLocation(FVector(Base.X, Base.Y, Base.Z + 8.0f + 7.0f * FMath::Sin(Now * 2.0f + i * 0.9f)));
+            A->SetActorRotation(FRotator(0.0f, Now * 55.0f + i * 37.0f, 0.0f));
+        }
+        if (!Player)
+        {
+            continue;
+        }
+        const float Dist2D = FVector2D::Distance(FVector2D(PlayerLoc.X, PlayerLoc.Y), FVector2D(Base.X, Base.Y));
+        if (Dist2D > 240.0f || FMath::Abs(PlayerLoc.Z - Base.Z) > 350.0f)
+        {
+            continue;
+        }
+        const FString Key = CollectibleKeys[i];
+        if (GS->Campaign.CollectiblesFound.Contains(Key))
+        {
+            continue;
+        }
+        GS->Campaign.CollectiblesFound.Add(Key);
+        GS->Campaign.Money += DemonCollectible::RewardMoney;
+        GS->Campaign.XP += DemonCollectible::RewardXP;
+        const int32 Total = GS->Campaign.CollectiblesFound.Num();
+        const bool bAll = Total >= DemonCollectible::Count;
+        if (bAll)
+        {
+            GS->Campaign.Money += DemonCollectible::CompleteBonusMoney;
+            GS->Campaign.XP += DemonCollectible::CompleteBonusXP;
+        }
+        if (ADemonCharacter* Ch = GetShopCharacter(World->GetFirstPlayerController()))
+        {
+            SyncProgression(Ch, GS);
+        }
+        A->SetActorHiddenInGame(true);
+        GS->SaveCampaign();
+        GS->ShowBanner(bAll
+            ? FString::Printf(TEXT("ALL NEON NEKO FOUND!   +$%d   +%d XP"),
+                              DemonCollectible::CompleteBonusMoney, DemonCollectible::CompleteBonusXP)
+            : FString::Printf(TEXT("NEON NEKO %d/%d   +$%d   +%d XP"), Total, DemonCollectible::Count,
+                              DemonCollectible::RewardMoney, DemonCollectible::RewardXP), 0, 3.2f);
+        DemonAudio::Play(this, TEXT("SW_Pickup"), 0.85f);
+        DemonAudio::Play(this, TEXT("SW_Cash"), 0.5f);
+        DemonAudio::Play(this, bAll ? TEXT("VO_Collectible_All") : TEXT("VO_Collectible"), 0.95f);
+        GS->ShowSubtitle(FString::Printf(TEXT("[NEKO] Lucky cat recovered (%d/%d)"), Total, DemonCollectible::Count),
+                         World->GetRealTimeSeconds(), 4.5f);
+        UE_LOG(LogTemp, Display, TEXT("DEMON COLLECTIBLE: picked key=%s total=%d money=%d xp=%d all=%d"),
+               *Key, Total, GS->Campaign.Money, GS->Campaign.XP, bAll ? 1 : 0);
+    }
+    GS->CollectibleMarkers.Reset();
+    for (int32 i = 0; i < CollectibleActors.Num(); ++i)
+    {
+        const AActor* A = CollectibleActors[i];
+        if (A && !A->IsHidden() && CollectibleLocations.IsValidIndex(i))
+        {
+            GS->CollectibleMarkers.Add(FVector2D(CollectibleLocations[i].X, CollectibleLocations[i].Y));
+        }
+    }
 }
 
 void ADemonGameMode::PrepareActiveMission()
@@ -1049,6 +1180,8 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             {
                 LastRadioStation = Station;
                 RadioCaptionTimer = 10.0f;
+                RadioDJTimer = 11.0f;
+                RadioDJIndex = 0;
                 if (GS->Campaign.bSubtitles)
                 {
                     GS->ShowSubtitle(Caption, World->GetRealTimeSeconds(), 5.0f);
@@ -1058,17 +1191,34 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             RadioCaptionTimer -= DeltaSeconds;
             if (RadioCaptionTimer <= 0.0f)
             {
-                RadioCaptionTimer = 12.0f;
+                RadioCaptionTimer = 24.0f;
                 if (GS->Campaign.bSubtitles)
                 {
                     GS->ShowSubtitle(Caption, World->GetRealTimeSeconds(), 5.0f);
                 }
+            }
+            // Recorded DJ chatter between station idents.
+            RadioDJTimer -= DeltaSeconds;
+            if (RadioDJTimer <= 0.0f)
+            {
+                RadioDJTimer = 26.0f;
+                const bool bDj1 = (RadioDJIndex++ % 2) == 0;
+                DemonAudio::Play(this, bDj1 ? TEXT("VO_Radio_DJ1") : TEXT("VO_Radio_DJ2"), 0.85f);
+                if (GS->Campaign.bSubtitles)
+                {
+                    GS->ShowSubtitle(bDj1
+                        ? TEXT("[RADIO] DJ: Traffic is heavy on the promenade tonight.")
+                        : TEXT("[RADIO] DJ: Another night in the neon district. Stay sharp."),
+                        World->GetRealTimeSeconds(), 5.0f);
+                }
+                RadioCaptionTimer = FMath::Max(RadioCaptionTimer, 7.0f);
             }
         }
         else
         {
             LastRadioStation = -1;
             RadioCaptionTimer = 0.0f;
+            RadioDJTimer = 0.0f;
         }
     }
     HandleMenuInput(PC, DeltaSeconds);
@@ -1082,6 +1232,7 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     }
     APawn* Player = PC ? PC->GetPawn() : nullptr;
     ApplyPlayerProgressionIfNeeded(Player, GS);
+    UpdateCollectibles(Player, GS, DeltaSeconds);
 
     // Dev/photo hook: DEMON_PHOTO_POS="X,Y,Z,Yaw,Pitch" pins the player at a
     // viewpoint (location once, view rotation every tick so the camera holds).
@@ -2094,6 +2245,7 @@ bool ADemonGameMode::AttemptShopPurchase(int32 ItemIndex, APlayerController* PC)
         UE_LOG(LogTemp, Display, TEXT("DEMON SHOP: denied item=%d reason=%s money=%d"),
                ItemIndex, Notice, C.Money);
         DemonAudio::Play(this, TEXT("SW_Interact"), 0.4f, 0.6f);
+        DemonAudio::Play(this, TEXT("VO_Shop_Deny"), 0.85f);
         return false;
     };
     auto Commit = [&](const FString& Notice) -> bool
@@ -2102,6 +2254,7 @@ bool ADemonGameMode::AttemptShopPurchase(int32 ItemIndex, APlayerController* PC)
         const bool bSaved = GS->SaveCampaign();
         GS->ShowMenuNotice(bSaved ? Notice : Notice + TEXT(" (SAVE FAILED)"), Now, bSaved ? 2.5f : 3.5f);
         DemonAudio::Play(this, TEXT("SW_Cash"), 0.45f, 1.05f);
+        DemonAudio::Play(this, TEXT("VO_Shop_Buy"), 0.85f);
         UE_LOG(LogTemp, Display,
                TEXT("DEMON SHOP: bought item=%d name=%s money=%d owned_mask=%d equipped=%d vital=%d garage=%d saved=%d"),
                ItemIndex, *Notice, C.Money, C.OwnedWeaponMask, C.EquippedWeapon, C.VitalLevel,
@@ -3052,6 +3205,7 @@ bool ADemonGameMode::TryFastTravelDistrict(int32 DistrictIndex, APlayerControlle
     const bool bSaved = GS->SaveCampaign();
     GS->ShowBanner(FString::Printf(TEXT("FAST TRAVEL: %s   -$%d"), *Clean, Cost), 0, 2.8f);
     DemonAudio::Play(this, TEXT("SW_MissionPass"), 0.55f, 1.3f);
+    DemonAudio::Play(this, TEXT("VO_Travel_Arrive"), 0.9f);
     OutMessage = FString::Printf(TEXT("ARRIVED: %s (-$%d)"), *Clean, Cost);
     UE_LOG(LogTemp, Display,
            TEXT("DEMON TRAVEL: fast-travel district=%d name=%s cost=%d money=%d pos=(%.0f, %.0f) vehicle=%d saved=%d"),

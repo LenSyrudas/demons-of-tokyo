@@ -2819,10 +2819,12 @@ def spawn_park_lawns(kit, trees, props) -> int:
     return count
 
 
-def spawn_landmark_gates(kit) -> int:
-    """Vermilion torii gates straddling each chapter zone centre."""
+def spawn_landmark_gates(kit, bespoke=None) -> int:
+    """Vermilion torii gates straddling each chapter zone centre.  Uses the
+    bespoke hero_torii mesh when available, with the boxy gate as fallback."""
     if not kit:
         return 0
+    bespoke = bespoke or {}
     cyl = unreal.EditorAssetLibrary.load_asset('/Engine/BasicShapes/Cylinder.Cylinder')
     red = kit.get('m_accentred')
     dark = kit.get('m_shoes') or kit.get('m_roof')
@@ -2836,6 +2838,13 @@ def spawn_landmark_gates(kit) -> int:
         cy = ch['y'] * CM_PER_KM
         zid = ch['id']
         ground = 10.0
+        if bespoke.get('hero_torii') is not None:
+            a = spawn_static_mesh_actor(cx, cy, ground, bespoke['hero_torii'],
+                                        label=f'World_Torii_{zid}_Hero')
+            if a is not None:
+                set_actor_collision_profile(a, 'NoCollision')
+                count += 1
+            continue
         # Two round vermilion pillars (690 cm tall, 42 cm diameter).
         for side in (-1.0, 1.0):
             tag = 'L' if side < 0 else 'R'
@@ -3464,7 +3473,7 @@ def spawn_gameplay_content(assets, manifest):
     spawn_real_street_props(assets.get('real_props', {}))
     spawn_park_lawns(assets.get('materials', {}), assets.get('real_trees', {}), assets.get('real_props', {}))
     spawn_promenade_art(assets.get('materials', {}))
-    spawn_landmark_gates(assets.get('materials', {}))
+    spawn_landmark_gates(assets.get('materials', {}), assets.get('bespoke', {}))
     spawn_realism_details(assets.get('materials', {}))
     spawn_district_realism(manifest, assets.get('real_trees', {}),
                            assets.get('real_props', {}), assets.get('materials', {}))
@@ -3520,9 +3529,13 @@ def spawn_gameplay_content(assets, manifest):
                                     label=f"Mission_{ch['id']}_{mi}")
             missions += 1
 
-        # Vehicles (marker mesh selects the runtime car body: sedan/sports/truck/police)
+        # Vehicles (marker mesh selects the runtime car body: sedan/sports/truck/police;
+        # the first Neo-Kyoto car uses the bespoke Kitsune GT when available).
         for vi, (dx, dy) in enumerate(VEHICLE_OFFSETS_KM):
-            vehicle_mesh = car_meshes[(ch['id'] + vi) % len(car_meshes)]
+            if ch['id'] == 1 and vi == 0 and assets.get('bespoke', {}).get('hero_gt') is not None:
+                vehicle_mesh = assets['bespoke']['hero_gt']
+            else:
+                vehicle_mesh = car_meshes[(ch['id'] + vi) % len(car_meshes)]
             spawn_static_mesh_actor((zx + dx) * CM_PER_KM, (zy + dy) * CM_PER_KM, 40.0,
                                     vehicle_mesh, scale_x=1.0, scale_y=1.0, scale_z=1.0,
                                     label=f"Vehicle_{ch['id']}_{vi}")
