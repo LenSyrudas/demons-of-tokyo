@@ -149,7 +149,7 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **313** assertions across:
+`pipeline/verify_pipeline.py` currently checks **314** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
   real-world bounds (all six hero assets);
@@ -162,7 +162,7 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=313 art=7 anim_clips=5 voice_lines=27
+PIPELINE VERIFY: PASS checks=314 art=7 anim_clips=5 voice_lines=27
 ```
 
 The Unreal rebuild log should contain:
@@ -246,6 +246,16 @@ S/A/B/C rank (S ≤ 90 s, A ≤ 180 s, B ≤ 360 s), stores a new best time/rank
 save v10 (`mission_best_seconds` / `mission_best_ranks`), shows
 `REPLAY PASSED! RANK ...` + dispatch subtitle, and restores the normal campaign
 mission. Dev hook: `DEMON_REPLAY_KEY="chapter.mission"` starts a replay at boot.
+
+### Photo Mode (v1.15.0)
+
+Press `F9` during gameplay to pause the world and fly a free camera: WASD moves,
+Q/E moves down/up, Shift boosts, mouse or arrows look, wheel or Z/X changes FOV
+(25–110°), H toggles the photo HUD, Enter/F12 captures a clean PNG to
+`Saved/Screenshots/DemonsPhoto_<timestamp>.png`, and F9/Esc/P exits. The HUD
+shows a rule-of-thirds grid, header/FOV readout, capture notice and controls
+strip; the photo camera disables motion blur so paused frames stay crisp. Dev
+hooks: `DEMON_PHOTO_MODE=1`, `DEMON_PHOTO_AUTOSHOT=1`.
 
 ### Dev photo hooks
 

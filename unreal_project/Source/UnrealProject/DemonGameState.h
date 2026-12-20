@@ -26,6 +26,14 @@ public:
     FString StreetEventText;
     FVector2D StreetEventMarkerWorld = FVector2D(0.0f, 0.0f);
 
+    /** Photo mode runtime state (free camera, hidden HUD, capture notice). */
+    bool bPhotoMode = false;
+    bool bPhotoHud = true;
+    float PhotoFov = 60.0f;
+    float PhotoHideHudUntil = 0.0f;
+    FString PhotoNotice;
+    float PhotoNoticeUntil = 0.0f;
+
     /** Runtime overlay for the active repeatable side job. */
     FString SideJobText;
     FVector2D SideJobMarkerWorld = FVector2D(0.0f, 0.0f);

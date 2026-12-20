@@ -97,6 +97,39 @@ void ADemonHUD::DrawHUD()
         Canvas->DrawItem(Item);
     };
 
+    // ---------------- Photo mode overlay (free camera, rule-of-thirds grid) ----------------
+    if (GS->bPhotoMode)
+    {
+        const float NowReal = World->GetRealTimeSeconds();
+        if (GS->bPhotoHud && NowReal > GS->PhotoHideHudUntil)
+        {
+            const FLinearColor GridCol(1.0f, 1.0f, 1.0f, 0.22f);
+            for (int32 g = 1; g <= 2; ++g)
+            {
+                DrawRect(GridCol, W * g / 3.0f, 0.0f, 1.0f, H);
+                DrawRect(GridCol, 0.0f, H * g / 3.0f, W, 1.0f);
+            }
+            DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f), 0.0f, 0.0f, W, 46.0f);
+            DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f), 0.0f, H - 42.0f, W, 42.0f);
+            Text(28.0f, 14.0f, TEXT("PHOTO MODE"), FLinearColor(1.0f, 0.84f, 0.22f, 1.0f));
+            Text(W - 28.0f, 14.0f, FString::Printf(TEXT("FOV %.0f   %s"), GS->PhotoFov,
+                                                   GS->bPhotoHud ? TEXT("H: HIDE HUD") : TEXT("H: SHOW HUD")),
+                 FLinearColor(0.85f, 0.90f, 0.98f, 0.95f), false, true);
+            Text(W * 0.5f, H - 30.0f,
+                 TEXT("WASD move   Q/E down/up   Shift fast   Mouse/Arrows look   Wheel or Z/X FOV   H hide HUD   Enter capture   F9 / Esc exit"),
+                 FLinearColor(0.85f, 0.90f, 0.98f, 0.95f), true);
+            if (!GS->PhotoNotice.IsEmpty() && NowReal < GS->PhotoNoticeUntil)
+            {
+                Text(W * 0.5f, 58.0f, GS->PhotoNotice, FLinearColor(0.40f, 1.0f, 0.55f, 0.98f), true);
+            }
+        }
+        if (bScaled && Canvas->Canvas)
+        {
+            Canvas->Canvas->PopTransform();
+        }
+        return;
+    }
+
     const APlayerController* PC = GetOwningPlayerController();
     const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
     const ADemonCharacter* Ch = Cast<ADemonCharacter>(Pawn);
@@ -562,7 +595,7 @@ void ADemonHUD::DrawHUD()
         {
             auto Bound = [&C](int32 Action) { return DemonInput::KeyLabel(DemonInput::KeyFor(C.KeyBindings, Action)); };
             Hint = FString::Printf(
-                TEXT("%s%s%s%s move/drive  %s jump/handbrake  %s aim  %s shoot/punch  %s melee  %s reload  %s%s enter/exit  %s shop  %s jobs  %s map  %s pause"),
+                TEXT("%s%s%s%s move/drive  %s jump/handbrake  %s aim  %s shoot/punch  %s melee  %s reload  %s%s enter/exit  %s shop  %s jobs  %s map  %s pause  F9 photo"),
                 *Bound(DemonInput::Forward), *Bound(DemonInput::Back), *Bound(DemonInput::Left), *Bound(DemonInput::Right),
                 *Bound(DemonInput::Jump), *Bound(DemonInput::Aim), *Bound(DemonInput::Fire), *Bound(DemonInput::Melee),
                 *Bound(DemonInput::Reload), *Bound(DemonInput::Interact), *Bound(DemonInput::ExitVehicle),

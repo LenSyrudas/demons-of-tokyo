@@ -26,11 +26,12 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Dynamic street events (v1.12.0)** - free-roam timed encounters now spawn automatically every 26-42 s (when no side job or scripted test is running) in the nearest unlocked district, with a 30% chance of another district: **Stash Drop** (reach a glowing spinning crate, 55 s, +$700/+35 XP), **Bounty** (eliminate a hostile yakuza/racer/corporate spy, 90 s, +$1,200/+60 XP) and **Neon Rush** (hit 3 checkpoints in order, 60 s, +$1,000/+50 XP). Active events show a magenta `STREET EVENT: ...` HUD line with distance/countdown and radar blip, start banner/subtitle + `VO_Event_Start`, completion banner + `VO_Event_Pass` + save, and fail on expiry/player death with `VO_Event_Fail`. VO set now 26 lines; pipeline verifier covers 288 checks.
 - **Wanted 2.0 & vehicle tuning (v1.13.0)** - bespoke police interceptor (`hero_police`, 1,256 tris, white/blue Kitsune GT variant with roof light bar) replaces the marker police mesh for every pursuit unit; at wanted 3+ stationary roadblock pairs deploy 95 m ahead of the player (up to 4 cars / two pairs, 14 s apart) with `[POLICE] ROADBLOCK DEPLOYED - RAM OR AVOID` subtitle and `VO_Police_Roadblock` (VO set now 27 lines); roadblocks clear when wanted reaches 0. Black Market gains **Engine Tune**, **Handling Kit**, **Armor Plating** (ranks 0-2: +12% top speed / +20% acceleration, +10% steering, +60 max health / +15% damage resistance per rank) and **Respray** (5 paint colours: Crimson, Midnight Blue, Solar Yellow, Pearl White, Neon Green; $800). Save version 9 stores vehicle tuning; player cars refresh tuning after purchase and garage delivery repairs to the new build. Pipeline verifier covers 311 checks / 7 art assets / 27 voice lines.
 - **Mission replay & rankings (v1.14.0)** - Pause now has a **MISSION REPLAY** screen listing every completed mission (12-row scrolling list with best time/rank or NO RECORD); selecting one closes the pause menu and replays it immediately with a `REPLAY` mission card, `REPLAY - ...` objective prefix and live gameplay timer. Replay completions pay **50% money/XP** (no duplicate mission credit), compute an **S/A/B/C rank** by time (S <= 90 s, A <= 180 s, B <= 360 s), record best time/rank when faster, save, show a `REPLAY PASSED! RANK ...` banner + dispatch subtitle, then restore the normal campaign objective. Save version 10 adds `mission_best_seconds` / `mission_best_ranks` (sanitized to valid mission keys, positive finite times and S/A/B/C ranks; v9 saves start with no records). Pipeline verifier covers 313 checks.
-- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.14.0 measures ~335 fps (zone 1) and ~497 fps (zone 5) at 1600×900 on the reference machine (v1.13.0: ~264 / ~389 fps; v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
+- **Photo Mode (v1.15.0)** - press **F9** during gameplay to pause the world and fly a free photo camera: WASD moves, Q/E moves down/up, Shift boosts, mouse or arrow keys look, mouse wheel or Z/X changes FOV (25-110°), **H** hides/shows the photo HUD, **Enter** (or F12) captures a clean PNG to `Saved/Screenshots/DemonsPhoto_<timestamp>.png`, and F9/Esc/P exits back to gameplay. Photo mode replaces the gameplay HUD with a rule-of-thirds grid, FOV/status readout, capture notice and controls strip; motion blur is disabled on the photo camera so paused frames stay crisp. Keyboard hint bar now mentions `F9 photo`. Pipeline verifier covers 314 checks.
+- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.15.0 measures ~261 fps (zone 1) and ~387 fps (zone 5) at 1600×900 on the reference machine (v1.14.0: ~335 / ~497 fps; v1.13.0: ~264 / ~389 fps; v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.14.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.14.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.15.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.15.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -66,6 +67,7 @@ Saves are written atomically with a previous-good `.bak` copy; if the primary is
 | Menu navigation | `W/S` or arrow keys, `Enter`/`Space`, mouse |
 | Rebind controls | Pause → Controls: choose Binding Page (Keyboard/Mouse or Gamepad), select action, `Enter`/click, press new key/button; `Esc`/View cancels; `Delete` resets key |
 | Gamepad | Left stick move/drive, right stick camera, LT aim, RT fire, A jump/handbrake, B melee, X interact, Y reload, LB sprint, RB next weapon, D-pad shop/jobs/map, Start pause |
+| Photo Mode | `F9` enter/exit; `WASD` move, `Q/E` down/up, `Shift` fast, mouse/arrows look, wheel or `Z/X` FOV, `H` hide HUD, `Enter` capture PNG |
 
 ## Save & settings hardening
 
@@ -93,7 +95,7 @@ Regenerate the bespoke art, animation and voice assets (optional; outputs are co
 
 ```bash
 python pipeline/run_pipeline.py            # art (Blender 5.1) -> anim -> voice -> verify
-python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=313 art=7 ... voice_lines=27
+python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=314 art=7 ... voice_lines=27
 ```
 
 See [pipeline/README.md](pipeline/README.md) for the stage details, asset catalogue and how to add hero meshes, clips and voice lines.
@@ -116,7 +118,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.14.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.15.0.zip` for distribution.
 
 ## Verification
 

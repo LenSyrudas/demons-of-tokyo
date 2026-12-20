@@ -235,6 +235,11 @@ def main():
     check('StartMissionReplay' in gm_src and 'DemonMenu::Missions' in gm_src and 'MissionBestSeconds' in gm_src
           and 'bReplayingMission' in gm_src,
           'mission replay runtime missing')
+    hud_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonHUD.cpp'),
+                   encoding='utf-8').read()
+    check('TogglePhotoMode' in gm_src and 'UpdatePhotoMode' in gm_src and 'CapturePhotoScreenshot' in gm_src
+          and 'bPhotoMode' in gs_h_src and 'PHOTO MODE' in hud_src,
+          'photo mode runtime missing')
     npc_src = open(NPC_CPP, encoding='utf-8').read() if os.path.isfile(NPC_CPP) else ''
     char_src = open(CHAR_CPP, encoding='utf-8').read() if os.path.isfile(CHAR_CPP) else ''
     for vid in EXPECTED_VOICE:

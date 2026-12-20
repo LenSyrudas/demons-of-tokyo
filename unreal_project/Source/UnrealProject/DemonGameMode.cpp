@@ -10,6 +10,11 @@
 #include "DemonWeather.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/CameraActor.h"
+#include "UnrealClient.h"
+#include "Misc/Paths.h"
+#include "Misc/DateTime.h"
+#include "HAL/FileManager.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Components/AudioComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -795,6 +800,193 @@ void ADemonGameMode::PlayMissionDispatchVoice(const FString& MissionType)
         Voice = TEXT("VO_Dispatch_Tech");
     }
     DemonAudio::Play(this, Voice, 0.95f);
+}
+
+void ADemonGameMode::CapturePhotoScreenshot(APlayerController* PC)
+{
+    UWorld* World = GetWorld();
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!World || !GS)
+    {
+        return;
+    }
+    const float Now = World->GetRealTimeSeconds();
+    const FString Dir = FPaths::ProjectSavedDir() / TEXT("Screenshots");
+    IFileManager::Get().MakeDirectory(*Dir, true);
+    const FString File = Dir / FString::Printf(TEXT("DemonsPhoto_%s.png"), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
+    FScreenshotRequest::RequestScreenshot(File, false, false);
+    GS->PhotoHideHudUntil = Now + 0.35f;
+    GS->PhotoNotice = FString::Printf(TEXT("PHOTO SAVED: %s"), *File);
+    GS->PhotoNoticeUntil = Now + 5.0f;
+    UE_LOG(LogTemp, Display, TEXT("DEMON PHOTO: screenshot=%s"), *File);
+}
+
+void ADemonGameMode::TogglePhotoMode(APlayerController* PC)
+{
+    UWorld* World = GetWorld();
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!World || !GS || !PC)
+    {
+        return;
+    }
+    if (!GS->bPhotoMode)
+    {
+        APawn* Pawn = PC->GetPawn();
+        if (!Pawn)
+        {
+            return;
+        }
+        FVector CamLoc = Pawn->GetActorLocation();
+        FRotator CamRot = PC->GetControlRotation();
+        if (PC->PlayerCameraManager)
+        {
+            CamLoc = PC->PlayerCameraManager->GetCameraLocation();
+            CamRot = PC->PlayerCameraManager->GetCameraRotation();
+        }
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        PhotoCamera = World->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), CamLoc, CamRot, Params);
+        if (!PhotoCamera)
+        {
+            return;
+        }
+        if (UCameraComponent* Cam = PhotoCamera->GetCameraComponent())
+        {
+            Cam->SetFieldOfView(60.0f);
+            Cam->SetConstraintAspectRatio(false);
+            // Clean still frames: no motion blur from the paused frame history.
+            Cam->PostProcessBlendWeight = 1.0f;
+            Cam->PostProcessSettings.bOverride_MotionBlurAmount = true;
+            Cam->PostProcessSettings.MotionBlurAmount = 0.0f;
+            Cam->PostProcessSettings.bOverride_MotionBlurMax = true;
+            Cam->PostProcessSettings.MotionBlurMax = 0.0f;
+            Cam->PostProcessSettings.bOverride_MotionBlurPerObjectSize = true;
+            Cam->PostProcessSettings.MotionBlurPerObjectSize = 0.0f;
+        }
+        GS->bPhotoMode = true;
+        GS->bPhotoHud = true;
+        GS->PhotoFov = 60.0f;
+        GS->PhotoNotice.Reset();
+        GS->PhotoNoticeUntil = 0.0f;
+        PhotoModeStartReal = World->GetRealTimeSeconds();
+        UGameplayStatics::SetGamePaused(World, true);
+        PC->SetViewTargetWithBlend(PhotoCamera, 0.0f);
+        PC->bShowMouseCursor = false;
+        FInputModeGameOnly InputMode;
+        PC->SetInputMode(InputMode);
+        UE_LOG(LogTemp, Display, TEXT("DEMON PHOTO: enter fov=60 loc=(%.0f, %.0f, %.0f) rot=(%.1f, %.1f)"),
+               CamLoc.X, CamLoc.Y, CamLoc.Z, CamRot.Pitch, CamRot.Yaw);
+    }
+    else
+    {
+        if (PhotoCamera)
+        {
+            PhotoCamera->Destroy();
+            PhotoCamera = nullptr;
+        }
+        GS->bPhotoMode = false;
+        GS->bPhotoHud = true;
+        GS->PhotoNotice.Reset();
+        UGameplayStatics::SetGamePaused(World, false);
+        if (APawn* Pawn = PC->GetPawn())
+        {
+            PC->SetViewTargetWithBlend(Pawn, 0.0f);
+        }
+        PC->bShowMouseCursor = false;
+        FInputModeGameOnly InputMode;
+        PC->SetInputMode(InputMode);
+        UE_LOG(LogTemp, Display, TEXT("DEMON PHOTO: exit"));
+    }
+}
+
+void ADemonGameMode::UpdatePhotoMode(APlayerController* PC, float Dt)
+{
+    UWorld* World = GetWorld();
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!World || !GS || !PC || !PhotoCamera)
+    {
+        return;
+    }
+    const float Now = World->GetRealTimeSeconds();
+    if (PC->WasInputKeyJustPressed(EKeys::F9) || PC->WasInputKeyJustPressed(EKeys::Escape) ||
+        PC->WasInputKeyJustPressed(EKeys::P))
+    {
+        TogglePhotoMode(PC);
+        return;
+    }
+    if (PC->WasInputKeyJustPressed(EKeys::H))
+    {
+        GS->bPhotoHud = !GS->bPhotoHud;
+        UE_LOG(LogTemp, Display, TEXT("DEMON PHOTO: hud=%d"), GS->bPhotoHud ? 1 : 0);
+    }
+    FRotator Rot = PhotoCamera->GetActorRotation();
+    FVector Loc = PhotoCamera->GetActorLocation();
+    const float KeyLook = 70.0f * Dt;
+    if (PC->IsInputKeyDown(EKeys::Left)) { Rot.Yaw -= KeyLook; }
+    if (PC->IsInputKeyDown(EKeys::Right)) { Rot.Yaw += KeyLook; }
+    if (PC->IsInputKeyDown(EKeys::Up)) { Rot.Pitch += KeyLook; }
+    if (PC->IsInputKeyDown(EKeys::Down)) { Rot.Pitch -= KeyLook; }
+    const float MX = PC->GetInputAnalogKeyState(EKeys::MouseX);
+    const float MY = PC->GetInputAnalogKeyState(EKeys::MouseY);
+    if (FMath::Abs(MX) < 35.0f && FMath::Abs(MY) < 35.0f)
+    {
+        Rot.Yaw += MX * 1.2f;
+        Rot.Pitch = FMath::Clamp(Rot.Pitch + MY * 1.2f, -80.0f, 80.0f);
+    }
+    Rot.Pitch = FMath::Clamp(Rot.Pitch, -80.0f, 80.0f);
+    Rot.Roll = 0.0f;
+    const FRotationMatrix RM(Rot);
+    const FVector Fwd = RM.GetUnitAxis(EAxis::X);
+    const FVector Right = RM.GetUnitAxis(EAxis::Y);
+    const float Speed = 1200.0f * Dt * (PC->IsInputKeyDown(EKeys::LeftShift) ? 2.5f : 1.0f);
+    FVector Move = FVector::ZeroVector;
+    if (PC->IsInputKeyDown(EKeys::W)) { Move += Fwd; }
+    if (PC->IsInputKeyDown(EKeys::S)) { Move -= Fwd; }
+    if (PC->IsInputKeyDown(EKeys::D)) { Move += Right; }
+    if (PC->IsInputKeyDown(EKeys::A)) { Move -= Right; }
+    if (PC->IsInputKeyDown(EKeys::E) || PC->IsInputKeyDown(EKeys::SpaceBar)) { Move += FVector::UpVector; }
+    if (PC->IsInputKeyDown(EKeys::Q) || PC->IsInputKeyDown(EKeys::LeftControl)) { Move -= FVector::UpVector; }
+    if (!Move.IsNearlyZero())
+    {
+        Loc += Move.GetSafeNormal() * Speed;
+    }
+    const float Lim = DemonWorld::HalfMapCm - 100.0f;
+    Loc.X = FMath::Clamp(Loc.X, -Lim, Lim);
+    Loc.Y = FMath::Clamp(Loc.Y, -Lim, Lim);
+    Loc.Z = FMath::Clamp(Loc.Z, -500.0f, 50000.0f);
+    float Fov = GS->PhotoFov;
+    const float Wheel = PC->GetInputAnalogKeyState(EKeys::MouseWheelAxis);
+    if (!FMath::IsNearlyZero(Wheel))
+    {
+        Fov -= Wheel * 4.0f;
+    }
+    if (PC->IsInputKeyDown(EKeys::Z)) { Fov -= 40.0f * Dt; }
+    if (PC->IsInputKeyDown(EKeys::X)) { Fov += 40.0f * Dt; }
+    Fov = FMath::Clamp(Fov, 25.0f, 110.0f);
+    GS->PhotoFov = Fov;
+    PhotoCamera->SetActorLocationAndRotation(Loc, Rot);
+    if (UCameraComponent* Cam = PhotoCamera->GetCameraComponent())
+    {
+        Cam->SetFieldOfView(Fov);
+    }
+    if (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::F12))
+    {
+        CapturePhotoScreenshot(PC);
+    }
+    // Dev hook: DEMON_PHOTO_AUTOSHOT=1 captures one clean frame after entering.
+    {
+        static bool bAutoShot = false;
+        if (!bAutoShot && Now - PhotoModeStartReal > 0.75f &&
+            !FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_PHOTO_AUTOSHOT")).IsEmpty())
+        {
+            bAutoShot = true;
+            CapturePhotoScreenshot(PC);
+        }
+    }
+    if (!GS->PhotoNotice.IsEmpty() && Now > GS->PhotoNoticeUntil)
+    {
+        GS->PhotoNotice.Reset();
+    }
 }
 
 void ADemonGameMode::UpdateCollectibles(APawn* Player, ADemonGameState* GS, float Dt)
@@ -1657,6 +1849,21 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     {
         GS->bUsingGamepad = true;
     }
+    // Photo mode: F9 enters from gameplay; while active the world stays paused
+    // and this tick drives the free camera until F9 / Esc / P exits.
+    if (PC && GS->MenuScreen == DemonMenu::None && !GS->bPhotoMode && PC->WasInputKeyJustPressed(EKeys::F9))
+    {
+        TogglePhotoMode(PC);
+        return;
+    }
+    if (GS->bPhotoMode)
+    {
+        if (PC)
+        {
+            UpdatePhotoMode(PC, DeltaSeconds);
+        }
+        return;
+    }
     if (SettingsTestPhase == 0 && TitleTestPhase == 0 && GS->MenuScreen == DemonMenu::None)
     {
         // Radio station ident on entering a car + rotating station captions.
@@ -1723,6 +1930,18 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     }
     APawn* Player = PC ? PC->GetPawn() : nullptr;
     ApplyPlayerProgressionIfNeeded(Player, GS);
+    // Dev hook: DEMON_PHOTO_MODE=1 enters photo mode once at boot.
+    {
+        static bool bPhotoEnvStarted = false;
+        if (!bPhotoEnvStarted && Player && PC && GS->MenuScreen == DemonMenu::None &&
+            World->GetTimeSeconds() > 6.0f &&
+            !FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_PHOTO_MODE")).IsEmpty())
+        {
+            bPhotoEnvStarted = true;
+            TogglePhotoMode(PC);
+            return;
+        }
+    }
     // Dev hook: DEMON_REPLAY_KEY="chapter.mission" starts a replay once at boot.
     {
         static bool bReplayEnvStarted = false;
