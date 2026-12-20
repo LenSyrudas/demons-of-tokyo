@@ -230,8 +230,10 @@ def main():
           'Cyber District flagship builder missing')
     types_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonTypes.h'),
                      encoding='utf-8').read()
-    check('DemonCollectible' in types_src and 'CollectiblesFound' in types_src and 'DemonSaveVersion = 10' in types_src,
-          'collectibles/save v10 missing from DemonTypes.h')
+    check('DemonCollectible' in types_src and 'CollectiblesFound' in types_src and 'DemonSaveVersion = 11' in types_src,
+          'collectibles/save v11 missing from DemonTypes.h')
+    check('DemonProperty' in types_src and 'OwnedProperties' in types_src and 'IncomeForOwned' in types_src,
+          'properties system missing from DemonTypes.h')
     check('DemonReplay' in types_src and 'MissionBestSeconds' in types_src and 'MissionBestRanks' in types_src,
           'mission replay records missing from DemonTypes.h')
     check('VehicleEngineLevel' in types_src and 'MaxVehicleLevel' in types_src and 'VehiclePaint' in types_src,
@@ -244,7 +246,9 @@ def main():
     check('UpdateCollectibles' in gm_src and 'hero_neko' in gm_src and 'CollectibleMarkers' in gm_src,
           'collectibles runtime missing from game mode')
     check('HotWheels' in types_src and 'HotWheels' in gm_src, 'HotWheels street event missing')
-    check('HotWheels' in types_src and 'HotWheels' in gm_src, 'HotWheels street event missing')
+    check('World_Cyber_' in gm_src, 'Cyber District actors not streamed with central world')
+    check('TryBuyProperty' in gm_src and 'UpdatePropertyIncome' in gm_src and 'DemonMenu::Properties' in gm_src,
+          'properties menu/income runtime missing')
     gs_h_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGameState.h'),
                     encoding='utf-8').read()
     check('DemonStreetEvent' in types_src and 'TryStartStreetEvent' in gm_src and 'UpdateStreetEvent' in gm_src
@@ -264,6 +268,7 @@ def main():
     check('TogglePhotoMode' in gm_src and 'UpdatePhotoMode' in gm_src and 'CapturePhotoScreenshot' in gm_src
           and 'bPhotoMode' in gs_h_src and 'PHOTO MODE' in hud_src,
           'photo mode runtime missing')
+    check('DemonMenu::Properties' in hud_src and 'PROPS %d/%d' in hud_src, 'properties screen missing from HUD')
     npc_src = open(NPC_CPP, encoding='utf-8').read() if os.path.isfile(NPC_CPP) else ''
     char_src = open(CHAR_CPP, encoding='utf-8').read() if os.path.isfile(CHAR_CPP) else ''
     check('ThrowGrenade' in types_src and 'TryThrowGrenade' in char_src and 'ADemonGrenade' in char_src

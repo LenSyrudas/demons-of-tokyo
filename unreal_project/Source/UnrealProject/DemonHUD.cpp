@@ -210,10 +210,12 @@ void ADemonHUD::DrawHUD()
          FLinearColor(0.72f, 0.72f, 0.78f, 0.9f), false, true);
     Text(W - 36.0f, 108.0f, FString::Printf(TEXT("NEKO %d/%d"), C.CollectiblesFound.Num(), DemonCollectible::Count),
          FLinearColor(1.0f, 0.78f, 0.22f, 0.95f), false, true);
+    Text(W - 36.0f, 134.0f, FString::Printf(TEXT("PROPS %d/%d"), C.OwnedProperties.Num(), DemonProperty::Count),
+         FLinearColor(0.55f, 0.95f, 0.72f, 0.95f), false, true);
     for (int32 i = 0; i < 5; ++i)
     {
         const float SX = W - 48.0f - (float)(4 - i) * 34.0f;
-        const float SY = 134.0f;
+        const float SY = 160.0f;
         if (i < C.WantedLevel)
         {
             DrawStar(Canvas, SX, SY, 14.0f, FLinearColor(1.0f, 0.84f, 0.12f, 0.98f));
@@ -772,10 +774,17 @@ void ADemonHUD::DrawHUD()
             }
             Subtitle = FString::Printf(TEXT("COMPLETED %d  -  REPLAY FOR 50%% REWARDS  -  BEST TIME & RANK"), Completed);
         }
+        else if (Screen == DemonMenu::Properties)
+        {
+            Title = TEXT("PROPERTIES");
+            Subtitle = FString::Printf(TEXT("OWNED %d/%d  -  PASSIVE INCOME EVERY %ds"),
+                                       C.OwnedProperties.Num(), DemonProperty::Count,
+                                       DemonProperty::IncomeIntervalSeconds);
+        }
         else if (Screen == DemonMenu::Title)
         {
             Title = TEXT("DEMONS OF TOKYO");
-            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.19.0"), GS->ActiveSaveSlot);
+            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.23.0"), GS->ActiveSaveSlot);
         }
         else if (Screen == DemonMenu::SaveSlots)
         {
@@ -792,7 +801,7 @@ void ADemonHUD::DrawHUD()
         TArray<FString> Values;
         if (Screen == DemonMenu::Pause)
         {
-            Labels = {TEXT("RESUME"), TEXT("CITY MAP"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("BLACK MARKET"), TEXT("SIDE JOBS"), TEXT("MISSION REPLAY"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
+            Labels = {TEXT("RESUME"), TEXT("CITY MAP"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("BLACK MARKET"), TEXT("SIDE JOBS"), TEXT("MISSION REPLAY"), TEXT("PROPERTIES"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
             Values.Init(FString(), Labels.Num());
         }
         else if (Screen == DemonMenu::Settings)
@@ -1103,7 +1112,48 @@ void ADemonHUD::DrawHUD()
                 }
             }
         }
-        if (Screen != DemonMenu::Map && Screen != DemonMenu::Missions)
+        if (Screen == DemonMenu::Properties)
+        {
+            TArray<FString> PLabels;
+            TArray<FString> PValues;
+            for (int32 i = 0; i < DemonProperty::Count; ++i)
+            {
+                const DemonProperty::FDef& Def = DemonProperty::Def(i);
+                const bool bOwned = C.OwnedProperties.Contains(i);
+                PLabels.Add(FString::Printf(TEXT("%s  -  %s"), Def.Name, Def.District));
+                PValues.Add(bOwned
+                    ? FString::Printf(TEXT("OWNED   +$%d / MIN"), Def.IncomePerMinute)
+                    : FString::Printf(TEXT("$%d   +$%d / MIN"), Def.Price, Def.IncomePerMinute));
+            }
+            PLabels.Add(TEXT("BACK"));
+            PValues.Add(FString());
+            const float LX = P.X + 36.0f;
+            const float LY = P.Y + 132.0f;
+            const float LW = P.W - 72.0f;
+            const float RowH = 52.0f;
+            for (int32 i = 0; i < PLabels.Num(); ++i)
+            {
+                const float RY = LY + i * RowH;
+                const bool bSel = GS->MenuIndex == i;
+                const bool bOwnedRow = i < DemonProperty::Count && C.OwnedProperties.Contains(i);
+                DrawRect(bSel ? FLinearColor(0.95f, 0.72f, 0.15f, 0.24f * SelPulse) : FLinearColor(0.065f, 0.085f, 0.13f, 0.78f),
+                         LX, RY, LW, RowH - 6.0f);
+                if (bSel)
+                {
+                    DrawRect(FLinearColor(1.0f, 0.80f, 0.20f, 0.98f), LX, RY, 5.0f, RowH - 6.0f);
+                }
+                MText(LX + 18.0f, RY + 10.0f, PLabels[i],
+                      bSel ? FLinearColor(1.0f, 0.90f, 0.55f, 1.0f) : FLinearColor(0.82f, 0.86f, 0.93f, 0.95f), 0.88f);
+                if (!PValues[i].IsEmpty())
+                {
+                    MText(LX + LW - 18.0f, RY + 10.0f, PValues[i],
+                          bOwnedRow ? FLinearColor(0.42f, 1.0f, 0.58f, 0.98f)
+                                    : (bSel ? FLinearColor(1.0f, 0.84f, 0.25f, 1.0f) : FLinearColor(0.66f, 0.72f, 0.82f, 0.95f)),
+                          0.84f, false, true);
+                }
+            }
+        }
+        if (Screen != DemonMenu::Map && Screen != DemonMenu::Missions && Screen != DemonMenu::Properties)
         {
         for (int32 i = 0; i < Items; ++i)
         {
@@ -1173,7 +1223,9 @@ void ADemonHUD::DrawHUD()
                        ? TEXT("W/S or A/D: Select District    Enter: Set / Clear Waypoint    T: Fast Travel ($150)    M: Close    Esc: Back")
                        : (Screen == DemonMenu::Missions
                               ? TEXT("W/S: Select Mission    Enter: Start Replay (50% rewards)    Esc: Back")
-                              : (Screen == DemonMenu::Shop
+                              : (Screen == DemonMenu::Properties
+                                     ? TEXT("W/S: Select Property    Enter: Buy (passive income every 60 s)    Esc: Back")
+                                     : (Screen == DemonMenu::Shop
                               ? TEXT("W/S or Mouse: Select    Enter / Click: Buy    Esc or B: Back")
                               : (Screen == DemonMenu::SideJobs
                                      ? TEXT("W/S or Mouse: Select    Enter / Click: Start Job    Esc or J: Back")
@@ -1183,7 +1235,7 @@ void ADemonHUD::DrawHUD()
                                                    ? TEXT("W/S or Mouse: Select Slot    Enter / Click: Load / New Game    Esc: Back")
                                                    : (Screen == DemonMenu::Controls
                                                           ? TEXT("W/S/A/D or Mouse: Select    Enter / Click: Rebind / Change Page    Delete: Reset Key    Esc: Back")
-                                                          : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back"))))))));
+                                                          : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back")))))))));
         }
         MText(W * 0.5f, P.Y + P.H - 44.0f, Footer, FLinearColor(0.62f, 0.72f, 0.86f, 0.9f), 0.72f, true);
 

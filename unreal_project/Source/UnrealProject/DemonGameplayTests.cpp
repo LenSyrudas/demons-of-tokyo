@@ -178,7 +178,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
     {
         FDemonCampaign C;
         C.LoadChapters();
-        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"music_volume\":-2,\"sfx_volume\":9,\"difficulty\":9,\"invert_y\":true,\"toggle_aim\":true,\"show_hints\":false,\"subtitles\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"brightness\":99,\"colorblind_mode\":99,\"ui_scale\":99,\"weather_mode\":99,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"gamepad_bindings\":[\"Gamepad_FaceButton_Bottom\",\"NotAKey\",\"Gamepad_FaceButton_Bottom\"],\"collectibles_found\":[\"1.0\",\"1.0\",\"99.9\",\"bad\",\"2.1\"],\"vehicle_engine\":99,\"vehicle_handling\":-4,\"vehicle_armor\":2,\"vehicle_paint\":99,\"mission_best_seconds\":{\"1.1\":42.5,\"2.1\":-4,\"bad\":3},\"mission_best_ranks\":{\"1.1\":\"z\",\"2.1\":\"S\",\"bad\":\"S\"},\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
+        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"music_volume\":-2,\"sfx_volume\":9,\"difficulty\":9,\"invert_y\":true,\"toggle_aim\":true,\"show_hints\":false,\"subtitles\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"brightness\":99,\"colorblind_mode\":99,\"ui_scale\":99,\"weather_mode\":99,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"gamepad_bindings\":[\"Gamepad_FaceButton_Bottom\",\"NotAKey\",\"Gamepad_FaceButton_Bottom\"],\"collectibles_found\":[\"1.0\",\"1.0\",\"99.9\",\"bad\",\"2.1\"],\"vehicle_engine\":99,\"vehicle_handling\":-4,\"vehicle_armor\":2,\"vehicle_paint\":99,\"mission_best_seconds\":{\"1.1\":42.5,\"2.1\":-4,\"bad\":3},\"mission_best_ranks\":{\"1.1\":\"z\",\"2.1\":\"S\",\"bad\":\"S\"},\"owned_properties\":[2,2,-1,99,0],\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
         TestTrue(TEXT("dirty save still parses"), ApplyDemonSave(Dirty, C));
         TestEqual(TEXT("dirty: negative money clamped"), C.Money, 0);
         TestEqual(TEXT("dirty: negative xp clamped"), C.XP, 0);
@@ -204,6 +204,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("dirty: collectibles filtered/deduped"), C.CollectiblesFound.Num() == 2 && C.CollectiblesFound.Contains(TEXT("1.0")) && C.CollectiblesFound.Contains(TEXT("2.1")));
         TestTrue(TEXT("dirty: vehicle tuning clamped"), C.VehicleEngineLevel == 2 && C.VehicleHandlingLevel == 0 && C.VehicleArmorLevel == 2 && C.VehiclePaint == 4);
         TestTrue(TEXT("dirty: mission records sanitized"), C.MissionBestSeconds.Num() == 1 && C.MissionBestSeconds.Contains(TEXT("1.1")) && C.MissionBestRanks.Contains(TEXT("1.1")) && C.MissionBestRanks[TEXT("1.1")] == TEXT("S"));
+        TestTrue(TEXT("dirty: owned properties sanitized"), C.OwnedProperties.Num() == 2 && C.OwnedProperties[0] == 0 && C.OwnedProperties[1] == 2);
         {
             TSet<FKey> UniqueKeys;
             bool bAllBindable = true;
@@ -276,6 +277,12 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("stash duration"), FMath::IsNearlyEqual(DemonStreetEvent::DurationSeconds(DemonStreetEvent::Stash), 55.0f, 0.01f));
         TestTrue(TEXT("event tags"), FString(DemonStreetEvent::TagForType(DemonStreetEvent::NeonRush)) == TEXT("rush"));
         TestTrue(TEXT("hot wheels event"), FString(DemonStreetEvent::NameForType(DemonStreetEvent::HotWheels)) == TEXT("HOT WHEELS") && DemonStreetEvent::RewardMoney(DemonStreetEvent::HotWheels) == 1100 && DemonStreetEvent::RewardXP(DemonStreetEvent::HotWheels) == 55);
+        // Properties catalog.
+        TestEqual(TEXT("three properties"), DemonProperty::Count, 3);
+        TestTrue(TEXT("property names"), FString(DemonProperty::Def(0).Name) == TEXT("NEON LOFT") && FString(DemonProperty::Def(2).Name) == TEXT("SKYLINE PENTHOUSE"));
+        TestEqual(TEXT("loft price"), DemonProperty::Def(0).Price, 4000);
+        TestEqual(TEXT("income all owned"), DemonProperty::IncomeForOwned({0, 1, 2}), 1000);
+        TestEqual(TEXT("income none"), DemonProperty::IncomeForOwned({}), 0);
         // Vehicle tuning catalog + state scaling.
         TestTrue(TEXT("engine tune prices"), DemonShop::VehicleUpgradePrice(0, 3500) == 3500 && DemonShop::VehicleUpgradePrice(1, 3500) == 6000 && DemonShop::VehicleUpgradePrice(2, 3500) == 0);
         TestTrue(TEXT("paint names"), FString(DemonShop::PaintName(0)) == TEXT("CRIMSON") && FString(DemonShop::PaintName(4)) == TEXT("NEON GREEN") && FString(DemonShop::PaintName(5)) == TEXT("CRIMSON"));
@@ -316,6 +323,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         C.VehiclePaint = 3;
         C.MissionBestSeconds.Add(TEXT("1.1"), 47.5f);
         C.MissionBestRanks.Add(TEXT("1.1"), TEXT("S"));
+        C.OwnedProperties = {0, 2};
         TestTrue(TEXT("progression save writes"), SaveDemonToFile(Path, C));
         FDemonCampaign L;
         L.LoadChapters();
@@ -332,6 +340,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestTrue(TEXT("progression: collectibles restored"), L.CollectiblesFound.Num() == 3 && L.CollectiblesFound.Contains(TEXT("1.0")) && L.CollectiblesFound.Contains(TEXT("3.1")) && L.CollectiblesFound.Contains(TEXT("8.0")));
         TestTrue(TEXT("progression: vehicle tuning restored"), L.VehicleEngineLevel == 2 && L.VehicleHandlingLevel == 1 && L.VehicleArmorLevel == 2 && L.VehiclePaint == 3);
         TestTrue(TEXT("progression: mission records restored"), L.MissionBestSeconds.Contains(TEXT("1.1")) && FMath::IsNearlyEqual(L.MissionBestSeconds[TEXT("1.1")], 47.5f, 0.01f) && L.MissionBestRanks.Contains(TEXT("1.1")) && L.MissionBestRanks[TEXT("1.1")] == TEXT("S"));
+        TestTrue(TEXT("progression: properties restored"), L.OwnedProperties.Num() == 2 && L.OwnedProperties[0] == 0 && L.OwnedProperties[1] == 2);
         FM.DeleteDirectory(*Dir, false, true);
     }
     // Atomic save, backup rotation, corrupt-primary fallback and non-clobber.

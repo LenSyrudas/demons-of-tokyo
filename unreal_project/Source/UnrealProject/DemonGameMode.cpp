@@ -281,6 +281,14 @@ void ADemonGameMode::BeginPlay()
     {
         StreetEventCooldown = 0.5f;   // dev hook: trigger a street event quickly
     }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_OWN_ALL_PROPERTIES")).Len() > 0)
+    {
+        if (ADemonGameState* PropGS = GetGameState<ADemonGameState>())
+        {
+            PropGS->Campaign.OwnedProperties = {0, 1, 2};
+            PropertyIncomeTimer = 2.0f;   // dev hook: quick passive-income payout
+        }
+    }
 }
 
 void ADemonGameMode::BuildNavGrid()
@@ -992,6 +1000,85 @@ void ADemonGameMode::UpdatePhotoMode(APlayerController* PC, float Dt)
     {
         GS->PhotoNotice.Reset();
     }
+}
+
+bool ADemonGameMode::TryBuyProperty(int32 Index, APlayerController* PC)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    UWorld* World = GetWorld();
+    if (!GS || !World || Index < 0 || Index >= DemonProperty::Count)
+    {
+        return false;
+    }
+    const float Now = World->GetRealTimeSeconds();
+    FDemonCampaign& C = GS->Campaign;
+    const DemonProperty::FDef& Def = DemonProperty::Def(Index);
+    if (C.OwnedProperties.Contains(Index))
+    {
+        GS->ShowMenuNotice(TEXT("ALREADY OWNED"), Now, 2.5f);
+        DemonAudio::Play(this, TEXT("SW_Interact"), 0.4f, 0.6f);
+        return false;
+    }
+    if (C.Money < Def.Price)
+    {
+        GS->ShowMenuNotice(TEXT("NOT ENOUGH CASH"), Now, 2.5f);
+        DemonAudio::Play(this, TEXT("SW_Interact"), 0.4f, 0.6f);
+        DemonAudio::Play(this, TEXT("VO_Shop_Deny"), 0.85f);
+        return false;
+    }
+    C.Money -= Def.Price;
+    C.OwnedProperties.Add(Index);
+    C.OwnedProperties.Sort();
+    if (ADemonCharacter* Ch = GetShopCharacter(PC))
+    {
+        SyncProgression(Ch, GS);
+    }
+    const bool bSaved = GS->SaveCampaign();
+    GS->ShowMenuNotice(FString::Printf(TEXT("BOUGHT %s  +$%d/MIN"), Def.Name, Def.IncomePerMinute), Now, 3.0f);
+    DemonAudio::Play(this, TEXT("SW_Cash"), 0.5f, 1.05f);
+    DemonAudio::Play(this, TEXT("VO_Shop_Buy"), 0.85f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON PROPERTY: bought index=%d name=%s price=%d income=%d owned=%d money=%d saved=%d"),
+           Index, Def.Name, Def.Price, Def.IncomePerMinute, C.OwnedProperties.Num(), C.Money, bSaved ? 1 : 0);
+    return true;
+}
+
+void ADemonGameMode::UpdatePropertyIncome(APlayerController* PC, float Dt)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    UWorld* World = GetWorld();
+    if (!GS || !World)
+    {
+        return;
+    }
+    const bool bTestRunning = DriveTestPhase || StreamTestPhase || PoliceTestPhase || CarBombTestPhase ||
+        CarAudioTestPhase || CombatTestPhase || DriveByTestPhase || CampaignTestPhase || ShopTestPhase ||
+        SideJobTestPhase || TravelTestPhase || TitleTestPhase || SettingsTestPhase || PerfPhase != 0;
+    if (bTestRunning)
+    {
+        return;
+    }
+    PropertyIncomeTimer -= Dt;
+    if (PropertyIncomeTimer > 0.0f)
+    {
+        return;
+    }
+    PropertyIncomeTimer = (float)DemonProperty::IncomeIntervalSeconds;
+    const int32 Income = DemonProperty::IncomeForOwned(GS->Campaign.OwnedProperties);
+    if (Income <= 0)
+    {
+        return;
+    }
+    GS->Campaign.Money += Income;
+    if (ADemonCharacter* Ch = GetShopCharacter(PC))
+    {
+        SyncProgression(Ch, GS);
+    }
+    const bool bSaved = GS->SaveCampaign();
+    GS->ShowBanner(FString::Printf(TEXT("PROPERTY INCOME  +$%d"), Income), 0, 2.8f);
+    GS->ShowSubtitle(FString::Printf(TEXT("[PROPERTY] Passive income +$%d"), Income),
+                     World->GetRealTimeSeconds(), 4.0f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON PROPERTY: income +$%d owned=%d money=%d saved=%d"),
+           Income, GS->Campaign.OwnedProperties.Num(), GS->Campaign.Money, bSaved ? 1 : 0);
 }
 
 void ADemonGameMode::UpdateCollectibles(APawn* Player, ADemonGameState* GS, float Dt)
@@ -2009,6 +2096,7 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             }
         }
     }
+    UpdatePropertyIncome(PC, DeltaSeconds);
     UpdateCollectibles(Player, GS, DeltaSeconds);
     UpdateStreetEvent(Player, PC, DeltaSeconds);
 
@@ -5235,6 +5323,11 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
             DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.1f);
             break;
         case 7:
+            SetMenuScreen(PC, DemonMenu::Properties);
+            GS->MenuIndex = 0;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.1f);
+            break;
+        case 8:
             {
                 if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
                 {
@@ -5246,7 +5339,7 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
                 DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.2f);
             }
             break;
-        case 8:
+        case 9:
             {
                 // Production hardening: persist free-roam progress before exit and
                 // refuse to quit if the save cannot be written, so quitting never
@@ -5589,6 +5682,10 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
             {
                 ReturnIndex = 6;
             }
+            else if (Screen == DemonMenu::Properties)
+            {
+                ReturnIndex = 7;
+            }
             SetMenuScreen(PC, ReturnScreen);
             GS->MenuIndex = ReturnIndex;
         }
@@ -5692,6 +5789,35 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
                 {
                     StartMissionReplay(FCString::Atoi(*Parts[0]), FCString::Atoi(*Parts[1]), PC);
                 }
+            }
+        }
+        return;
+    }
+    if (Screen == DemonMenu::Properties)
+    {
+        // Fixed list of properties + BACK.
+        const int32 Total = DemonProperty::Count + 1;
+        GS->MenuIndex = FMath::Clamp(GS->MenuIndex, 0, Total - 1);
+        if (bNavUp)
+        {
+            GS->MenuIndex = (GS->MenuIndex - 1 + Total) % Total;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+        }
+        if (bNavDown)
+        {
+            GS->MenuIndex = (GS->MenuIndex + 1) % Total;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+        }
+        if (bConfirm)
+        {
+            if (GS->MenuIndex >= DemonProperty::Count)
+            {
+                SetMenuScreen(PC, DemonMenu::Pause);
+                GS->MenuIndex = 7;
+            }
+            else
+            {
+                TryBuyProperty(GS->MenuIndex, PC);
             }
         }
         return;

@@ -890,6 +890,44 @@ namespace DemonStreetEvent
     }
 }
 
+/** Passive-income properties sold from the Pause -> PROPERTIES screen. */
+namespace DemonProperty
+{
+    inline constexpr int32 Count = 3;
+    inline constexpr int32 IncomeIntervalSeconds = 60;
+
+    struct FDef
+    {
+        const TCHAR* Name;
+        const TCHAR* District;
+        int32 Price;
+        int32 IncomePerMinute;
+    };
+
+    inline const FDef& Def(int32 Index)
+    {
+        static const FDef Defs[Count] = {
+            {TEXT("NEON LOFT"), TEXT("NEO-KYOTO"), 4000, 150},
+            {TEXT("DOCKSIDE GARAGE"), TEXT("COASTAL HEIST"), 7500, 300},
+            {TEXT("SKYLINE PENTHOUSE"), TEXT("CORPORATE ESPIONAGE"), 12000, 550},
+        };
+        return Defs[FMath::Clamp(Index, 0, Count - 1)];
+    }
+
+    inline int32 IncomeForOwned(const TArray<int32>& Owned)
+    {
+        int32 Total = 0;
+        for (int32 Idx : Owned)
+        {
+            if (Idx >= 0 && Idx < Count)
+            {
+                Total += Def(Idx).IncomePerMinute;
+            }
+        }
+        return Total;
+    }
+}
+
 /** Mission replay rules: 50% rewards, S/A/B/C time ranks and best-time records. */
 namespace DemonReplay
 {
@@ -977,6 +1015,7 @@ struct FDemonCampaign
     int32 VehiclePaint = 0;                     // 0..4 -> body paint variant
     TMap<FString, float> MissionBestSeconds;    // key "chapter.mission" -> best replay time
     TMap<FString, FString> MissionBestRanks;    // key -> S/A/B/C best rank
+    TArray<int32> OwnedProperties;              // indices into DemonProperty::Def
 
     void LoadChapters()
     {
@@ -1264,6 +1303,7 @@ inline void ResetDemonCampaignToDefaults(FDemonCampaign& C)
     C.VehiclePaint = 0;
     C.MissionBestSeconds.Reset();
     C.MissionBestRanks.Reset();
+    C.OwnedProperties.Reset();
     C.bLoaded = true;
 }
 
@@ -2039,7 +2079,7 @@ inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, floa
 }
 
 /** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
-inline constexpr int32 DemonSaveVersion = 10;
+inline constexpr int32 DemonSaveVersion = 11;
 
 inline FString DemonSaveBackupPath(const FString& Path)
 {
@@ -2217,6 +2257,20 @@ inline void SanitizeDemonCampaign(FDemonCampaign& C)
             C.MissionBestRanks.Add(Key, DemonReplay::RankForSeconds(C.MissionBestSeconds[Key]));
         }
     }
+
+    // Owned properties: valid 0..Count-1, deduped.
+    {
+        TArray<int32> CleanProps;
+        for (int32 Idx : C.OwnedProperties)
+        {
+            if (Idx >= 0 && Idx < DemonProperty::Count && !CleanProps.Contains(Idx))
+            {
+                CleanProps.Add(Idx);
+            }
+        }
+        CleanProps.Sort();
+        C.OwnedProperties = MoveTemp(CleanProps);
+    }
 }
 
 inline FString SerializeDemonSave(const FDemonCampaign& C)
@@ -2306,6 +2360,14 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
             RankObj->SetStringField(Pair.Key, Pair.Value);
         }
         Obj->SetObjectField(TEXT("mission_best_ranks"), RankObj);
+    }
+    {
+        TArray<TSharedPtr<FJsonValue>> PropArr;
+        for (int32 Idx : C.OwnedProperties)
+        {
+            PropArr.Add(MakeShared<FJsonValueNumber>(Idx));
+        }
+        Obj->SetArrayField(TEXT("owned_properties"), PropArr);
     }
     TArray<TSharedPtr<FJsonValue>> Arr;
     for (const FString& Key : C.CompletedMissions)
@@ -2533,6 +2595,19 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
             if (Pair.Value.IsValid() && Pair.Value->TryGetString(Rank))
             {
                 C.MissionBestRanks.Add(FString(*Pair.Key), Rank);
+            }
+        }
+    }
+    const TArray<TSharedPtr<FJsonValue>>* PropField = nullptr;
+    if (Obj->TryGetArrayField(TEXT("owned_properties"), PropField) && PropField)
+    {
+        C.OwnedProperties.Reset();
+        for (const TSharedPtr<FJsonValue>& V : *PropField)
+        {
+            double N = 0.0;
+            if (V.IsValid() && V->TryGetNumber(N) && FMath::IsFinite(N))
+            {
+                C.OwnedProperties.Add((int32)FMath::Clamp(N, 0.0, 99.0));
             }
         }
     }

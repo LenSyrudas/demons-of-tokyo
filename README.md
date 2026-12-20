@@ -34,11 +34,12 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Cover & dodge roll (v1.20.0)** - new remappable **COVER** action (`C`, gamepad right-stick left; 23 actions total). `ToggleCover` traces 8 directions up to 175 cm for a blocking wall/car, snaps the player 55 cm off the surface, faces outward and switches the idle to `Crouch_Idle_Loop`; cover blocks movement, absorbs **45%** of incoming damage, supports aimed shots and blind fire (6.5° cone), and auto-exits if the wall is lost, on jump, car entry or respawn. HUD shows `IN COVER -45% DMG [C] exit`. **Dodge roll** = Sprint + Jump while moving (LaunchCharacter burst 1100 cm/s, 0.45 s invulnerability window, 1.0 s cooldown, low-profile pose). Pipeline verifier covers 341 checks.
 - **Vehicle depth & Wanted 4+ air support (v1.21.0)** - four new bespoke vehicles: **Hero_Moto** (612 tris: red tank, seat, engine, fork, bars, headlight, exhaust), **Hero_Taxi** (1,304 tris: yellow Neon Cab with glowing roof sign + checker bands), **Hero_SWAT** (724 tris: armored black/blue van with ram bumper, light bar, roof antenna) and **Hero_Heli** (744 tris: police helicopter pod, tail boom/fin, skids, searchlight, rotor mast). Neo-Kyoto's second and third vehicle markers now spawn the motorcycle and taxi; at wanted 4+ pursuit units 3-5 and roadblocks use the SWAT van, and an orbiting **police helicopter** with spinning rotor and tracking searchlight spawns above the player with `[POLICE] AIR UNIT INBOUND - KEEP MOVING` + new neural `VO_Police_Heli` line (VO set now 28). Pipeline verifier covers 403 checks / 12 hero art assets / 6 clips / 28 voice lines.
 - **Cyber District flagship pass (v1.22.0)** - bespoke **Hero_CyberTower** (1,188 tris, ~47 m stepped neon megatower: dark plinth, three setback tiers with cyan/pink light bands and corner strips, glass window strips, holo billboards, metal crown, antenna spire with rings and glowing beacon) at Cyber District `(-26000, +18000)` relative to the zone centre, with cyan/pink lights; enterable **Cyber Clinic** at `(-13500, -6500)` with solid walls/counter, glowing neon shelves, sign board, cyan interior light and the bespoke **Hero_CyberChair** (500 tris: ripperdoc chair with pedestal, cyan/pink trim, armrests, legrest, overhead surgical lamp and twin monitor stands); four holo pylons around the plaza with cyan/pink glow and two point lights. All `World_Cyber_*` actors stream with the central world. Pipeline verifier covers 430 checks / 14 hero art assets / 6 clips / 28 voice lines.
-- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.22.0 measures ~257 fps (zone 1) and ~383 fps (zone 5) at 1600×900 on the reference machine (v1.21.0: ~291 / ~374 fps; v1.20.0: ~259 / ~387 fps; v1.19.0: ~258 / ~379 fps; v1.18.0: ~261 / ~389 fps; v1.17.0: ~262 / ~388 fps; v1.16.0: ~260 / ~389 fps; v1.15.0: ~261 / ~387 fps; v1.14.0: ~335 / ~497 fps; v1.13.0: ~264 / ~389 fps; v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
+- **Properties & passive income (v1.23.0)** - Pause now has **PROPERTIES** (10 pause items) listing three buyable income properties: **Neon Loft** ($4,000, +$150/min), **Dockside Garage** ($7,500, +$300/min) and **Skyline Penthouse** ($12,000, +$550/min). Buy with Enter; owned properties show `OWNED +$X/MIN`, pay passive income every 60 s with `PROPERTY INCOME +$X` banner, `[PROPERTY]` subtitle, cash sound and auto-save. HUD shows `PROPS n/3`. Save version 11 adds `owned_properties` (validated/deduped/sorted; v10 saves start with none). Pipeline verifier covers 433 checks.
+- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.23.0 measures ~153 fps (zone 1) and ~227 fps (zone 5) at 1600×900 on the reference machine (v1.22.0: ~257 / ~383 fps; v1.21.0: ~291 / ~374 fps; v1.20.0: ~259 / ~387 fps; v1.19.0: ~258 / ~379 fps; v1.18.0: ~261 / ~389 fps; v1.17.0: ~262 / ~388 fps; v1.16.0: ~260 / ~389 fps; v1.15.0: ~261 / ~387 fps; v1.14.0: ~335 / ~497 fps; v1.13.0: ~264 / ~389 fps; v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.22.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.22.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.23.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.23.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -105,7 +106,7 @@ Regenerate the bespoke art, animation and voice assets (optional; outputs are co
 
 ```bash
 python pipeline/run_pipeline.py            # art (Blender 5.1) -> anim -> voice -> verify
-python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=430 art=14 anim_clips=6 voice_lines=28
+python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=433 art=14 anim_clips=6 voice_lines=28
 ```
 
 See [pipeline/README.md](pipeline/README.md) for the stage details, asset catalogue and how to add hero meshes, clips and voice lines.
@@ -128,7 +129,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.22.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.23.0.zip` for distribution.
 
 ## Verification
 

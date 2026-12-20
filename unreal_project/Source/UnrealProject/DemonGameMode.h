@@ -118,6 +118,8 @@ protected:
     UPROPERTY()
     TObjectPtr<class ACameraActor> PhotoCamera;
     float PhotoModeStartReal = 0.0f;
+    /** Passive property income timer (seconds until next payout). */
+    float PropertyIncomeTimer = 60.0f;
     TArray<FPendingRespawn> PendingRespawns;
     UPROPERTY()
     TObjectPtr<class ADemonCar> FirstCar;
@@ -268,6 +270,9 @@ protected:
     void TogglePhotoMode(class APlayerController* PC);
     void UpdatePhotoMode(class APlayerController* PC, float Dt);
     void CapturePhotoScreenshot(class APlayerController* PC);
+    /** Properties: buy from the Pause -> PROPERTIES screen; pay passive income. */
+    bool TryBuyProperty(int32 Index, class APlayerController* PC);
+    void UpdatePropertyIncome(class APlayerController* PC, float Dt);
     void CleanupSideJobNpcs();
     FVector2D SideJobClamp(const FVector2D& P) const;
     class ADemonNPC* SpawnSideJobNpc(int32 Chapter, const FString& Arch, const FVector2D& Pos);
