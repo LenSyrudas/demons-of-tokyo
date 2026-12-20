@@ -4,6 +4,8 @@
 
 #include "Misc/AutomationTest.h"
 #include "DemonTypes.h"
+#include "DemonMenu.h"
+#include "DemonMenuWidget.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
@@ -290,6 +292,17 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("request car costs $250 normally"), DemonShop::PriceForItem(DemonShop::RequestCar, PerkCamp), 250);
         PerkCamp.OwnedProperties = {1};
         TestEqual(TEXT("dockside garage makes car delivery free"), DemonShop::PriceForItem(DemonShop::RequestCar, PerkCamp), 0);
+        // Slate menu shell routing.
+        TestTrue(TEXT("slate renders pause"), SDemonMenuWidget::IsSlateScreen(DemonMenu::Pause));
+        TestTrue(TEXT("slate renders title"), SDemonMenuWidget::IsSlateScreen(DemonMenu::Title));
+        TestTrue(TEXT("slate renders save slots"), SDemonMenuWidget::IsSlateScreen(DemonMenu::SaveSlots));
+        TestTrue(TEXT("slate renders shop"), SDemonMenuWidget::IsSlateScreen(DemonMenu::Shop));
+        TestTrue(TEXT("slate renders side jobs"), SDemonMenuWidget::IsSlateScreen(DemonMenu::SideJobs));
+        TestTrue(TEXT("slate renders mission replay"), SDemonMenuWidget::IsSlateScreen(DemonMenu::Missions));
+        TestTrue(TEXT("slate renders properties"), SDemonMenuWidget::IsSlateScreen(DemonMenu::Properties));
+        TestTrue(TEXT("slate leaves map on canvas"), !SDemonMenuWidget::IsSlateScreen(DemonMenu::Map));
+        TestTrue(TEXT("slate leaves settings on canvas"), !SDemonMenuWidget::IsSlateScreen(DemonMenu::Settings));
+        TestTrue(TEXT("slate leaves controls on canvas"), !SDemonMenuWidget::IsSlateScreen(DemonMenu::Controls));
         // Vehicle tuning catalog + state scaling.
         TestTrue(TEXT("engine tune prices"), DemonShop::VehicleUpgradePrice(0, 3500) == 3500 && DemonShop::VehicleUpgradePrice(1, 3500) == 6000 && DemonShop::VehicleUpgradePrice(2, 3500) == 0);
         TestTrue(TEXT("paint names"), FString(DemonShop::PaintName(0)) == TEXT("CRIMSON") && FString(DemonShop::PaintName(4)) == TEXT("NEON GREEN") && FString(DemonShop::PaintName(5)) == TEXT("CRIMSON"));

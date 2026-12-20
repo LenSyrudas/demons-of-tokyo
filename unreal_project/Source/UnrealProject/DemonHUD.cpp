@@ -664,7 +664,7 @@ void ADemonHUD::DrawHUD()
     } // !bTitleScreen
 
     // ---------------- Pause / Settings / Controls overlay ----------------
-    if (GS->MenuScreen != DemonMenu::None)
+    if (GS->MenuScreen != DemonMenu::None && !GS->bSlateMenuActive)
     {
         const int32 Screen = GS->MenuScreen;
         const int32 Items = DemonMenu::ItemCountFor(Screen);
@@ -784,7 +784,7 @@ void ADemonHUD::DrawHUD()
         else if (Screen == DemonMenu::Title)
         {
             Title = TEXT("DEMONS OF TOKYO");
-            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.23.0"), GS->ActiveSaveSlot);
+            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.26.0"), GS->ActiveSaveSlot);
         }
         else if (Screen == DemonMenu::SaveSlots)
         {

@@ -281,6 +281,11 @@ def main():
           'combat depth (grenades/melee combo) missing')
     check('MenuAnimTime' in gs_h_src and 'MenuEase' in hud_src and 'SelPulse' in hud_src,
           'menu transition polish missing')
+    menu_widget_cpp = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonMenuWidget.cpp')
+    menu_widget_src = open(menu_widget_cpp, encoding='utf-8').read() if os.path.isfile(menu_widget_cpp) else ''
+    check('SDemonMenuWidget' in menu_widget_src and 'SButton' in menu_widget_src and 'SOverlay' in menu_widget_src
+          and 'AddViewportWidgetContent' in gm_src and 'bSlateMenuActive' in gs_h_src and 'bSlateMenuActive' in hud_src,
+          'Slate menu widget shell missing')
     check('Cover' in types_src and 'ToggleCover' in char_src and 'TryDodgeRoll' in char_src
           and 'TryEnterCover' in char_src and 'bInCover' in char_src,
           'cover/dodge combat system missing')

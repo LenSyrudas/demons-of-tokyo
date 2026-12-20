@@ -42,6 +42,8 @@ public:
     int32 NavBlockedCells() const { return NavGrid.BlockedCount; }
     int32 GetActiveZones() const { return ActiveZones; }
     bool IsMenuOpen() const;
+    /** Slate menu widget: activate the currently highlighted item (mouse click). */
+    void SlateActivateMenuItem();
 
     UPROPERTY(BlueprintReadOnly, Category = "Demons")
     int32 SpawnedNpcs = 0;
@@ -361,6 +363,8 @@ protected:
     TMap<FKey, bool> PrevActionKeys;
     float LastMenuMouseX = -1.0f;
     float LastMenuMouseY = -1.0f;
+    /** Slate menu shell (v1.26.0) shown above the canvas HUD. */
+    TSharedPtr<class SDemonMenuWidget> MenuWidget;
 
     /** Controls/display settings self-test (env DEMON_SETTINGS_TEST). */
     int32 SettingsTestPhase = 0;

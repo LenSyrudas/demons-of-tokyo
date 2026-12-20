@@ -62,6 +62,9 @@ public:
     int32 MenuParent = 1;        // screen to return to from Settings/Controls (Pause=1, Title=7)
     int32 ControlsPage = 0;      // 0 keyboard/mouse, 1 gamepad
     bool bSettingsDirty = false;
+    /** True when the active menu screen is rendered by the Slate widget
+     *  (SDemonMenuWidget) instead of the canvas HUD overlay. */
+    bool bSlateMenuActive = false;
     bool bRebinding = false;
     int32 RebindAction = -1;
     FString MenuNotice;

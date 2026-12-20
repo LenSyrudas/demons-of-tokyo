@@ -6,6 +6,7 @@
 #include "DemonHUD.h"
 #include "DemonAudio.h"
 #include "DemonMenu.h"
+#include "DemonMenuWidget.h"
 #include "DemonInput.h"
 #include "DemonWeather.h"
 #include "DemonHeli.h"
@@ -124,6 +125,23 @@ void ADemonGameMode::BeginPlay()
         ApplyAudioSettings(GS->Campaign);
         ApplyDisplaySettings(GS->Campaign, true);
         bTitlePending = DemonShouldShowTitle();
+        // Create the Slate menu shell (v1.26.0) once the viewport exists.
+        if (GEngine && GEngine->GameViewport)
+        {
+            SAssignNew(MenuWidget, SDemonMenuWidget)
+                .GameState(GS)
+                .GameMode(this);
+            if (MenuWidget.IsValid())
+            {
+                GEngine->GameViewport->AddViewportWidgetContent(MenuWidget.ToSharedRef(), 100);
+                GS->bSlateMenuActive = SDemonMenuWidget::IsSlateScreen(GS->MenuScreen);
+                UE_LOG(LogTemp, Display, TEXT("DEMON MENU: slate widget attached=1"));
+            }
+        }
+        else
+        {
+            UE_LOG(LogTemp, Display, TEXT("DEMON MENU: slate widget attached=0 (no viewport)"));
+        }
         // Dev hooks for verification: DEMON_WANTED_LEVEL=1..5, DEMON_VEHICLE_TUNE=paint(0..4).
         const FString WantedEnv = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_WANTED_LEVEL"));
         if (!WantedEnv.IsEmpty())
@@ -5065,6 +5083,7 @@ void ADemonGameMode::OpenPauseMenu(APlayerController* PC)
         return;
     }
     GS->MenuScreen = DemonMenu::Pause;
+    GS->bSlateMenuActive = SDemonMenuWidget::IsSlateScreen(GS->MenuScreen);
     GS->MenuIndex = 0;
     GS->MenuParent = DemonMenu::Pause;
     GS->MenuNotice.Reset();
@@ -5092,6 +5111,7 @@ void ADemonGameMode::ClosePauseMenu(APlayerController* PC)
     }
     SaveSettingsIfDirty(PC, GS);
     GS->MenuScreen = DemonMenu::None;
+    GS->bSlateMenuActive = false;
     GS->MenuIndex = 0;
     GS->bRebinding = false;
     GS->RebindAction = -1;
@@ -5116,6 +5136,7 @@ void ADemonGameMode::SetMenuScreen(APlayerController* PC, int32 Screen)
         return;
     }
     GS->MenuScreen = Screen;
+    GS->bSlateMenuActive = SDemonMenuWidget::IsSlateScreen(Screen);
     GS->MenuIndex = 0;
     GS->bRebinding = false;
     GS->RebindAction = -1;
@@ -5364,6 +5385,20 @@ void ADemonGameMode::StartNewGameInSlot(int32 Slot, APawn* Player, APlayerContro
     ApplyPlayerProgressionIfNeeded(Player, GS);
     ClosePauseMenu(PC);
     UE_LOG(LogTemp, Display, TEXT("DEMON TITLE: new game slot=%d"), GS->ActiveSaveSlot);
+}
+
+void ADemonGameMode::SlateActivateMenuItem()
+{
+    UWorld* World = GetWorld();
+    APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || !PC || !GS->bSlateMenuActive)
+    {
+        return;
+    }
+    UE_LOG(LogTemp, Display, TEXT("DEMON MENU: slate activate screen=%d index=%d"),
+           GS->MenuScreen, GS->MenuIndex);
+    ActivateMenuItem(PC);
 }
 
 void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
@@ -5976,53 +6011,60 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
         }
     }
 
-    int32 ViewX = 0;
-    int32 ViewY = 0;
-    PC->GetViewportSize(ViewX, ViewY);
-    const float UIScale = FMath::Clamp(C.UIScale, 0.8f, 1.3f);
-    const float W = (float)FMath::Max(1, ViewX) / UIScale;
-    const float H = (float)FMath::Max(1, ViewY) / UIScale;
-    float MouseX = 0.0f;
-    float MouseY = 0.0f;
-    const bool bHasMouse = PC->GetMousePosition(MouseX, MouseY);
-    MouseX /= UIScale;
-    MouseY /= UIScale;
-    int32 Hover = -1;
-    if (bHasMouse)
+    // Canvas mouse hit-testing only for canvas screens (Map/Settings/Controls).
+    // Slate screens receive clicks through SButton -> SlateActivateMenuItem().
+    if (!GS->bSlateMenuActive)
     {
-        for (int32 i = 0; i < Count; ++i)
+        int32 ViewX = 0;
+        int32 ViewY = 0;
+        PC->GetViewportSize(ViewX, ViewY);
+        const float UIScale = FMath::Clamp(C.UIScale, 0.8f, 1.3f);
+        const float W = (float)FMath::Max(1, ViewX) / UIScale;
+        const float H = (float)FMath::Max(1, ViewY) / UIScale;
+        float MouseX = 0.0f;
+        float MouseY = 0.0f;
+        const bool bHasMouse = PC->GetMousePosition(MouseX, MouseY);
+        MouseX /= UIScale;
+        MouseY /= UIScale;
+        int32 Hover = -1;
+        if (bHasMouse)
         {
-            if (DemonMenu::ItemRect(W, H, Screen, i).Contains(MouseX, MouseY))
+            for (int32 i = 0; i < Count; ++i)
             {
-                Hover = i;
-                break;
+                if (DemonMenu::ItemRect(W, H, Screen, i).Contains(MouseX, MouseY))
+                {
+                    Hover = i;
+                    break;
+                }
             }
         }
-    }
-    if (Hover >= 0)
-    {
-        const bool bMoved = FMath::Abs(MouseX - LastMenuMouseX) > 0.5f || FMath::Abs(MouseY - LastMenuMouseY) > 0.5f;
-        if (bMoved && Hover != GS->MenuIndex)
+        if (Hover >= 0)
         {
-            GS->MenuIndex = Hover;
-            GS->bUsingGamepad = false;
-            UE_LOG(LogTemp, Display, TEXT("DEMON MENU: hover index=%d"), Hover);
-        }
-        if (bClick)
-        {
-            if (Screen == DemonMenu::Settings && Hover < DemonMenu::SetBack)
-            {
-                const DemonMenu::FRect R = DemonMenu::ItemRect(W, H, Screen, Hover);
-                const int32 Dir = MouseX < R.X + R.W * 0.5f ? -1 : 1;
-                GS->MenuIndex = Hover;
-                AdjustMenuValue(Dir, PC);
-            }
-            else
+            const bool bMoved = FMath::Abs(MouseX - LastMenuMouseX) > 0.5f || FMath::Abs(MouseY - LastMenuMouseY) > 0.5f;
+            if (bMoved && Hover != GS->MenuIndex)
             {
                 GS->MenuIndex = Hover;
-                ActivateMenuItem(PC);
+                GS->bUsingGamepad = false;
+                UE_LOG(LogTemp, Display, TEXT("DEMON MENU: hover index=%d"), Hover);
+            }
+            if (bClick)
+            {
+                if (Screen == DemonMenu::Settings && Hover < DemonMenu::SetBack)
+                {
+                    const DemonMenu::FRect R = DemonMenu::ItemRect(W, H, Screen, Hover);
+                    const int32 Dir = MouseX < R.X + R.W * 0.5f ? -1 : 1;
+                    GS->MenuIndex = Hover;
+                    AdjustMenuValue(Dir, PC);
+                }
+                else
+                {
+                    GS->MenuIndex = Hover;
+                    ActivateMenuItem(PC);
+                }
             }
         }
+        LastMenuMouseX = MouseX;
+        LastMenuMouseY = MouseY;
     }
     if (Screen == DemonMenu::Settings)
     {
@@ -6039,8 +6081,6 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
     {
         ActivateMenuItem(PC);
     }
-    LastMenuMouseX = MouseX;
-    LastMenuMouseY = MouseY;
 }
 
 void ADemonGameMode::LogPerfSegment(const TCHAR* Segment)

@@ -37,11 +37,12 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Properties & passive income (v1.23.0)** - Pause now has **PROPERTIES** (10 pause items) listing three buyable income properties: **Neon Loft** ($4,000, +$150/min), **Dockside Garage** ($7,500, +$300/min) and **Skyline Penthouse** ($12,000, +$550/min). Buy with Enter; owned properties show `OWNED +$X/MIN`, pay passive income every 60 s with `PROPERTY INCOME +$X` banner, `[PROPERTY]` subtitle, cash sound and auto-save. HUD shows `PROPS n/3`. Save version 11 adds `owned_properties` (validated/deduped/sorted; v10 saves start with none). Pipeline verifier covers 433 checks.
 - **AI rival street race & traffic schedule (v1.24.0)** - the Street Race side job now spawns an AI rival taxi (`hero_taxi`) that drives the same 4-checkpoint route with waypoint steering/throttle/handbrake AI (`ADemonCar::ConfigureRacePath`), live `RIVAL n/4` progress in the HUD line and finish logging; rival cleans up with the side job. Ambient traffic speed now follows a time-of-day schedule driven by `ADemonWeather::GetDayPhase()` (night 950 cm/s, rush hours 1,250, normal 1,100; refreshed every 5 s). Pipeline verifier covers 435 checks.
 - **Vault Crack event & property perks (v1.25.0)** - fifth dynamic street event **VAULT CRACK**: hold the glowing zone for 6 s (progress decays outside) within 65 s for **+$1,400 / +70 XP**, with live `VAULT CRACK - hold zone ... %` HUD progress. Properties now include gameplay perks: **Neon Loft** gives +25 respawn armor (75 instead of 50), **Dockside Garage** includes the Garage Pass and makes Request Vehicle free, and **Skyline Penthouse** gives +10% cash/XP from street events and Neon Neko finds; the Properties screen lists each perk. Pipeline verifier covers 437 checks.
-- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.25.0 measures ~147 fps (zone 1) and ~219 fps (zone 5) at 1600×900 on the reference machine (v1.24.0: ~154 / ~228 fps; v1.23.0: ~153 / ~227 fps; v1.22.0: ~257 / ~383 fps; v1.21.0: ~291 / ~374 fps; v1.20.0: ~259 / ~387 fps; v1.19.0: ~258 / ~379 fps; v1.18.0: ~261 / ~389 fps; v1.17.0: ~262 / ~388 fps; v1.16.0: ~260 / ~389 fps; v1.15.0: ~261 / ~387 fps; v1.14.0: ~335 / ~497 fps; v1.13.0: ~264 / ~389 fps; v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
+- **Slate menu rewrite (v1.26.0)** - list-based menus are now real Slate widgets (`SDemonMenuWidget`: `SOverlay`/`SBorder`/`SVerticalBox`/`SHorizontalBox`/`SButton`/`STextBlock`) added to the viewport above the canvas HUD. Covers Title, Save Slots, Pause, Black Market, Side Jobs, Mission Replay and Properties with mouse hover/click, keyboard/gamepad navigation, live selection/value/notice refresh, and automatic canvas fallback for Map, Settings and Controls. Canvas menu overlay is skipped when the Slate shell is active; input is de-duplicated so clicks never fire twice. Pipeline verifier covers 438 checks.
+- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.26.0 measures ~280 fps (zone 1) and ~372 fps (zone 5) at 1600×900 on the reference machine (v1.25.0: ~147 / ~219 fps; v1.24.0: ~154 / ~228 fps; v1.23.0: ~153 / ~227 fps; v1.22.0: ~257 / ~383 fps; v1.21.0: ~291 / ~374 fps; v1.20.0: ~259 / ~387 fps; v1.19.0: ~258 / ~379 fps; v1.18.0: ~261 / ~389 fps; v1.17.0: ~262 / ~388 fps; v1.16.0: ~260 / ~389 fps; v1.15.0: ~261 / ~387 fps; v1.14.0: ~335 / ~497 fps; v1.13.0: ~264 / ~389 fps; v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.25.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.25.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.26.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.26.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -108,7 +109,7 @@ Regenerate the bespoke art, animation and voice assets (optional; outputs are co
 
 ```bash
 python pipeline/run_pipeline.py            # art (Blender 5.1) -> anim -> voice -> verify
-python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=437 art=14 anim_clips=6 voice_lines=28
+python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=438 art=14 anim_clips=6 voice_lines=28
 ```
 
 See [pipeline/README.md](pipeline/README.md) for the stage details, asset catalogue and how to add hero meshes, clips and voice lines.
@@ -131,7 +132,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.25.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.26.0.zip` for distribution.
 
 ## Verification
 
