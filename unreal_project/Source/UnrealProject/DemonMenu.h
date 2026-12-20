@@ -17,7 +17,8 @@ namespace DemonMenu
         SideJobs = 5,
         Map = 6,
         Title = 7,
-        SaveSlots = 8
+        SaveSlots = 8,
+        Missions = 9
     };
 
     enum ESettingsRow : int32
@@ -52,7 +53,7 @@ namespace DemonMenu
         ControlsItemCount = DemonInput::ActionCount + 3
     };
 
-    constexpr int32 PauseItemCount = 8;
+    constexpr int32 PauseItemCount = 9;
     constexpr int32 TitleItemCount = 6;
     constexpr int32 SaveSlotItemCount = 4;
     constexpr int32 ShopItemCount = DemonShop::Count;
@@ -158,6 +159,12 @@ namespace DemonMenu
         {
             const float PW = FMath::Clamp(ViewW * 0.74f, 960.0f, 1240.0f);
             const float PH = FMath::Clamp(ViewH - 100.0f, 640.0f, 790.0f);
+            return FRect{(ViewW - PW) * 0.5f, (ViewH - PH) * 0.5f, PW, PH};
+        }
+        if (Screen == Missions)
+        {
+            const float PW = FMath::Clamp(ViewW * 0.66f, 860.0f, 1080.0f);
+            const float PH = FMath::Clamp(ViewH - 100.0f, 600.0f, 760.0f);
             return FRect{(ViewW - PW) * 0.5f, (ViewH - PH) * 0.5f, PW, PH};
         }
         int32 Items = ItemCountFor(Screen);

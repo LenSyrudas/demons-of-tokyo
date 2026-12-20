@@ -708,10 +708,26 @@ void ADemonHUD::DrawHUD()
                                        DemonWorld::MapSizeKm, DemonWorld::MapSizeKm, OpenDistricts,
                                        C.Chapters.Num(), DemonWorld::FastTravelCost);
         }
+        else if (Screen == DemonMenu::Missions)
+        {
+            Title = TEXT("MISSION REPLAY");
+            int32 Completed = 0;
+            for (const FDemonChapter& Chap : C.Chapters)
+            {
+                for (const FDemonMission& M : Chap.Missions)
+                {
+                    if (C.CompletedMissions.Contains(FString::Printf(TEXT("%d.%d"), Chap.Id, M.Id)))
+                    {
+                        ++Completed;
+                    }
+                }
+            }
+            Subtitle = FString::Printf(TEXT("COMPLETED %d  -  REPLAY FOR 50%% REWARDS  -  BEST TIME & RANK"), Completed);
+        }
         else if (Screen == DemonMenu::Title)
         {
             Title = TEXT("DEMONS OF TOKYO");
-            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.4.0"), GS->ActiveSaveSlot);
+            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.13.0"), GS->ActiveSaveSlot);
         }
         else if (Screen == DemonMenu::SaveSlots)
         {
@@ -726,7 +742,7 @@ void ADemonHUD::DrawHUD()
         TArray<FString> Values;
         if (Screen == DemonMenu::Pause)
         {
-            Labels = {TEXT("RESUME"), TEXT("CITY MAP"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("BLACK MARKET"), TEXT("SIDE JOBS"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
+            Labels = {TEXT("RESUME"), TEXT("CITY MAP"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("BLACK MARKET"), TEXT("SIDE JOBS"), TEXT("MISSION REPLAY"), TEXT("SAVE GAME"), TEXT("QUIT TO DESKTOP")};
             Values.Init(FString(), Labels.Num());
         }
         else if (Screen == DemonMenu::Settings)
@@ -985,7 +1001,59 @@ void ADemonHUD::DrawHUD()
             LegY += 24.0f;
             MText(LegX, LegY, FString::Printf(TEXT("TRANSIT $%d"), DemonWorld::FastTravelCost), FLinearColor(1.0f, 0.78f, 0.25f, 0.95f), 0.62f);
         }
-        if (Screen != DemonMenu::Map)
+        if (Screen == DemonMenu::Missions)
+        {
+            // Mission replay list: completed missions + BACK, 12-row scrolling window.
+            TArray<FString> MLabels;
+            TArray<FString> MValues;
+            for (const FDemonChapter& Chap : C.Chapters)
+            {
+                for (const FDemonMission& M : Chap.Missions)
+                {
+                    const FString Key = FString::Printf(TEXT("%d.%d"), Chap.Id, M.Id);
+                    if (!C.CompletedMissions.Contains(Key))
+                    {
+                        continue;
+                    }
+                    MLabels.Add(FString::Printf(TEXT("%d.%d  %s"), Chap.Id, M.Id, *M.Title));
+                    const float* Best = C.MissionBestSeconds.Find(Key);
+                    const FString* Rank = C.MissionBestRanks.Find(Key);
+                    MValues.Add((Best && Rank)
+                        ? FString::Printf(TEXT("BEST %s   RANK %s"), *DemonReplay::FormatTime(*Best), **Rank)
+                        : FString(TEXT("NO RECORD")));
+                }
+            }
+            MLabels.Add(TEXT("BACK"));
+            MValues.Add(FString());
+            const int32 Rows = 12;
+            const int32 TotalRows = MLabels.Num();
+            const int32 Sel = FMath::Clamp(GS->MenuIndex, 0, FMath::Max(0, TotalRows - 1));
+            const int32 First = FMath::Clamp(Sel - Rows / 2, 0, FMath::Max(0, TotalRows - Rows));
+            const float LX = P.X + 36.0f;
+            const float LY = P.Y + 132.0f;
+            const float LW = P.W - 72.0f;
+            const float RowH = 40.0f;
+            for (int32 Row = 0; Row < Rows && First + Row < TotalRows; ++Row)
+            {
+                const int32 i = First + Row;
+                const float RY = LY + Row * RowH;
+                const bool bSel = i == Sel;
+                DrawRect(bSel ? FLinearColor(0.95f, 0.72f, 0.15f, 0.24f) : FLinearColor(0.065f, 0.085f, 0.13f, 0.78f),
+                         LX, RY, LW, RowH - 4.0f);
+                if (bSel)
+                {
+                    DrawRect(FLinearColor(1.0f, 0.80f, 0.20f, 0.98f), LX, RY, 5.0f, RowH - 4.0f);
+                }
+                MText(LX + 18.0f, RY + 7.0f, MLabels[i],
+                      bSel ? FLinearColor(1.0f, 0.90f, 0.55f, 1.0f) : FLinearColor(0.82f, 0.86f, 0.93f, 0.95f), 0.82f);
+                if (!MValues[i].IsEmpty())
+                {
+                    MText(LX + LW - 18.0f, RY + 7.0f, MValues[i],
+                          bSel ? FLinearColor(1.0f, 0.84f, 0.25f, 1.0f) : FLinearColor(0.66f, 0.72f, 0.82f, 0.95f), 0.78f, false, true);
+                }
+            }
+        }
+        if (Screen != DemonMenu::Map && Screen != DemonMenu::Missions)
         {
         for (int32 i = 0; i < Items; ++i)
         {
@@ -1053,7 +1121,9 @@ void ADemonHUD::DrawHUD()
                 ? TEXT("W/S or Mouse: Select    Enter / Click: Confirm    Esc / P: Resume")
                 : (Screen == DemonMenu::Map
                        ? TEXT("W/S or A/D: Select District    Enter: Set / Clear Waypoint    T: Fast Travel ($150)    M: Close    Esc: Back")
-                       : (Screen == DemonMenu::Shop
+                       : (Screen == DemonMenu::Missions
+                              ? TEXT("W/S: Select Mission    Enter: Start Replay (50% rewards)    Esc: Back")
+                              : (Screen == DemonMenu::Shop
                               ? TEXT("W/S or Mouse: Select    Enter / Click: Buy    Esc or B: Back")
                               : (Screen == DemonMenu::SideJobs
                                      ? TEXT("W/S or Mouse: Select    Enter / Click: Start Job    Esc or J: Back")
@@ -1063,7 +1133,7 @@ void ADemonHUD::DrawHUD()
                                                    ? TEXT("W/S or Mouse: Select Slot    Enter / Click: Load / New Game    Esc: Back")
                                                    : (Screen == DemonMenu::Controls
                                                           ? TEXT("W/S/A/D or Mouse: Select    Enter / Click: Rebind / Change Page    Delete: Reset Key    Esc: Back")
-                                                          : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back")))))));
+                                                          : TEXT("W/S: Select    A/D or Arrows: Adjust    Enter / Click: Confirm    Esc: Back"))))))));
         }
         MText(W * 0.5f, P.Y + P.H - 44.0f, Footer, FLinearColor(0.62f, 0.72f, 0.86f, 0.9f), 0.72f, true);
 

@@ -1250,6 +1250,91 @@ void ADemonGameMode::FailStreetEvent(const TCHAR* Reason)
     StreetEventCooldown = FMath::FRandRange(22.0f, 32.0f);
 }
 
+bool ADemonGameMode::StartMissionReplay(int32 ChapterId, int32 MissionId, APlayerController* PC)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!GS || !PC)
+    {
+        return false;
+    }
+    GS->EnsureLoaded();
+    FDemonCampaign& C = GS->Campaign;
+    const FDemonChapter* FoundCh = nullptr;
+    const FDemonMission* FoundM = nullptr;
+    for (const FDemonChapter& Ch : C.Chapters)
+    {
+        if (Ch.Id != ChapterId)
+        {
+            continue;
+        }
+        for (const FDemonMission& M : Ch.Missions)
+        {
+            if (M.Id == MissionId)
+            {
+                FoundCh = &Ch;
+                FoundM = &M;
+                break;
+            }
+        }
+        break;
+    }
+    if (!FoundCh || !FoundM)
+    {
+        return false;
+    }
+    const FString Key = FString::Printf(TEXT("%d.%d"), ChapterId, MissionId);
+    if (!C.CompletedMissions.Contains(Key))
+    {
+        return false;
+    }
+    const FString MarkerKey = FString::Printf(TEXT("Mission_%d_%d"), ChapterId, MissionId);
+    const FVector* Loc = MissionMarkers.Find(MarkerKey);
+    if (!Loc)
+    {
+        return false;
+    }
+    ActiveChapter = ChapterId;
+    ActiveMission = MissionId;
+    ActiveMarker = FVector2D(Loc->X, Loc->Y);
+    Tracker.Configure(*FoundM);
+    if (FoundM->Type == TEXT("race") && Tracker.Checkpoints.Num() > 0)
+    {
+        ActiveMarker = Tracker.Checkpoints[0];
+    }
+    else if (FoundM->Type == TEXT("gather_intel"))
+    {
+        ActiveMarker = Tracker.NextGatherPoint();
+    }
+    PrevMissionProgress = 0;
+    PrepareMissionContent(ChapterId, *FoundM);
+    bHasActiveMission = true;
+    bReplayingMission = true;
+    ReplayChapterId = ChapterId;
+    ReplayMissionId = MissionId;
+    ReplayElapsed = 0.0f;
+    ReplayBaseMoney = FoundM->Money;
+    ReplayBaseXP = FoundM->XP;
+    GS->ActiveMissionText = FString::Printf(TEXT("REPLAY - %s"), *Tracker.ProgressText());
+    GS->ActiveMarkerWorld = ActiveMarker;
+    const int32 RewardMoney = DemonReplay::RewardMoney(ReplayBaseMoney);
+    const int32 RewardXP = DemonReplay::RewardXP(ReplayBaseXP);
+    GS->MissionIntroTitle = FoundM->Title;
+    GS->MissionIntroSub = FString::Printf(TEXT("REPLAY  -  CHAPTER %d  -  REWARD $%d  +%d XP  (50%%)"),
+                                          ChapterId, RewardMoney, RewardXP);
+    GS->MissionIntroTimer = 4.0f;
+    if (GetWorld())
+    {
+        GS->ShowSubtitle(FString::Printf(TEXT("[DISPATCH] Replay: %s"), *FoundM->Title),
+                         GetWorld()->GetRealTimeSeconds(), 4.5f);
+    }
+    PlayMissionDispatchVoice(FoundM->Type);
+    ClosePauseMenu(PC);
+    DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.1f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON REPLAY: started chapter=%d mission=%d key=%s title=%s reward=%d xp=%d"),
+           ChapterId, MissionId, *Key, *FoundM->Title, RewardMoney, RewardXP);
+    return true;
+}
+
 void ADemonGameMode::PrepareActiveMission()
 {
     ADemonGameState* GS = GetGameState<ADemonGameState>();
@@ -1638,6 +1723,24 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     }
     APawn* Player = PC ? PC->GetPawn() : nullptr;
     ApplyPlayerProgressionIfNeeded(Player, GS);
+    // Dev hook: DEMON_REPLAY_KEY="chapter.mission" starts a replay once at boot.
+    {
+        static bool bReplayEnvStarted = false;
+        if (!bReplayEnvStarted && Player && PC)
+        {
+            const FString ReplayKey = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_REPLAY_KEY"));
+            if (!ReplayKey.IsEmpty())
+            {
+                TArray<FString> Parts;
+                ReplayKey.ParseIntoArray(Parts, TEXT("."));
+                if (Parts.Num() >= 2)
+                {
+                    bReplayEnvStarted = true;
+                    StartMissionReplay(FCString::Atoi(*Parts[0]), FCString::Atoi(*Parts[1]), PC);
+                }
+            }
+        }
+    }
     UpdateCollectibles(Player, GS, DeltaSeconds);
     UpdateStreetEvent(Player, PC, DeltaSeconds);
 
@@ -1737,6 +1840,10 @@ void ADemonGameMode::Tick(float DeltaSeconds)
 
     if (Player && bHasActiveMission)
     {
+        if (bReplayingMission)
+        {
+            ReplayElapsed += DeltaSeconds;
+        }
         const FVector PLoc = Player->GetActorLocation();
         const bool bInteract = (PC && DemonActionPressed(PC, &GS->Campaign, DemonInput::Interact)) ||
                                (CampaignTestPhase > 0 && Tracker.Type == TEXT("hack_terminal") &&
@@ -1755,7 +1862,9 @@ void ADemonGameMode::Tick(float DeltaSeconds)
         {
             ActiveMarker = Tracker.NextGatherPoint();
         }
-        GS->ActiveMissionText = Tracker.ProgressText();
+        GS->ActiveMissionText = bReplayingMission
+            ? FString::Printf(TEXT("REPLAY - %s"), *Tracker.ProgressText())
+            : Tracker.ProgressText();
         GS->ActiveMarkerWorld = ActiveMarker;
         GS->ActiveCheckpoints = Tracker.Checkpoints;
         if (Tracker.Progress > PrevMissionProgress)
@@ -1770,7 +1879,72 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             }
             PrevMissionProgress = Tracker.Progress;
         }
-        if (bDone)
+        if (bDone && bReplayingMission)
+        {
+            // Replay completion: 50% rewards, best time/rank record, no double
+            // completion credit; then restore the normal campaign objective.
+            const FString Key = FString::Printf(TEXT("%d.%d"), ActiveChapter, ActiveMission);
+            const FString Title = GS->MissionIntroTitle;
+            const float Elapsed = ReplayElapsed;
+            const FString Rank = DemonReplay::RankForSeconds(Elapsed);
+            const float* OldBest = GS->Campaign.MissionBestSeconds.Find(Key);
+            const bool bNewBest = !OldBest || Elapsed < *OldBest;
+            if (bNewBest)
+            {
+                GS->Campaign.MissionBestSeconds.Add(Key, Elapsed);
+                GS->Campaign.MissionBestRanks.Add(Key, Rank);
+            }
+            const int32 GainedMoney = DemonReplay::RewardMoney(ReplayBaseMoney);
+            const int32 GainedXP = DemonReplay::RewardXP(ReplayBaseXP);
+            GS->Campaign.Money += GainedMoney;
+            GS->Campaign.XP += GainedXP;
+            if (ADemonCharacter* MissionChar = Cast<ADemonCharacter>(Player))
+            {
+                SyncProgression(MissionChar, GS);
+            }
+            else if (ADemonCar* MissionCar = Cast<ADemonCar>(Player))
+            {
+                if (MissionCar->Driver)
+                {
+                    SyncProgression(MissionCar->Driver.Get(), GS);
+                }
+            }
+            const bool bSaved = GS->SaveCampaign();
+            GS->ShowBanner(FString::Printf(TEXT("REPLAY PASSED!  RANK %s  +$%d  +%d XP"), *Rank, GainedMoney, GainedXP), 0, 4.0f);
+            if (World)
+            {
+                GS->ShowSubtitle(FString::Printf(TEXT("[DISPATCH] Replay %s  TIME %s  RANK %s%s"),
+                                                 *Title, *DemonReplay::FormatTime(Elapsed), *Rank,
+                                                 bNewBest ? TEXT("  NEW BEST!") : TEXT("")),
+                                 World->GetRealTimeSeconds(), 6.0f);
+            }
+            DemonAudio::Play(this, TEXT("SW_MissionPass"), 0.85f);
+            DemonAudio::Play(this, TEXT("SW_Cash"), 0.5f);
+            DemonAudio::Play(this, TEXT("VO_Dispatch_Pass"), 0.95f);
+            if (ADemonCharacter* RewardChar = Cast<ADemonCharacter>(Player))
+            {
+                RewardChar->AddAmmoFromKill(ActiveChapter + 1);
+                RewardChar->PlayBespokePose(TEXT("Bespoke_Victory_Loop"), 2.2f);
+            }
+            else if (ADemonCar* RewardCar = Cast<ADemonCar>(Player))
+            {
+                if (RewardCar->Driver)
+                {
+                    RewardCar->Driver->AddAmmoFromKill(ActiveChapter + 1);
+                }
+            }
+            UE_LOG(LogTemp, Display, TEXT("DEMON REPLAY: complete key=%s time=%.1f rank=%s new_best=%d reward=%d xp=%d money=%d saved=%d"),
+                   *Key, Elapsed, *Rank, bNewBest ? 1 : 0, GainedMoney, GainedXP, GS->Campaign.Money, bSaved ? 1 : 0);
+            CleanupMissionContent();
+            bHasActiveMission = false;
+            bReplayingMission = false;
+            ReplayElapsed = 0.0f;
+            ReplayBaseMoney = 0;
+            ReplayBaseXP = 0;
+            PrepareActiveMission();
+            GS->MissionIntroTimer = 0.0f;   // keep the replay result banner unobstructed
+        }
+        else if (bDone)
         {
             const int32 MoneyBefore = GS->Campaign.Money;
             const int32 XPBefore = GS->Campaign.XP;
@@ -4739,6 +4913,11 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
             DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.1f);
             break;
         case 6:
+            SetMenuScreen(PC, DemonMenu::Missions);
+            GS->MenuIndex = 0;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.1f);
+            break;
+        case 7:
             {
                 if (ADemonCharacter* SaveChar = GetShopCharacter(PC))
                 {
@@ -4750,7 +4929,7 @@ void ADemonGameMode::ActivateMenuItem(APlayerController* PC)
                 DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.2f);
             }
             break;
-        case 7:
+        case 8:
             {
                 // Production hardening: persist free-roam progress before exit and
                 // refuse to quit if the save cannot be written, so quitting never
@@ -5089,6 +5268,10 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
             {
                 ReturnIndex = 4;
             }
+            else if (Screen == DemonMenu::Missions)
+            {
+                ReturnIndex = 6;
+            }
             SetMenuScreen(PC, ReturnScreen);
             GS->MenuIndex = ReturnIndex;
         }
@@ -5146,6 +5329,52 @@ void ADemonGameMode::HandleMenuInput(APlayerController* PC, float Dt)
                 GS->ShowMenuNotice(Msg, NowReal);
                 UE_LOG(LogTemp, Display, TEXT("DEMON TRAVEL: denied district=%d msg=%s"), GS->MenuIndex + 1, *Msg);
                 DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 0.55f);
+            }
+        }
+        return;
+    }
+    if (Screen == DemonMenu::Missions)
+    {
+        // Dynamic list of completed missions + BACK.
+        TArray<FString> Keys;
+        for (const FDemonChapter& Chap : GS->Campaign.Chapters)
+        {
+            for (const FDemonMission& M : Chap.Missions)
+            {
+                const FString Key = FString::Printf(TEXT("%d.%d"), Chap.Id, M.Id);
+                if (GS->Campaign.CompletedMissions.Contains(Key))
+                {
+                    Keys.Add(Key);
+                }
+            }
+        }
+        const int32 Total = Keys.Num() + 1;
+        GS->MenuIndex = FMath::Clamp(GS->MenuIndex, 0, Total - 1);
+        if (bNavUp)
+        {
+            GS->MenuIndex = (GS->MenuIndex - 1 + Total) % Total;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+        }
+        if (bNavDown)
+        {
+            GS->MenuIndex = (GS->MenuIndex + 1) % Total;
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.9f);
+        }
+        if (bConfirm)
+        {
+            if (GS->MenuIndex >= Keys.Num())
+            {
+                SetMenuScreen(PC, DemonMenu::Pause);
+                GS->MenuIndex = 6;
+            }
+            else
+            {
+                TArray<FString> Parts;
+                Keys[GS->MenuIndex].ParseIntoArray(Parts, TEXT("."));
+                if (Parts.Num() >= 2)
+                {
+                    StartMissionReplay(FCString::Atoi(*Parts[0]), FCString::Atoi(*Parts[1]), PC);
+                }
             }
         }
         return;

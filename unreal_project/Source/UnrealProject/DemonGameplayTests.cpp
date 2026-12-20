@@ -178,7 +178,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
     {
         FDemonCampaign C;
         C.LoadChapters();
-        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"music_volume\":-2,\"sfx_volume\":9,\"difficulty\":9,\"invert_y\":true,\"toggle_aim\":true,\"show_hints\":false,\"subtitles\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"brightness\":99,\"colorblind_mode\":99,\"ui_scale\":99,\"weather_mode\":99,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"gamepad_bindings\":[\"Gamepad_FaceButton_Bottom\",\"NotAKey\",\"Gamepad_FaceButton_Bottom\"],\"collectibles_found\":[\"1.0\",\"1.0\",\"99.9\",\"bad\",\"2.1\"],\"vehicle_engine\":99,\"vehicle_handling\":-4,\"vehicle_armor\":2,\"vehicle_paint\":99,\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
+        const FString Dirty = TEXT("{\"save_version\":2,\"money\":-500,\"xp\":-10,\"wanted\":99,\"unlocked_chapter\":99,\"current_chapter\":99,\"mouse_sensitivity\":50,\"master_volume\":-3,\"music_volume\":-2,\"sfx_volume\":9,\"difficulty\":9,\"invert_y\":true,\"toggle_aim\":true,\"show_hints\":false,\"subtitles\":false,\"window_mode\":99,\"resolution_index\":-4,\"vsync\":true,\"graphics_quality\":99,\"field_of_view\":500,\"brightness\":99,\"colorblind_mode\":99,\"ui_scale\":99,\"weather_mode\":99,\"key_bindings\":[\"X\",\"X\",\"BogusKey\",\"Escape\",\"LeftMouseButton\"],\"gamepad_bindings\":[\"Gamepad_FaceButton_Bottom\",\"NotAKey\",\"Gamepad_FaceButton_Bottom\"],\"collectibles_found\":[\"1.0\",\"1.0\",\"99.9\",\"bad\",\"2.1\"],\"vehicle_engine\":99,\"vehicle_handling\":-4,\"vehicle_armor\":2,\"vehicle_paint\":99,\"mission_best_seconds\":{\"1.1\":42.5,\"2.1\":-4,\"bad\":3},\"mission_best_ranks\":{\"1.1\":\"z\",\"2.1\":\"S\",\"bad\":\"S\"},\"completed_missions\":[\"1.1\",\"1.1\",\"999.999\",\"\",\" 1.1 \",\"1.2\"]}");
         TestTrue(TEXT("dirty save still parses"), ApplyDemonSave(Dirty, C));
         TestEqual(TEXT("dirty: negative money clamped"), C.Money, 0);
         TestEqual(TEXT("dirty: negative xp clamped"), C.XP, 0);
@@ -203,6 +203,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("dirty: weather mode clamped"), C.WeatherMode, 1);
         TestTrue(TEXT("dirty: collectibles filtered/deduped"), C.CollectiblesFound.Num() == 2 && C.CollectiblesFound.Contains(TEXT("1.0")) && C.CollectiblesFound.Contains(TEXT("2.1")));
         TestTrue(TEXT("dirty: vehicle tuning clamped"), C.VehicleEngineLevel == 2 && C.VehicleHandlingLevel == 0 && C.VehicleArmorLevel == 2 && C.VehiclePaint == 4);
+        TestTrue(TEXT("dirty: mission records sanitized"), C.MissionBestSeconds.Num() == 1 && C.MissionBestSeconds.Contains(TEXT("1.1")) && C.MissionBestRanks.Contains(TEXT("1.1")) && C.MissionBestRanks[TEXT("1.1")] == TEXT("S"));
         {
             TSet<FKey> UniqueKeys;
             bool bAllBindable = true;
@@ -284,6 +285,10 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         Tuned.MaxSpeedScale = 1.24f; Tuned.AccelScale = 1.40f; Tuned.SteerScale = 1.20f;
         Tuned.Step(1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
         TestTrue(TEXT("engine tune accelerates faster"), Tuned.Speed > Stock.Speed);
+        // Mission replay rules.
+        TestTrue(TEXT("replay ranks"), FString(DemonReplay::RankForSeconds(45.0f)) == TEXT("S") && FString(DemonReplay::RankForSeconds(120.0f)) == TEXT("A") && FString(DemonReplay::RankForSeconds(240.0f)) == TEXT("B") && FString(DemonReplay::RankForSeconds(500.0f)) == TEXT("C"));
+        TestTrue(TEXT("replay rewards 50 percent"), DemonReplay::RewardMoney(5000) == 2500 && DemonReplay::RewardXP(200) == 100);
+        TestTrue(TEXT("replay time format"), DemonReplay::FormatTime(47.5f) == TEXT("47.5s") && DemonReplay::FormatTime(75.2f) == TEXT("1:15.2"));
     }
     // v3 progression fields round-trip.
     {
@@ -308,6 +313,8 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         C.VehicleHandlingLevel = 1;
         C.VehicleArmorLevel = 2;
         C.VehiclePaint = 3;
+        C.MissionBestSeconds.Add(TEXT("1.1"), 47.5f);
+        C.MissionBestRanks.Add(TEXT("1.1"), TEXT("S"));
         TestTrue(TEXT("progression save writes"), SaveDemonToFile(Path, C));
         FDemonCampaign L;
         L.LoadChapters();
@@ -323,6 +330,7 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("progression: side jobs completed restored"), L.SideJobsCompleted, 7);
         TestTrue(TEXT("progression: collectibles restored"), L.CollectiblesFound.Num() == 3 && L.CollectiblesFound.Contains(TEXT("1.0")) && L.CollectiblesFound.Contains(TEXT("3.1")) && L.CollectiblesFound.Contains(TEXT("8.0")));
         TestTrue(TEXT("progression: vehicle tuning restored"), L.VehicleEngineLevel == 2 && L.VehicleHandlingLevel == 1 && L.VehicleArmorLevel == 2 && L.VehiclePaint == 3);
+        TestTrue(TEXT("progression: mission records restored"), L.MissionBestSeconds.Contains(TEXT("1.1")) && FMath::IsNearlyEqual(L.MissionBestSeconds[TEXT("1.1")], 47.5f, 0.01f) && L.MissionBestRanks.Contains(TEXT("1.1")) && L.MissionBestRanks[TEXT("1.1")] == TEXT("S"));
         FM.DeleteDirectory(*Dir, false, true);
     }
     // Atomic save, backup rotation, corrupt-primary fallback and non-clobber.

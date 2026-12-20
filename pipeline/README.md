@@ -149,7 +149,7 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **311** assertions across:
+`pipeline/verify_pipeline.py` currently checks **313** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
   real-world bounds (all six hero assets);
@@ -162,7 +162,7 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=311 art=7 anim_clips=5 voice_lines=27
+PIPELINE VERIFY: PASS checks=313 art=7 anim_clips=5 voice_lines=27
 ```
 
 The Unreal rebuild log should contain:
@@ -234,6 +234,18 @@ expiry or player death fails the event with `VO_Event_Fail`. Dev hooks:
   paint material. `ApplyVehicleTuningToCars` refreshes player-accessible cars
   after purchase; garage delivery applies the current build with a repair.
   Dev hooks: `DEMON_WANTED_LEVEL=1..5`, `DEMON_VEHICLE_TUNE=0..4`.
+
+### Mission replay & rankings (v1.14.0)
+
+Pause → **MISSION REPLAY** (`DemonMenu::Missions`) lists every completed mission
+with its best time/rank and a BACK row in a 12-row scrolling window. Selecting a
+mission calls `StartMissionReplay(chapter, mission, PC)`, which re-arms the
+tracker/mission content, shows a `REPLAY` briefing card and starts the gameplay
+timer (`ReplayElapsed`). Replay completion pays 50% money/XP, computes an
+S/A/B/C rank (S ≤ 90 s, A ≤ 180 s, B ≤ 360 s), stores a new best time/rank in
+save v10 (`mission_best_seconds` / `mission_best_ranks`), shows
+`REPLAY PASSED! RANK ...` + dispatch subtitle, and restores the normal campaign
+mission. Dev hook: `DEMON_REPLAY_KEY="chapter.mission"` starts a replay at boot.
 
 ### Dev photo hooks
 

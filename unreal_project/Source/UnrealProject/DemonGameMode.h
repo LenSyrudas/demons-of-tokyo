@@ -99,6 +99,13 @@ protected:
     UPROPERTY()
     TArray<TObjectPtr<class ADemonCar>> RoadblockCars;
     float RoadblockTimer = 2.0f;
+    /** Mission replay state: active replay chapter/mission + gameplay timer. */
+    bool bReplayingMission = false;
+    int32 ReplayChapterId = 0;
+    int32 ReplayMissionId = 0;
+    float ReplayElapsed = 0.0f;
+    int32 ReplayBaseMoney = 0;
+    int32 ReplayBaseXP = 0;
     TArray<FPendingRespawn> PendingRespawns;
     UPROPERTY()
     TObjectPtr<class ADemonCar> FirstCar;
@@ -243,6 +250,8 @@ protected:
     void CleanupStreetEventActors();
     /** Re-apply Black Market vehicle tuning to all player-accessible cars. */
     void ApplyVehicleTuningToCars(bool bRepair);
+    /** Start a completed mission as a replay (50% rewards, best time/rank). */
+    bool StartMissionReplay(int32 ChapterId, int32 MissionId, class APlayerController* PC);
     void CleanupSideJobNpcs();
     FVector2D SideJobClamp(const FVector2D& P) const;
     class ADemonNPC* SpawnSideJobNpc(int32 Chapter, const FString& Arch, const FVector2D& Pos);

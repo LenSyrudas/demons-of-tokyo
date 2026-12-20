@@ -208,8 +208,10 @@ def main():
     check('hero_gt' in build_src, 'build_unreal.py does not use the bespoke Kitsune GT')
     types_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonTypes.h'),
                      encoding='utf-8').read()
-    check('DemonCollectible' in types_src and 'CollectiblesFound' in types_src and 'DemonSaveVersion = 9' in types_src,
-          'collectibles/save v9 missing from DemonTypes.h')
+    check('DemonCollectible' in types_src and 'CollectiblesFound' in types_src and 'DemonSaveVersion = 10' in types_src,
+          'collectibles/save v10 missing from DemonTypes.h')
+    check('DemonReplay' in types_src and 'MissionBestSeconds' in types_src and 'MissionBestRanks' in types_src,
+          'mission replay records missing from DemonTypes.h')
     check('VehicleEngineLevel' in types_src and 'MaxVehicleLevel' in types_src and 'VehiclePaint' in types_src,
           'vehicle tuning fields missing from DemonTypes.h')
     pose_src = open(POSE_CPP, encoding='utf-8').read() if os.path.isfile(POSE_CPP) else ''
@@ -230,6 +232,9 @@ def main():
                    encoding='utf-8').read()
     check('ApplyVehicleTuningToCars' in gm_src and 'ApplyVehicleTuning' in car_src and 'ApplyPaintMaterial' in car_src,
           'vehicle tuning runtime missing')
+    check('StartMissionReplay' in gm_src and 'DemonMenu::Missions' in gm_src and 'MissionBestSeconds' in gm_src
+          and 'bReplayingMission' in gm_src,
+          'mission replay runtime missing')
     npc_src = open(NPC_CPP, encoding='utf-8').read() if os.path.isfile(NPC_CPP) else ''
     char_src = open(CHAR_CPP, encoding='utf-8').read() if os.path.isfile(CHAR_CPP) else ''
     for vid in EXPECTED_VOICE:

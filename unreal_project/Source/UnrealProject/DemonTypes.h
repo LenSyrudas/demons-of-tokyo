@@ -878,6 +878,41 @@ namespace DemonStreetEvent
     }
 }
 
+/** Mission replay rules: 50% rewards, S/A/B/C time ranks and best-time records. */
+namespace DemonReplay
+{
+    inline constexpr float RewardScale = 0.5f;
+
+    inline const TCHAR* RankForSeconds(float Seconds)
+    {
+        if (Seconds <= 90.0f) return TEXT("S");
+        if (Seconds <= 180.0f) return TEXT("A");
+        if (Seconds <= 360.0f) return TEXT("B");
+        return TEXT("C");
+    }
+
+    inline int32 RewardMoney(int32 BaseMoney)
+    {
+        return FMath::Max(100, FMath::RoundToInt(BaseMoney * RewardScale));
+    }
+
+    inline int32 RewardXP(int32 BaseXP)
+    {
+        return FMath::Max(10, FMath::RoundToInt(BaseXP * RewardScale));
+    }
+
+    inline FString FormatTime(float Seconds)
+    {
+        const int32 Mins = (int32)(Seconds / 60.0f);
+        const float Rem = Seconds - Mins * 60.0f;
+        if (Mins > 0)
+        {
+            return FString::Printf(TEXT("%d:%04.1f"), Mins, Rem);
+        }
+        return FString::Printf(TEXT("%.1fs"), Rem);
+    }
+}
+
 /** Chapter / mission campaign state loaded from Content/Data/chapters.json
  *  (written by unreal/chapter_system_unreal.py) with an embedded fallback. */
 struct FDemonCampaign
@@ -928,6 +963,8 @@ struct FDemonCampaign
     int32 VehicleHandlingLevel = 0;             // 0..2 -> steering response
     int32 VehicleArmorLevel = 0;                // 0..2 -> max health + damage resistance
     int32 VehiclePaint = 0;                     // 0..4 -> body paint variant
+    TMap<FString, float> MissionBestSeconds;    // key "chapter.mission" -> best replay time
+    TMap<FString, FString> MissionBestRanks;    // key -> S/A/B/C best rank
 
     void LoadChapters()
     {
@@ -1213,6 +1250,8 @@ inline void ResetDemonCampaignToDefaults(FDemonCampaign& C)
     C.VehicleHandlingLevel = 0;
     C.VehicleArmorLevel = 0;
     C.VehiclePaint = 0;
+    C.MissionBestSeconds.Reset();
+    C.MissionBestRanks.Reset();
     C.bLoaded = true;
 }
 
@@ -1988,7 +2027,7 @@ inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, floa
 }
 
 /** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
-inline constexpr int32 DemonSaveVersion = 9;
+inline constexpr int32 DemonSaveVersion = 10;
 
 inline FString DemonSaveBackupPath(const FString& Path)
 {
@@ -2125,6 +2164,47 @@ inline void SanitizeDemonCampaign(FDemonCampaign& C)
         }
         C.CollectiblesFound = MoveTemp(CleanNeko);
     }
+
+    // Mission replay records: keep only valid mission keys, finite times, S/A/B/C ranks.
+    for (auto It = C.MissionBestSeconds.CreateIterator(); It; ++It)
+    {
+        if (!ValidKeys.Contains(It.Key()) || !FMath::IsFinite(It.Value()) || It.Value() <= 0.0f)
+        {
+            It.RemoveCurrent();
+        }
+        else
+        {
+            It.Value() = FMath::Clamp(It.Value(), 0.1f, 100000.0f);
+        }
+    }
+    for (auto It = C.MissionBestRanks.CreateIterator(); It; ++It)
+    {
+        if (!C.MissionBestSeconds.Contains(It.Key()))
+        {
+            It.RemoveCurrent();
+            continue;
+        }
+        FString Rank = It.Value().ToUpper();
+        if (Rank != TEXT("S") && Rank != TEXT("A") && Rank != TEXT("B") && Rank != TEXT("C"))
+        {
+            Rank = DemonReplay::RankForSeconds(C.MissionBestSeconds[It.Key()]);
+        }
+        It.Value() = Rank;
+    }
+    {
+        TArray<FString> MissingRanks;
+        for (const auto& Pair : C.MissionBestSeconds)
+        {
+            if (!C.MissionBestRanks.Contains(Pair.Key))
+            {
+                MissingRanks.Add(Pair.Key);
+            }
+        }
+        for (const FString& Key : MissingRanks)
+        {
+            C.MissionBestRanks.Add(Key, DemonReplay::RankForSeconds(C.MissionBestSeconds[Key]));
+        }
+    }
 }
 
 inline FString SerializeDemonSave(const FDemonCampaign& C)
@@ -2201,6 +2281,20 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
     Obj->SetNumberField(TEXT("vehicle_handling"), C.VehicleHandlingLevel);
     Obj->SetNumberField(TEXT("vehicle_armor"), C.VehicleArmorLevel);
     Obj->SetNumberField(TEXT("vehicle_paint"), C.VehiclePaint);
+    {
+        TSharedRef<FJsonObject> SecObj = MakeShared<FJsonObject>();
+        for (const auto& Pair : C.MissionBestSeconds)
+        {
+            SecObj->SetNumberField(Pair.Key, Pair.Value);
+        }
+        Obj->SetObjectField(TEXT("mission_best_seconds"), SecObj);
+        TSharedRef<FJsonObject> RankObj = MakeShared<FJsonObject>();
+        for (const auto& Pair : C.MissionBestRanks)
+        {
+            RankObj->SetStringField(Pair.Key, Pair.Value);
+        }
+        Obj->SetObjectField(TEXT("mission_best_ranks"), RankObj);
+    }
     TArray<TSharedPtr<FJsonValue>> Arr;
     for (const FString& Key : C.CompletedMissions)
     {
@@ -2404,6 +2498,32 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
         }
     }
 
+    const TSharedPtr<FJsonObject>* SecObjPtr = nullptr;
+    if (Obj->TryGetObjectField(TEXT("mission_best_seconds"), SecObjPtr) && SecObjPtr)
+    {
+        C.MissionBestSeconds.Reset();
+        for (const auto& Pair : (*SecObjPtr)->Values)
+        {
+            double N = 0.0;
+            if (Pair.Value.IsValid() && Pair.Value->TryGetNumber(N) && FMath::IsFinite(N))
+            {
+                C.MissionBestSeconds.Add(FString(*Pair.Key), (float)FMath::Clamp(N, 0.0, 100000.0));
+            }
+        }
+    }
+    const TSharedPtr<FJsonObject>* RankObjPtr = nullptr;
+    if (Obj->TryGetObjectField(TEXT("mission_best_ranks"), RankObjPtr) && RankObjPtr)
+    {
+        C.MissionBestRanks.Reset();
+        for (const auto& Pair : (*RankObjPtr)->Values)
+        {
+            FString Rank;
+            if (Pair.Value.IsValid() && Pair.Value->TryGetString(Rank))
+            {
+                C.MissionBestRanks.Add(FString(*Pair.Key), Rank);
+            }
+        }
+    }
     const TArray<TSharedPtr<FJsonValue>>* NekoField = nullptr;
     if (Obj->TryGetArrayField(TEXT("collectibles_found"), NekoField) && NekoField)
     {
