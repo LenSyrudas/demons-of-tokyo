@@ -110,12 +110,16 @@ append a row to `CLIP_SPECS`, re-run the stage, and use the clip name from C++
 ## 3. Voice stage
 
 `pipeline/voice/voice_lines.json` is the voice-over script. Each line has an
-ID (`VO_*`), a speaker (voice name + rate + DSP category), text and a matching
-HUD subtitle. `generate_voice.py`:
+ID (`VO_*`), a speaker (SAPI fallback voice, `piper_voice`, rate + DSP
+category), text and a matching HUD subtitle. `generate_voice.py`:
 
-1. renders raw 22.05 kHz mono 16-bit WAVs offline through Windows SAPI
-   (`System.Speech`, `sapi_render.ps1`, voices `Microsoft Zira Desktop` /
-   `Microsoft David Desktop`);
+1. renders raw 22.05 kHz mono 16-bit WAVs offline. Default provider `auto`
+   uses **Piper neural TTS** (`pip install piper-tts`) with public-domain voices
+   `en_US-ljspeech-high` (dispatch/radio host) and `en_US-norman-medium`
+   (fixer/police/radio host); models auto-download to git-ignored
+   `pipeline/voice/models/`. If Piper is unavailable, it falls back to Windows
+   SAPI (`System.Speech`, `sapi_render.ps1`, `Microsoft Zira/David Desktop`).
+   Use `--provider piper` or `--provider sapi` to force one engine;
 2. trims silence and applies a category DSP chain:
    `clean` (fixer), `dispatch` (band-limited console), `police` (narrow-band
    saturated radio + low squelch bed), `radio` (warm music-radio band);
@@ -144,10 +148,12 @@ and three dynamic street event scanner lines (start / pass / fail).
 - `VO_Event_Start` / `VO_Event_Pass` / `VO_Event_Fail` for dynamic street
   events (stash drop, bounty, neon rush).
 
-To add or change a line: edit `voice_lines.json`, run
-`python pipeline/run_pipeline.py --stage voice`, then `build_unreal.py`.
-To swap in a different TTS engine (Piper, a recording session, etc.), keep the
-same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
+Current `voice_manifest.json` provider: `piper-neural (en_US-ljspeech-high,
+en_US-norman-medium)`. To add or change a line: edit `voice_lines.json`, run
+`python pipeline/run_pipeline.py --stage voice` (or
+`python pipeline/voice/generate_voice.py --provider piper`), then
+`build_unreal.py`. To swap in a different TTS engine or a recording session,
+keep the same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 

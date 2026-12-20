@@ -4,26 +4,31 @@
   "speakers": {
     "dispatch": {
       "voice": "Microsoft Zira Desktop",
+      "piper_voice": "ljspeech",
       "rate": 1,
       "category": "dispatch"
     },
     "fixer": {
       "voice": "Microsoft David Desktop",
+      "piper_voice": "norman",
       "rate": 0,
       "category": "clean"
     },
     "police": {
       "voice": "Microsoft David Desktop",
+      "piper_voice": "norman",
       "rate": 2,
       "category": "police"
     },
     "radio0": {
       "voice": "Microsoft Zira Desktop",
+      "piper_voice": "ljspeech",
       "rate": 0,
       "category": "radio"
     },
     "radio1": {
       "voice": "Microsoft David Desktop",
+      "piper_voice": "norman",
       "rate": 1,
       "category": "radio"
     }

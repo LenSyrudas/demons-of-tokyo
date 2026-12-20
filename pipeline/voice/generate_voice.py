@@ -20,6 +20,7 @@ and the desktop voices Microsoft David Desktop / Microsoft Zira Desktop.
 """
 import argparse
 import array
+import importlib.util
 import json
 import math
 import os
@@ -28,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 import wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,7 +38,15 @@ SCRIPT_PATH = os.path.join(HERE, 'voice_lines.json')
 RENDER_PS1 = os.path.join(HERE, 'sapi_render.ps1')
 OUT_DIR = os.path.join(WORKSPACE_ROOT, 'audio', 'voice')
 MANIFEST_PATH = os.path.join(HERE, 'voice_manifest.json')
+MODELS_DIR = os.path.join(HERE, 'models')
 SR = 22050
+PIPER_BASE_URL = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/'
+# Public-domain Piper voices (see each voice's MODEL_CARD in rhasspy/piper-voices).
+PIPER_VOICES = {
+    'ljspeech': ('ljspeech/high/en_US-ljspeech-high', 'en_US-ljspeech-high'),
+    'norman': ('norman/medium/en_US-norman-medium', 'en_US-norman-medium'),
+}
+PIPER_LENGTH_SCALE = {0: 1.0, 1: 0.94, 2: 0.88}
 
 
 # ---------------------------------------------------------------------------
@@ -164,7 +174,58 @@ def load_script():
         return json.load(fh)
 
 
-def render(only=None, keep_raw=False, verbose=True):
+def piper_available():
+    return (importlib.util.find_spec('piper') is not None or importlib.util.find_spec('piper_tts') is not None)
+
+
+def ensure_piper_model(name):
+    """Download a public-domain Piper voice ONNX + JSON into pipeline/voice/models."""
+    if name not in PIPER_VOICES:
+        raise RuntimeError('unknown Piper voice: %s' % name)
+    rel, stem = PIPER_VOICES[name]
+    os.makedirs(MODELS_DIR, exist_ok=True)
+    onnx = os.path.join(MODELS_DIR, stem + '.onnx')
+    cfg = os.path.join(MODELS_DIR, stem + '.onnx.json')
+    for local, remote in ((onnx, rel + '.onnx'), (cfg, rel + '.onnx.json')):
+        if not os.path.isfile(local) or os.path.getsize(local) < 1000:
+            urllib.request.urlretrieve(PIPER_BASE_URL + remote, local)
+    return onnx
+
+
+def render_piper(lines, speakers, tmp_dir, jobs):
+    """Render each line with Piper neural TTS (offline ONNX voices)."""
+    needed = sorted({speakers[l['speaker']].get('piper_voice', 'norman') for l in lines})
+    models = {name: ensure_piper_model(name) for name in needed}
+    for line, job in zip(lines, jobs):
+        spk = speakers[line['speaker']]
+        model = models[spk.get('piper_voice', 'norman')]
+        rate = spk.get('rate', 0)
+        cmd = [sys.executable, '-m', 'piper', '-m', model, '-f', job['out'],
+               '--length-scale', str(PIPER_LENGTH_SCALE.get(rate, 1.0))]
+        proc = subprocess.run(cmd, input=line['text'], capture_output=True, text=True, encoding='utf-8')
+        if proc.returncode != 0 or not os.path.isfile(job['out']):
+            sys.stderr.write(proc.stdout + '\n' + proc.stderr + '\n')
+            raise RuntimeError('Piper render failed for %s' % line['id'])
+    return 'piper-neural (%s)' % ', '.join(sorted({PIPER_VOICES[n][1] for n in needed}))
+
+
+def render_sapi(lines, speakers, tmp_dir, jobs):
+    """Fallback: offline Windows SAPI (System.Speech) via sapi_render.ps1."""
+    jobs_path = os.path.join(tmp_dir, 'jobs.json')
+    with open(jobs_path, 'w', encoding='utf-8') as fh:
+        json.dump(jobs, fh, indent=2)
+    powershell = shutil.which('powershell') or shutil.which('pwsh')
+    if not powershell:
+        raise RuntimeError('PowerShell is required for the Windows SAPI voice renderer')
+    cmd = [powershell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', RENDER_PS1, '-JobsJson', jobs_path]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stdout + '\n' + proc.stderr + '\n')
+        raise RuntimeError('SAPI render failed (exit %d)' % proc.returncode)
+    return 'windows-sapi'
+
+
+def render(only=None, keep_raw=False, verbose=True, provider='auto'):
     script = load_script()
     speakers = script['speakers']
     lines = script['lines']
@@ -185,22 +246,23 @@ def render(only=None, keep_raw=False, verbose=True):
             'text': line['text'],
             'out': os.path.join(tmp_dir, line['id'] + '.raw.wav').replace('\\', '/'),
         })
-    jobs_path = os.path.join(tmp_dir, 'jobs.json')
-    with open(jobs_path, 'w', encoding='utf-8') as fh:
-        json.dump(jobs, fh, indent=2)
 
-    powershell = shutil.which('powershell') or shutil.which('pwsh')
-    if not powershell:
-        raise RuntimeError('PowerShell is required for the Windows SAPI voice renderer')
-    cmd = [powershell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', RENDER_PS1, '-JobsJson', jobs_path]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        sys.stderr.write(proc.stdout + '\n' + proc.stderr + '\n')
-        raise RuntimeError('SAPI render failed (exit %d)' % proc.returncode)
+    use_piper = provider == 'piper' or (provider == 'auto' and piper_available())
+    provider_label = 'windows-sapi'
+    if use_piper:
+        try:
+            provider_label = render_piper(lines, speakers, tmp_dir, jobs)
+        except Exception as exc:
+            if provider == 'piper':
+                raise
+            print('VOICE: Piper unavailable (%s); falling back to SAPI' % exc)
+            provider_label = render_sapi(lines, speakers, tmp_dir, jobs)
+    else:
+        provider_label = render_sapi(lines, speakers, tmp_dir, jobs)
 
     manifest = {
         'version': 1,
-        'provider': 'windows-sapi',
+        'provider': provider_label,
         'sample_rate': SR,
         'script': 'pipeline/voice/voice_lines.json',
         'lines': [],
@@ -222,7 +284,8 @@ def render(only=None, keep_raw=False, verbose=True):
             'id': line['id'],
             'speaker': line['speaker'],
             'category': spk.get('category', 'clean'),
-            'voice': spk['voice'],
+            'voice': spk.get('piper_voice', spk['voice']) if provider_label.startswith('piper') else spk['voice'],
+            'piper_voice': spk.get('piper_voice', ''),
             'rate': spk.get('rate', 0),
             'text': line['text'],
             'subtitle': line.get('subtitle', ''),
@@ -248,7 +311,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--only', nargs='*', help='render only these line IDs')
     ap.add_argument('--list', action='store_true', help='list scripted lines and exit')
-    ap.add_argument('--keep-raw', action='store_true', help='keep raw SAPI renders in the temp folder')
+    ap.add_argument('--keep-raw', action='store_true', help='keep raw renders in the temp folder')
+    ap.add_argument('--provider', choices=['auto', 'piper', 'sapi'], default='auto',
+                    help='auto: Piper neural TTS when installed, else Windows SAPI')
     args = ap.parse_args()
     script = load_script()
     if args.list:
@@ -256,7 +321,7 @@ def main():
             print('%-22s %-8s %s' % (line['id'], line['speaker'], line['text']))
         return 0
     try:
-        render(set(args.only) if args.only else None, keep_raw=args.keep_raw)
+        render(set(args.only) if args.only else None, keep_raw=args.keep_raw, provider=args.provider)
     except Exception as exc:
         print('VOICE FAILED: %s' % exc, file=sys.stderr)
         return 1

@@ -253,10 +253,15 @@ project itself:
 - **Voice-over lines** (`pipeline/voice/generate_voice.py` -> 27 `VO_*` lines in
   `audio/voice/VO_*.wav`, including v1.11.0 boss dispatch, shop, travel,
   collectible and radio DJ chatter lines plus v1.12.0 street-event scanner
-  lines): original script and DSP processing rendered offline
-  with the locally installed Windows SAPI desktop voices (Microsoft David
-  Desktop / Microsoft Zira Desktop) through `System.Speech`. No third-party
-  voice recordings or cloud TTS services are used. See
-  `pipeline/voice/voice_lines.json` and `voice_manifest.json` for the full
-  script, and `pipeline/README.md` for replacing the renderer with recorded or
-  licensed voice acting.
+  lines): original script and DSP processing rendered offline with **Piper
+  neural TTS** (MIT-licensed `piper-tts`, https://github.com/OHF-Voice/piper1-gpl)
+  using public-domain voices from `rhasspy/piper-voices`:
+  `en_US-ljspeech-high` (LJ Speech Dataset, public domain) and
+  `en_US-norman-medium` (LibriVox, public domain; see each voice's MODEL_CARD).
+  Voice models are downloaded on demand to git-ignored `pipeline/voice/models/`
+  and are not redistributed here; only the generated WAVs are shipped. Windows
+  SAPI desktop voices (Microsoft David Desktop / Microsoft Zira Desktop) remain
+  as an offline fallback when Piper is unavailable. No cloud TTS services are
+  used. See `pipeline/voice/voice_lines.json` and `voice_manifest.json` for the
+  full script/provider metadata, and `pipeline/README.md` for replacing the
+  renderer with recorded voice acting.

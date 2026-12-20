@@ -17,6 +17,9 @@ __pycache__/
 *.pyo
 .ruff_cache/
 
+# Local neural TTS voice models (downloaded on demand by pipeline/voice/generate_voice.py)
+pipeline/voice/models/
+
 # Syrudas agent run history (local logs/databases)
 runs/
 swarm.verify.json
