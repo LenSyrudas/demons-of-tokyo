@@ -243,7 +243,8 @@ project itself:
   (2,984 tris), `hero_vending` (600 tris), `hero_torii` (1,464 tris),
   `hero_gt` (1,160 tris), `hero_police` (1,256 tris), `hero_neko` (1,988 tris),
   `hero_arcade` (452 tris), `hero_taxi` (1,304 tris), `hero_swat` (724 tris),
-  `hero_moto` (612 tris) and `hero_heli` (744 tris). Procedurally modelled in
+  `hero_moto` (612 tris), `hero_heli` (744 tris), `hero_cyber_tower` (1,188 tris)
+  and `hero_cyber_chair` (500 tris). Procedurally modelled in
   Blender 5.1; materials are the project's existing kit PBR/emissive materials.
 - **Bespoke animation clips** (`pipeline/animation/compile_bespoke_anims.py` ->
   `unreal_project/Content/Anim/demon_bespoke_anims.bin`):

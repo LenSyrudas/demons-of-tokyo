@@ -38,7 +38,8 @@ CHAR_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'Demo
 
 EXPECTED_ART = ('hero_pagoda', 'hero_ramen_stall', 'hero_vending',
                 'hero_torii', 'hero_gt', 'hero_police', 'hero_neko', 'hero_arcade',
-                'hero_taxi', 'hero_swat', 'hero_moto', 'hero_heli')
+                'hero_taxi', 'hero_swat', 'hero_moto', 'hero_heli',
+                'hero_cyber_tower', 'hero_cyber_chair')
 EXPECTED_CLIPS = ('Bespoke_Victory_Loop', 'Bespoke_Dance_Loop', 'Bespoke_Bow',
                   'Bespoke_Shopkeeper_Loop', 'Bespoke_Boss_Loop', 'Bespoke_Finisher')
 EXPECTED_VOICE = (
@@ -148,6 +149,10 @@ def main():
                 check(size[0] > 1.6 and size[2] > 0.9, 'moto bounds wrong')
             elif name == 'hero_heli':
                 check(size[0] > 6.0 and size[2] > 1.5, 'heli bounds wrong')
+            elif name == 'hero_cyber_tower':
+                check(size[2] > 40.0 and size[0] > 12.0, 'cyber tower bounds wrong')
+            elif name == 'hero_cyber_chair':
+                check(size[2] > 2.5 and size[0] > 1.5, 'cyber chair bounds wrong')
             elif name == 'hero_neko':
                 check(size[2] > 1.0 and size[0] > 0.5, 'neko bounds wrong')
             elif name == 'hero_arcade':
@@ -220,6 +225,9 @@ def main():
           'build_unreal.py does not spawn the bespoke arcade cabinet')
     check('hero_moto' in build_src and 'hero_taxi' in build_src,
           'build_unreal.py does not use the bespoke motorcycle/taxi markers')
+    check('spawn_cyber_district' in build_src and 'hero_cyber_tower' in build_src and 'World_Cyber_Tower' in build_src
+          and 'World_Cyber_Clinic_' in build_src,
+          'Cyber District flagship builder missing')
     types_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonTypes.h'),
                      encoding='utf-8').read()
     check('DemonCollectible' in types_src and 'CollectiblesFound' in types_src and 'DemonSaveVersion = 10' in types_src,

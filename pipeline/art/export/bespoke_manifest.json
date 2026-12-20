@@ -349,6 +349,62 @@
           1.08
         ]
       }
+    },
+    "hero_cyber_tower": {
+      "file": "pipeline/art/export/hero_cyber_tower.fbx",
+      "object": "Hero_CyberTower",
+      "vertex_count": 746,
+      "triangle_count": 1188,
+      "materials": [
+        "m_concrete_dark",
+        "m_neon_cyan",
+        "m_neon_pink",
+        "m_glass",
+        "m_roof",
+        "m_neon_board",
+        "m_neon_amber",
+        "m_metal",
+        "m_lamp"
+      ],
+      "bounds_m": {
+        "min": [
+          -6.5,
+          -6.5,
+          0.0
+        ],
+        "max": [
+          6.5,
+          6.5,
+          47.95
+        ]
+      }
+    },
+    "hero_cyber_chair": {
+      "file": "pipeline/art/export/hero_cyber_chair.fbx",
+      "object": "Hero_CyberChair",
+      "vertex_count": 296,
+      "triangle_count": 500,
+      "materials": [
+        "m_metal",
+        "m_suit",
+        "m_clothd",
+        "m_neon_cyan",
+        "m_neon_board",
+        "m_neon_pink",
+        "m_lamp"
+      ],
+      "bounds_m": {
+        "min": [
+          -0.97,
+          -1.18,
+          0.0
+        ],
+        "max": [
+          0.97,
+          0.8,
+          2.88
+        ]
+      }
     }
   }
 }

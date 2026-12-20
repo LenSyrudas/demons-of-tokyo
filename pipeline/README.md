@@ -64,6 +64,8 @@ with `apply_scale_options='FBX_SCALE_ALL'`, and writes
 | `hero_swat` | `hero_swat.fbx` | 724 | 10 | Armored SWAT van (5.4 m): black hull, blue stripes, ram bumper, red/blue light bar, big wheels, roof antenna. Used by wanted 4+ pursuit units and roadblocks. |
 | `hero_moto` | `hero_moto.fbx` | 612 | 6 | Motorcycle (2.1 m): wheels/rims, red tank, seat, engine, fork, bars, headlight, exhaust. Used for `Vehicle_1_1` in Neo-Kyoto. |
 | `hero_heli` | `hero_heli.fbx` | 744 | 6 | Police helicopter (6.5 m): cockpit pod, tail boom/fin, skids, searchlight housing, rotor mast and tail rotor. Driven by `ADemonHeli` at wanted 4+ (separate spinning rotor + tracking spotlight). |
+| `hero_cyber_tower` | `hero_cyber_tower.fbx` | 1,188 | 9 | Cyber District megatower (~47 m): dark plinth, three setback tiers with cyan/pink bands + corner strips, glass window strips, holo billboards, metal crown, spire with rings and glowing beacon. Placed at zone7 `(-26000, +18000)` relative (`World_Cyber_Tower`). |
+| `hero_cyber_chair` | `hero_cyber_chair.fbx` | 500 | 7 | Ripperdoc chair (2.9 m): metal pedestal, dark padded seat/backrest/headrest, cyan/pink light trim, armrests, legrest, overhead surgical lamp arm/head and twin monitor stands. Placed inside the Cyber Clinic (`World_Cyber_Clinic_Chair`). |
 
 Material slots use the exact `build_unreal.KIT_MATERIALS_SPEC` keys (`m_wood`,
 `m_accentred`, `m_roof`, `m_lamp`, `m_neon_*`, ...). `ensure_bespoke_art()` in
@@ -162,7 +164,7 @@ keep the same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **403** assertions across:
+`pipeline/verify_pipeline.py` currently checks **430** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
   real-world bounds (all six hero assets);
@@ -175,14 +177,14 @@ keep the same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=403 art=12 anim_clips=6 voice_lines=28
+PIPELINE VERIFY: PASS checks=430 art=14 anim_clips=6 voice_lines=28
 ```
 
 The Unreal rebuild log should contain:
 
 ```
 Voice ready: 28/28 VO lines
-Bespoke art ready: ['hero_arcade', 'hero_gt', 'hero_heli', 'hero_moto', 'hero_neko', 'hero_pagoda', 'hero_police', 'hero_ramen_stall', 'hero_swat', 'hero_taxi', 'hero_torii', 'hero_vending']
+Bespoke art ready: ['hero_arcade', 'hero_cyber_chair', 'hero_cyber_tower', 'hero_gt', 'hero_heli', 'hero_moto', 'hero_neko', 'hero_pagoda', 'hero_police', 'hero_ramen_stall', 'hero_swat', 'hero_taxi', 'hero_torii', 'hero_vending']
 Spawned landmark torii gates: 8
 Spawned flagship district actors: 43 (bespoke=[...])
 ```

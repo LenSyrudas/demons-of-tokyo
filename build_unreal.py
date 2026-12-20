@@ -3439,6 +3439,79 @@ def spawn_district_shops(kit, props) -> int:
     return count
 
 
+def spawn_cyber_district(kit, bespoke) -> int:
+    """Cyber District flagship pass: bespoke 46 m neon megatower landmark,
+    enterable ripperdoc Cyber Clinic with bespoke chair, and holo pylons."""
+    if not kit:
+        return 0
+    ch = next((c for c in CHAPTER_ZONES if c['id'] == 7), None)
+    if ch is None:
+        return 0
+    cx = ch['x'] * CM_PER_KM
+    cy = ch['y'] * CM_PER_KM
+    count = 0
+
+    def box(x, y, z, w, d, h, mat_key, label, solid=False, yaw=0.0):
+        nonlocal count
+        a = _art_cube(kit, x, y, z, w, d, h, mat_key, yaw, label)
+        if a is not None:
+            if solid:
+                try:
+                    set_actor_collision_profile(a, 'BlockAll')
+                except Exception:
+                    pass
+            count += 1
+        return a
+
+    # --- Bespoke neon megatower landmark ---
+    tx, ty = cx - 26000.0, cy + 18000.0
+    if bespoke.get('hero_cyber_tower') is not None:
+        a = spawn_static_mesh_actor(tx, ty, 15.0, bespoke['hero_cyber_tower'], label='World_Cyber_Tower')
+        if a is not None:
+            set_actor_collision_profile(a, 'BlockAll')
+            count += 1
+        _spawn_point_light(tx, ty - 900.0, 1200.0, (70, 210, 255), 1500.0, 3200.0, 'World_Cyber_TowerLight')
+        _spawn_point_light(tx, ty, 300.0, (255, 60, 190), 700.0, 1600.0, 'World_Cyber_TowerPink')
+
+    # --- Enterable ripperdoc Cyber Clinic (open front faces +Y / district centre) ---
+    clx, cly = cx - 13500.0, cy - 6500.0
+    box(clx, cly, 16.0, 900.0, 700.0, 10.0, 'm_sidewalk_world', 'World_Cyber_Clinic_Floor')
+    box(clx, cly - 330.0, 190.0, 900.0, 26.0, 350.0, 'm_concrete_dark', 'World_Cyber_Clinic_BackWall', True)
+    box(clx - 430.0, cly, 190.0, 26.0, 680.0, 350.0, 'm_concrete_dark', 'World_Cyber_Clinic_LeftWall', True)
+    box(clx + 430.0, cly, 190.0, 26.0, 680.0, 350.0, 'm_concrete_dark', 'World_Cyber_Clinic_RightWall', True)
+    box(clx, cly, 372.0, 980.0, 780.0, 24.0, 'm_roof', 'World_Cyber_Clinic_Roof')
+    box(clx, cly + 240.0, 74.0, 600.0, 80.0, 132.0, 'm_metal', 'World_Cyber_Clinic_Counter', True)
+    box(clx, cly - 305.0, 220.0, 760.0, 22.0, 220.0, 'm_roof', 'World_Cyber_Clinic_Shelves')
+    for row in range(4):
+        box(clx, cly - 288.0, 118.0 + row * 54.0, 700.0, 8.0, 10.0,
+            'm_neon_cyan' if row % 2 == 0 else 'm_neon_pink', f'World_Cyber_Clinic_ShelfGlow{row}')
+    box(clx, cly + 405.0, 352.0, 820.0, 18.0, 92.0, 'm_neon_board', 'World_Cyber_Clinic_SignBoard')
+    box(clx, cly + 416.0, 366.0, 600.0, 8.0, 16.0, 'm_neon_cyan', 'World_Cyber_Clinic_SignNeon')
+    box(clx - 270.0, cly + 416.0, 332.0, 150.0, 8.0, 10.0, 'm_neon_pink', 'World_Cyber_Clinic_SignNeon2')
+    _spawn_point_light(clx, cly + 40.0, 300.0, (90, 210, 255), 320.0, 950.0, 'World_Cyber_ClinicLight')
+    if bespoke.get('hero_cyber_chair') is not None:
+        a = spawn_static_mesh_actor(clx, cly - 60.0, 21.0, bespoke['hero_cyber_chair'],
+                                    label='World_Cyber_Clinic_Chair')
+        if a is not None:
+            set_actor_collision_profile(a, 'NoCollision')
+            count += 1
+
+    # --- Holo pylons around the district plaza ---
+    pylon_spots = [(-7000.0, 11500.0, 'm_neon_cyan'), (7000.0, 11500.0, 'm_neon_pink'),
+                   (-17500.0, -11000.0, 'm_neon_pink'), (17500.0, -11000.0, 'm_neon_cyan')]
+    for pi, (dx, dy, key) in enumerate(pylon_spots):
+        px, py = cx + dx, cy + dy
+        box(px, py, 20.0, 220.0, 220.0, 40.0, 'm_concrete_dark', f'World_Cyber_Pylon{pi}_Base', True)
+        box(px, py, 170.0, 70.0, 70.0, 260.0, 'm_neon_board', f'World_Cyber_Pylon{pi}_Body')
+        box(px, py, 190.0, 82.0, 82.0, 16.0, key, f'World_Cyber_Pylon{pi}_GlowA')
+        box(px, py, 290.0, 82.0, 82.0, 16.0, key, f'World_Cyber_Pylon{pi}_GlowB')
+        if pi in (0, 1):
+            _spawn_point_light(px, py, 260.0, (90, 210, 255) if key == 'm_neon_cyan' else (255, 70, 190),
+                               260.0, 700.0, f'World_Cyber_PylonLight{pi}')
+    unreal.log(f'Spawned Cyber District actors: {count} (bespoke={sorted(bespoke.keys())})')
+    return count
+
+
 def spawn_gameplay_content(assets, manifest):
     """Spawn world, environment, buildings and all gameplay markers."""
     kit = assets['materials']
@@ -3498,6 +3571,7 @@ def spawn_gameplay_content(assets, manifest):
     spawn_flagship_district(assets.get('materials', {}), assets.get('real_props', {}),
                             assets.get('bespoke', {}))
     spawn_district_shops(assets.get('materials', {}), assets.get('real_props', {}))
+    spawn_cyber_district(assets.get('materials', {}), assets.get('bespoke', {}))
 
     # UI widget blueprint (the UIManager contract asset)
     ensure_directory('/Game/UI')

@@ -438,7 +438,7 @@ void ADemonGameMode::SpawnRuntimeActors()
                      Label.StartsWith(TEXT("World_Crosswalk_")) || Label.StartsWith(TEXT("World_RealTree_")) ||
                      Label.StartsWith(TEXT("World_RealProp_")) || Label.StartsWith(TEXT("World_Park")) ||
                      Label.StartsWith(TEXT("World_Kiosk_")) || Label.StartsWith(TEXT("World_NeonArch_")) ||
-                     Label.StartsWith(TEXT("World_Flagship_")))
+                     Label.StartsWith(TEXT("World_Flagship_")) || Label.StartsWith(TEXT("World_Cyber_")))
             {
                 CentralWorldActors.Add(Actor);
             }

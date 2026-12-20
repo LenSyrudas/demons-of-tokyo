@@ -870,6 +870,89 @@ def build_arcade():
     return join_parts(parts, 'Hero_Arcade')
 
 
+# ---------------------------------------------------------------------------
+# hero_cyber_tower (Cyber District megatower landmark, ~46 m tall)
+# ---------------------------------------------------------------------------
+def build_cyber_tower():
+    """Stepped neon megatower: dark plinth, three setback tiers wrapped in
+    cyan/pink light bands and corner strips, holo billboards, glass panels,
+    metal crown, antenna spire and glowing orb."""
+    parts = []
+    box(parts, (0, 0, 0.5), (13.0, 13.0, 1.0), 'm_concrete_dark', name='plinth')
+    tiers = [(10.0, 14.0, 1.0, 'm_concrete_dark'), (7.6, 12.0, 15.0, 'm_concrete_dark'), (5.6, 10.0, 27.0, 'm_roof')]
+    for ti, (w, h, z0, mat) in enumerate(tiers):
+        box(parts, (0, 0, z0 + h * 0.5), (w, w, h), mat, name='tier')
+        # horizontal neon bands every ~3 m
+        bands = 4 if ti < 2 else 3
+        for b in range(bands):
+            bz = z0 + 1.8 + b * (h - 3.0) / max(1, bands - 1)
+            bm = 'm_neon_cyan' if (b + ti) % 2 == 0 else 'm_neon_pink'
+            box(parts, (0, 0, bz), (w + 0.12, w + 0.12, 0.16), bm, name='band')
+        # corner vertical strips
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                cm = 'm_neon_cyan' if (sx * sy > 0) else 'm_neon_pink'
+                box(parts, (sx * (w * 0.5 + 0.04), sy * (w * 0.5 + 0.04), z0 + h * 0.5),
+                    (0.16, 0.16, h * 0.92), cm, name='corner_neon')
+        # glass window strips on each face
+        for side in range(4):
+            dx, dy = [(0, -1), (1, 0), (0, 1), (-1, 0)][side]
+            for row in range(3 if ti == 0 else 2):
+                wz = z0 + 2.6 + row * (h - 4.5) / max(1, 2)
+                size = (w * 0.62, 0.08, 0.55) if dy != 0 else (0.08, w * 0.62, 0.55)
+                box(parts, (dx * (w * 0.5 + 0.03), dy * (w * 0.5 + 0.03), wz), size,
+                    'm_glass', name='window_strip')
+    # Holographic billboards on the lower tier (+/-Y faces) and one +X face.
+    for sy in (-1, 1):
+        y = sy * 5.08
+        box(parts, (0, y, 8.4), (6.2, 0.14, 3.2), 'm_neon_board', name='billboard')
+        for k in range(4):
+            box(parts, (-1.2 + k * 0.8, y + sy * 0.08, 9.3 - (k % 2) * 0.9), (0.55, 0.05, 0.5),
+                'm_neon_cyan' if k % 2 == 0 else 'm_neon_pink', name='billboard_glyph')
+    box(parts, (5.08, 0, 8.4), (0.14, 6.2, 3.2), 'm_neon_board', name='billboard_side')
+    for k in range(3):
+        box(parts, (5.16, -1.2 + k * 1.2, 9.0 - (k % 2) * 0.7), (0.05, 0.8, 0.6),
+            'm_neon_amber' if k % 2 == 0 else 'm_neon_cyan', name='billboard_side_glyph')
+    # Metal crown, spire, rings and orb.
+    box(parts, (0, 0, 38.2), (3.8, 3.8, 3.0), 'm_metal', name='crown')
+    box(parts, (0, 0, 39.85), (4.3, 4.3, 0.28), 'm_neon_cyan', name='crown_neon')
+    cyl(parts, (0, 0, 43.4), 0.22, 7.6, 'm_metal', verts=10, name='spire')
+    for rz in (40.8, 42.6, 44.4):
+        cyl(parts, (0, 0, rz), 0.95 - (rz - 40.8) * 0.16, 0.16, 'm_metal', verts=12, name='spire_ring')
+    sphere(parts, (0, 0, 47.4), 0.55, 'm_lamp', segs=12, rings=8, name='beacon')
+    return join_parts(parts, 'Hero_CyberTower')
+
+
+# ---------------------------------------------------------------------------
+# hero_cyber_chair (ripperdoc chair inside the Cyber Clinic)
+# ---------------------------------------------------------------------------
+def build_cyber_chair():
+    """Ripperdoc operating chair: metal pedestal, dark padded seat/backrest,
+    cyan light strips, armrests, legrest, overhead surgical lamp arm and two
+    monitor stands."""
+    parts = []
+    cyl(parts, (0, 0, 0.09), 0.58, 0.18, 'm_metal', verts=16, name='base')
+    cyl(parts, (0, 0, 0.40), 0.22, 0.46, 'm_metal', verts=12, name='pedestal')
+    box(parts, (0, 0, 0.72), (0.88, 0.82, 0.22), 'm_suit', name='seat')
+    box(parts, (0, 0.42, 1.36), (0.88, 0.20, 1.42), 'm_suit', name='backrest')
+    box(parts, (0, 0.55, 2.14), (0.48, 0.16, 0.28), 'm_clothd', name='headrest')
+    for sx in (-1, 1):
+        box(parts, (sx * 0.48, 0.42, 1.36), (0.06, 0.06, 1.30), 'm_neon_cyan', name='back_neon')
+        box(parts, (sx * 0.55, 0.02, 1.05), (0.18, 0.90, 0.10), 'm_metal', name='armrest')
+        box(parts, (sx * 0.55, 0.36, 0.90), (0.10, 0.10, 0.32), 'm_metal', name='arm_support')
+        box(parts, (sx * 0.92, 0.30, 1.50), (0.06, 0.52, 0.36), 'm_neon_board', name='monitor')
+        box(parts, (sx * 0.96, 0.30, 1.50), (0.025, 0.42, 0.26), 'm_neon_cyan', name='monitor_screen')
+        cyl(parts, (sx * 0.92, 0.30, 0.72), 0.035, 1.20, 'm_metal', verts=8, name='monitor_stand')
+    box(parts, (0, -0.78, 0.64), (0.74, 0.80, 0.16), 'm_suit', rot=(0.35, 0, 0), name='legrest')
+    box(parts, (0, -0.02, 0.86), (0.94, 0.86, 0.06), 'm_neon_pink', name='seat_trim')
+    # Overhead surgical lamp arm + lamp head.
+    cyl(parts, (0.72, 0.46, 1.72), 0.07, 2.2, 'm_metal', verts=8, name='lamp_post')
+    cyl(parts, (0.22, 0.46, 2.82), 0.065, 1.10, 'm_metal', verts=8, rot=(0, math.pi / 2, 0), name='lamp_arm')
+    cyl(parts, (-0.34, 0.46, 2.72), 0.30, 0.16, 'm_lamp', verts=14, name='lamp_head')
+    cyl(parts, (-0.34, 0.46, 2.84), 0.34, 0.07, 'm_metal', verts=14, name='lamp_cap')
+    return join_parts(parts, 'Hero_CyberChair')
+
+
 ASSETS = (
     ('hero_pagoda', 'Hero_Pagoda', build_pagoda),
     ('hero_ramen_stall', 'Hero_RamenStall', build_ramen_stall),
@@ -883,6 +966,8 @@ ASSETS = (
     ('hero_swat', 'Hero_SWAT', build_swat),
     ('hero_moto', 'Hero_Moto', build_moto),
     ('hero_heli', 'Hero_Heli', build_heli),
+    ('hero_cyber_tower', 'Hero_CyberTower', build_cyber_tower),
+    ('hero_cyber_chair', 'Hero_CyberChair', build_cyber_chair),
 )
 
 
