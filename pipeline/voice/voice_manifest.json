@@ -289,6 +289,17 @@
       "subtitle": "[SCANNER] Street event expired.",
       "seconds": 2.843,
       "file": "audio/voice/VO_Event_Fail.wav"
+    },
+    {
+      "id": "VO_Police_Roadblock",
+      "speaker": "police",
+      "category": "police",
+      "voice": "Microsoft David Desktop",
+      "rate": 2,
+      "text": "Roadblock is in position. Box them in.",
+      "subtitle": "[POLICE] ROADBLOCK DEPLOYED - RAM OR AVOID",
+      "seconds": 2.506,
+      "file": "audio/voice/VO_Police_Roadblock.wav"
     }
   ]
 }

@@ -59,15 +59,19 @@ struct FDemonVehicleState
     FVector2D Pos = FVector2D(0.0f, 0.0f);
     float YawDeg = 0.0f;
     float Speed = 0.0f;
+    // Vehicle tuning multipliers (1.0 = stock; raised by Black Market upgrades).
+    float MaxSpeedScale = 1.0f;
+    float AccelScale = 1.0f;
+    float SteerScale = 1.0f;
 
     void Step(float Throttle, float Steer, float Brake, float Handbrake, float Dt)
     {
-        const float MaxSpeed = 2000.0f;
+        const float MaxSpeed = 2000.0f * FMath::Max(0.1f, MaxSpeedScale);
         const float MaxReverseSpeed = 500.0f;
-        const float Accel = 800.0f;
+        const float Accel = 800.0f * FMath::Max(0.1f, AccelScale);
         const float BrakeDecel = 1200.0f;
         const float Friction = 300.0f;
-        const float SteerRate = 180.0f;
+        const float SteerRate = 180.0f * FMath::Max(0.1f, SteerScale);
 
         if (Throttle > 0.0f)
         {
@@ -920,6 +924,10 @@ struct FDemonCampaign
     float SavedArmor = 50.0f;                  // armor restored on load
     int32 SideJobsCompleted = 0;               // lifetime count of finished side activities
     TArray<FString> CollectiblesFound;          // Neon Neko keys "zone.index" collected
+    int32 VehicleEngineLevel = 0;               // 0..2 -> top speed + acceleration
+    int32 VehicleHandlingLevel = 0;             // 0..2 -> steering response
+    int32 VehicleArmorLevel = 0;                // 0..2 -> max health + damage resistance
+    int32 VehiclePaint = 0;                     // 0..4 -> body paint variant
 
     void LoadChapters()
     {
@@ -1201,6 +1209,10 @@ inline void ResetDemonCampaignToDefaults(FDemonCampaign& C)
     C.SavedArmor = 50.0f;
     C.SideJobsCompleted = 0;
     C.CollectiblesFound.Reset();
+    C.VehicleEngineLevel = 0;
+    C.VehicleHandlingLevel = 0;
+    C.VehicleArmorLevel = 0;
+    C.VehiclePaint = 0;
     C.bLoaded = true;
 }
 
@@ -1218,11 +1230,18 @@ namespace DemonShop
         VitalUpgrade = 6,
         GaragePass = 7,
         RequestCar = 8,
-        Back = 9,
-        Count = 10
+        EngineTune = 9,
+        HandlingKit = 10,
+        ArmorPlating = 11,
+        Respray = 12,
+        Back = 13,
+        Count = 14
     };
 
     inline constexpr int32 MaxVitalLevel = 2;
+    inline constexpr int32 MaxVehicleLevel = 2;
+    inline constexpr int32 VehiclePaintCount = 5;
+    inline constexpr int32 ResprayPrice = 800;
     inline constexpr int32 SmgPrice = 2500;
     inline constexpr int32 ShotgunPrice = 3200;
     inline constexpr int32 RiflePrice = 5000;
@@ -1242,6 +1261,23 @@ namespace DemonShop
         return 50 + 25 * FMath::Clamp(Level, 0, MaxVitalLevel);
     }
 
+    inline const TCHAR* PaintName(int32 Index)
+    {
+        switch (((Index % VehiclePaintCount) + VehiclePaintCount) % VehiclePaintCount)
+        {
+        case 0: return TEXT("CRIMSON");
+        case 1: return TEXT("MIDNIGHT BLUE");
+        case 2: return TEXT("SOLAR YELLOW");
+        case 3: return TEXT("PEARL WHITE");
+        default: return TEXT("NEON GREEN");
+        }
+    }
+
+    inline int32 VehicleUpgradePrice(int32 Level, int32 BasePrice)
+    {
+        return Level >= MaxVehicleLevel ? 0 : BasePrice + FMath::Clamp(Level, 0, MaxVehicleLevel) * 2500;
+    }
+
     inline int32 PriceForItem(int32 Item, const FDemonCampaign& C)
     {
         switch (Item)
@@ -1255,6 +1291,10 @@ namespace DemonShop
         case VitalUpgrade: return C.VitalLevel >= MaxVitalLevel ? 0 : 4000 + C.VitalLevel * 4000;
         case GaragePass: return C.bOwnsGarage ? 0 : GaragePassPrice;
         case RequestCar: return C.bOwnsGarage ? RequestCarPrice : 0;
+        case EngineTune: return VehicleUpgradePrice(C.VehicleEngineLevel, 3500);
+        case HandlingKit: return VehicleUpgradePrice(C.VehicleHandlingLevel, 3000);
+        case ArmorPlating: return VehicleUpgradePrice(C.VehicleArmorLevel, 2500);
+        case Respray: return ResprayPrice;
         default: return 0;
         }
     }
@@ -1948,7 +1988,7 @@ inline FVector2D DemonGripVelocity(const FVector2D& Velocity, float YawRad, floa
 }
 
 /** Persistence: campaign snapshot as JSON (Saved/DemonsSave.json). */
-inline constexpr int32 DemonSaveVersion = 8;
+inline constexpr int32 DemonSaveVersion = 9;
 
 inline FString DemonSaveBackupPath(const FString& Path)
 {
@@ -2011,6 +2051,10 @@ inline void SanitizeDemonCampaign(FDemonCampaign& C)
     C.VitalLevel = FMath::Clamp(C.VitalLevel, 0, DemonShop::MaxVitalLevel);
     C.SavedArmor = FMath::Clamp(C.SavedArmor, 0.0f, (float)DemonShop::MaxArmorForLevel(C.VitalLevel));
     C.SideJobsCompleted = FMath::Clamp(C.SideJobsCompleted, 0, 99999);
+    C.VehicleEngineLevel = FMath::Clamp(C.VehicleEngineLevel, 0, DemonShop::MaxVehicleLevel);
+    C.VehicleHandlingLevel = FMath::Clamp(C.VehicleHandlingLevel, 0, DemonShop::MaxVehicleLevel);
+    C.VehicleArmorLevel = FMath::Clamp(C.VehicleArmorLevel, 0, DemonShop::MaxVehicleLevel);
+    C.VehiclePaint = FMath::Clamp(C.VehiclePaint, 0, DemonShop::VehiclePaintCount - 1);
     C.WeaponAmmo.SetNum(4);
     C.WeaponReserve.SetNum(4);
     for (int32 i = 0; i < 4; ++i)
@@ -2153,6 +2197,10 @@ inline FString SerializeDemonSave(const FDemonCampaign& C)
         NekoArr.Add(MakeShared<FJsonValueString>(Key));
     }
     Obj->SetArrayField(TEXT("collectibles_found"), NekoArr);
+    Obj->SetNumberField(TEXT("vehicle_engine"), C.VehicleEngineLevel);
+    Obj->SetNumberField(TEXT("vehicle_handling"), C.VehicleHandlingLevel);
+    Obj->SetNumberField(TEXT("vehicle_armor"), C.VehicleArmorLevel);
+    Obj->SetNumberField(TEXT("vehicle_paint"), C.VehiclePaint);
     TArray<TSharedPtr<FJsonValue>> Arr;
     for (const FString& Key : C.CompletedMissions)
     {
@@ -2292,6 +2340,10 @@ inline bool ApplyDemonSave(const FString& Text, FDemonCampaign& C)
     ReadClampedInt(TEXT("equipped_weapon"), C.EquippedWeapon, 0, 3);
     ReadClampedInt(TEXT("vital_level"), C.VitalLevel, 0, DemonShop::MaxVitalLevel);
     ReadClampedInt(TEXT("side_jobs_completed"), C.SideJobsCompleted, 0, 99999);
+    ReadClampedInt(TEXT("vehicle_engine"), C.VehicleEngineLevel, 0, DemonShop::MaxVehicleLevel);
+    ReadClampedInt(TEXT("vehicle_handling"), C.VehicleHandlingLevel, 0, DemonShop::MaxVehicleLevel);
+    ReadClampedInt(TEXT("vehicle_armor"), C.VehicleArmorLevel, 0, DemonShop::MaxVehicleLevel);
+    ReadClampedInt(TEXT("vehicle_paint"), C.VehiclePaint, 0, DemonShop::VehiclePaintCount - 1);
     bool bGarageFlag = false;
     if (Obj->TryGetBoolField(TEXT("owns_garage"), bGarageFlag))
     {

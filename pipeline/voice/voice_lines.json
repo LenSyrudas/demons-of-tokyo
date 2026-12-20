@@ -210,6 +210,13 @@
       "text": "Street event went cold. Stay on the move.",
       "subtitle": "[SCANNER] Street event expired.",
       "seconds": 3.8
+    },
+    {
+      "id": "VO_Police_Roadblock",
+      "speaker": "police",
+      "text": "Roadblock is in position. Box them in.",
+      "subtitle": "[POLICE] ROADBLOCK DEPLOYED - RAM OR AVOID",
+      "seconds": 4.0
     }
   ]
 }

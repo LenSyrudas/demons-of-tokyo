@@ -153,6 +153,35 @@
         ]
       }
     },
+    "hero_police": {
+      "file": "pipeline/art/export/hero_police.fbx",
+      "object": "Hero_Police",
+      "vertex_count": 720,
+      "triangle_count": 1256,
+      "materials": [
+        "m_bodywhite",
+        "m_glass",
+        "m_roof",
+        "m_accentblue",
+        "m_tyre",
+        "m_metal",
+        "m_headlight",
+        "m_neon_cyan",
+        "m_neon_red"
+      ],
+      "bounds_m": {
+        "min": [
+          -2.42,
+          -1.07,
+          0.0
+        ],
+        "max": [
+          2.31,
+          1.07,
+          1.42
+        ]
+      }
+    },
     "hero_neko": {
       "file": "pipeline/art/export/hero_neko.fbx",
       "object": "Hero_Neko",

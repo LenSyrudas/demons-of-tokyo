@@ -118,6 +118,21 @@ void ADemonGameMode::BeginPlay()
         ApplyAudioSettings(GS->Campaign);
         ApplyDisplaySettings(GS->Campaign, true);
         bTitlePending = DemonShouldShowTitle();
+        // Dev hooks for verification: DEMON_WANTED_LEVEL=1..5, DEMON_VEHICLE_TUNE=paint(0..4).
+        const FString WantedEnv = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_WANTED_LEVEL"));
+        if (!WantedEnv.IsEmpty())
+        {
+            GS->Campaign.WantedLevel = FMath::Clamp(FCString::Atoi(*WantedEnv), 0, 5);
+            WantedDecayTimer = -20.0f;   // hold heat through the first photo window
+        }
+        const FString TuneEnv = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_VEHICLE_TUNE"));
+        if (!TuneEnv.IsEmpty())
+        {
+            GS->Campaign.VehicleEngineLevel = 2;
+            GS->Campaign.VehicleHandlingLevel = 2;
+            GS->Campaign.VehicleArmorLevel = 2;
+            GS->Campaign.VehiclePaint = FMath::Clamp(FCString::Atoi(*TuneEnv), 0, DemonShop::VehiclePaintCount - 1);
+        }
     }
     BuildNavGrid();
     SpawnRuntimeActors();
@@ -516,6 +531,11 @@ void ADemonGameMode::SpawnRuntimeActors()
         if (Car)
         {
             Car->SetBodyMesh(Def.Mesh);   // imported FBX mesh from the marker
+        if (GS)
+        {
+            Car->ApplyVehicleTuning(GS->Campaign.VehicleEngineLevel, GS->Campaign.VehicleHandlingLevel,
+                                    GS->Campaign.VehicleArmorLevel, GS->Campaign.VehiclePaint, false);
+        }
             if (!DeliveryCarMesh)
             {
                 DeliveryCarMesh = Def.Mesh;
@@ -726,13 +746,18 @@ void ADemonGameMode::SpawnRuntimeActors()
                SpawnedNeko, NekoMesh ? *NekoMesh->GetName() : TEXT("none"));
     }
 
-    // Police car mesh: pick a Vehicle_ marker whose mesh name contains "police".
-    for (const FCarDef& D : CarDefs)
+    // Police car mesh: prefer the bespoke interceptor, else pick a Vehicle_
+    // marker whose mesh name contains "police".
+    PoliceMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Bespoke/hero_police.hero_police"));
+    if (!PoliceMesh)
     {
-        if (D.Mesh && D.Mesh->GetName().ToLower().Contains(TEXT("police")))
+        for (const FCarDef& D : CarDefs)
         {
-            PoliceMesh = D.Mesh;
-            break;
+            if (D.Mesh && D.Mesh->GetName().ToLower().Contains(TEXT("police")))
+            {
+                PoliceMesh = D.Mesh;
+                break;
+            }
         }
     }
     if (!PoliceMesh && CarDefs.Num() > 0)
@@ -2135,6 +2160,7 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
         return;
     }
     PoliceCars.RemoveAll([](const TObjectPtr<ADemonCar>& C) { return !IsValid(C) || C->IsHidden(); });
+    RoadblockCars.RemoveAll([](const TObjectPtr<ADemonCar>& C) { return !IsValid(C) || C->IsHidden(); });
     const int32 WantedNow = FMath::Clamp(GS->Campaign.WantedLevel, 0, 5);
     if (WantedNow != LastWantedAnnounced)
     {
@@ -2143,6 +2169,10 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
             GS->ShowSubtitle(FString::Printf(TEXT("[POLICE] WANTED LEVEL %d - UNITS DISPATCHED"), WantedNow),
                              GetWorld()->GetRealTimeSeconds(), 4.0f);
             DemonAudio::Play(this, FString::Printf(TEXT("VO_Police_Wanted%d"), WantedNow), 0.95f);
+            if (WantedNow >= 3)
+            {
+                RoadblockTimer = 1.2f;   // deploy the first roadblock quickly on escalation
+            }
         }
         else if (WantedNow == 0 && LastWantedAnnounced > 0)
         {
@@ -2156,6 +2186,19 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
     const int32 WantCops = WantedNow <= 2 ? WantedNow : (WantedNow == 3 ? 4 : 5);
     if (WantCops == 0)
     {
+        RoadblockTimer = 2.0f;
+        if (RoadblockCars.Num() > 0)
+        {
+            for (ADemonCar* C : RoadblockCars)
+            {
+                if (C)
+                {
+                    C->Destroy();
+                }
+            }
+            RoadblockCars.Reset();
+            UE_LOG(LogTemp, Display, TEXT("DEMON POLICE: roadblocks cleared"));
+        }
         if (PoliceCars.Num() > 0)
         {
             for (ADemonCar* C : PoliceCars)
@@ -2213,6 +2256,58 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
         if (ADemonCar* Extra = PoliceCars.Pop())
         {
             Extra->Destroy();
+        }
+    }
+
+    // Wanted 2.0: at wanted 3+ deploy stationary roadblock pairs ahead of the
+    // player (up to two pairs / four cars), forming a physical barrier to ram
+    // or avoid.
+    if (WantedNow >= 3 && PoliceMesh)
+    {
+        RoadblockTimer -= Dt;
+        if (RoadblockTimer <= 0.0f && RoadblockCars.Num() < 4)
+        {
+            RoadblockTimer = 14.0f;
+            const FVector PL = Player->GetActorLocation();
+            FVector Dir = Player->GetVelocity();
+            Dir.Z = 0.0f;
+            if (!Dir.Normalize())
+            {
+                Dir = Player->GetActorForwardVector();
+                Dir.Z = 0.0f;
+                if (!Dir.Normalize())
+                {
+                    Dir = FVector(1.0f, 0.0f, 0.0f);
+                }
+            }
+            const FVector Right(-Dir.Y, Dir.X, 0.0f);
+            const FVector Center = PL + Dir * 9500.0f;
+            const float BlockYaw = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X)) + 90.0f;
+            const float Limit = DemonWorld::HalfMapCm - 1000.0f;
+            for (int32 Side = -1; Side <= 1; Side += 2)
+            {
+                FVector Loc = Center + Right * (Side * 240.0f);
+                Loc.X = FMath::Clamp(Loc.X, -Limit, Limit);
+                Loc.Y = FMath::Clamp(Loc.Y, -Limit, Limit);
+                Loc.Z = 60.0f;
+                FActorSpawnParameters Params;
+                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                ADemonCar* Block = GetWorld()->SpawnActor<ADemonCar>(
+                    ADemonCar::StaticClass(), Loc, FRotator(0.0f, BlockYaw, 0.0f), Params);
+                if (Block)
+                {
+                    Block->SetBodyMesh(PoliceMesh);
+                    RoadblockCars.Add(Block);
+                }
+            }
+            if (RoadblockCars.Num() > 0)
+            {
+                GS->ShowSubtitle(TEXT("[POLICE] ROADBLOCK DEPLOYED - RAM OR AVOID"),
+                                 GetWorld()->GetRealTimeSeconds(), 4.0f);
+                DemonAudio::Play(this, TEXT("VO_Police_Roadblock"), 0.95f);
+                UE_LOG(LogTemp, Display, TEXT("DEMON POLICE: roadblock deployed cars=%d wanted=%d"),
+                       RoadblockCars.Num(), WantedNow);
+            }
         }
     }
 
@@ -2605,6 +2700,11 @@ ADemonCar* ADemonGameMode::DeliverGarageCar(APlayerController* PC, ADemonCharact
     if (Car)
     {
         Car->SetBodyMesh(DeliveryCarMesh);
+        if (ADemonGameState* GS = GetGameState<ADemonGameState>())
+        {
+            Car->ApplyVehicleTuning(GS->Campaign.VehicleEngineLevel, GS->Campaign.VehicleHandlingLevel,
+                                    GS->Campaign.VehicleArmorLevel, GS->Campaign.VehiclePaint, true);
+        }
         Car->SetActorHiddenInGame(false);
         GarageCar = Car;
         UE_LOG(LogTemp, Display, TEXT("DEMON GARAGE: delivered car=%s at (%.0f, %.0f) mesh=%s"),
@@ -2612,6 +2712,31 @@ ADemonCar* ADemonGameMode::DeliverGarageCar(APlayerController* PC, ADemonCharact
                DeliveryCarMesh ? *DeliveryCarMesh->GetName() : TEXT("none"));
     }
     return Car;
+}
+
+void ADemonGameMode::ApplyVehicleTuningToCars(bool bRepair)
+{
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    UWorld* World = GetWorld();
+    if (!GS || !World)
+    {
+        return;
+    }
+    const FDemonCampaign& C = GS->Campaign;
+    int32 Applied = 0;
+    for (TActorIterator<ADemonCar> It(World); It; ++It)
+    {
+        ADemonCar* Car = *It;
+        if (!Car || Car->IsHidden() || Car->IsAmbientTraffic() || Car->IsPoliceUnit())
+        {
+            continue;
+        }
+        Car->ApplyVehicleTuning(C.VehicleEngineLevel, C.VehicleHandlingLevel, C.VehicleArmorLevel,
+                                C.VehiclePaint, bRepair);
+        ++Applied;
+    }
+    UE_LOG(LogTemp, Display, TEXT("DEMON CAR tuning applied: cars=%d engine=%d handling=%d armor=%d paint=%d repair=%d"),
+           Applied, C.VehicleEngineLevel, C.VehicleHandlingLevel, C.VehicleArmorLevel, C.VehiclePaint, bRepair ? 1 : 0);
 }
 
 bool ADemonGameMode::AttemptShopPurchase(int32 ItemIndex, APlayerController* PC)
@@ -2762,6 +2887,66 @@ bool ADemonGameMode::AttemptShopPurchase(int32 ItemIndex, APlayerController* PC)
         }
         C.Money -= Cost;
         return Commit(TEXT("CAR DELIVERED"));
+    }
+    case DemonShop::EngineTune:
+    {
+        if (C.VehicleEngineLevel >= DemonShop::MaxVehicleLevel)
+        {
+            return Deny(TEXT("ALREADY MAXED"));
+        }
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        C.Money -= Cost;
+        ++C.VehicleEngineLevel;
+        ApplyVehicleTuningToCars(false);
+        return Commit(FString::Printf(TEXT("ENGINE TUNED RANK %d/2"), C.VehicleEngineLevel));
+    }
+    case DemonShop::HandlingKit:
+    {
+        if (C.VehicleHandlingLevel >= DemonShop::MaxVehicleLevel)
+        {
+            return Deny(TEXT("ALREADY MAXED"));
+        }
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        C.Money -= Cost;
+        ++C.VehicleHandlingLevel;
+        ApplyVehicleTuningToCars(false);
+        return Commit(FString::Printf(TEXT("HANDLING KIT RANK %d/2"), C.VehicleHandlingLevel));
+    }
+    case DemonShop::ArmorPlating:
+    {
+        if (C.VehicleArmorLevel >= DemonShop::MaxVehicleLevel)
+        {
+            return Deny(TEXT("ALREADY MAXED"));
+        }
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        C.Money -= Cost;
+        ++C.VehicleArmorLevel;
+        ApplyVehicleTuningToCars(true);
+        return Commit(FString::Printf(TEXT("ARMOR PLATING RANK %d/2"), C.VehicleArmorLevel));
+    }
+    case DemonShop::Respray:
+    {
+        const int32 Cost = DemonShop::PriceForItem(ItemIndex, C);
+        if (C.Money < Cost)
+        {
+            return Deny(TEXT("NOT ENOUGH CASH"));
+        }
+        C.Money -= Cost;
+        C.VehiclePaint = (C.VehiclePaint + 1) % DemonShop::VehiclePaintCount;
+        ApplyVehicleTuningToCars(true);
+        return Commit(FString::Printf(TEXT("RESPAYED %s"), DemonShop::PaintName(C.VehiclePaint)));
     }
     default:
         return false;

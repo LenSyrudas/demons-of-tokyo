@@ -59,7 +59,7 @@ namespace DemonMenu
     constexpr int32 SideJobsItemCount = DemonSideJob::JobCount + 1;
     constexpr int32 MapDistrictCount = DemonWorld::DistrictCount;
     constexpr float RowHeight = 54.0f;
-    constexpr float ShopRowHeight = 44.0f;
+    constexpr float ShopRowHeight = 36.0f;
     constexpr float SettingsRowHeight = 40.0f;
     constexpr float ControlsRowHeight = 40.0f;
     constexpr int32 ControlsColumns = 2;

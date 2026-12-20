@@ -58,6 +58,7 @@ with `apply_scale_options='FBX_SCALE_ALL'`, and writes
 | `hero_torii` | `hero_torii.fbx` | 1,464 | 10 | All 8 landmark torii gates at each district centre + `(2200, 0)` cm: stone footings, vermilion pillars, nuki/shimaki beams, curved upturned kasagi, double-sided neon plaque, two hanging lanterns. Replaces the boxy gates; no collision so traffic passes through. |
 | `hero_gt` | `hero_gt.fbx` | 1,160 | 9 | Bespoke "Kitsune GT" wedge sports car (4.6 m x 1.95 m x 1.3 m): lofted red chassis, dark glass cabin, spoiler, splitter, diffuser, twin exhausts, wheels, headlights/DRL, full-width red tail bar. Used as the first Neo-Kyoto `Vehicle_1_0` marker, ambient traffic car and Black Market garage delivery car. |
 | `hero_neko` | `hero_neko.fbx` | 1,988 | 5 | Golden/white maneki-neko collectible statue (~1.1 m) with pedestal, collar/bell, raised paw and glowing koban coin. Spawned twice per district as the 16 Neon Neko collectibles. |
+| `hero_police` | `hero_police.fbx` | 1,256 | 9 | Bespoke police interceptor variant of the Kitsune GT: white body, blue stripes/accents, roof red/blue light bar, hood stripe and door panels. Loaded by `ADemonGameMode` as `PoliceMesh` for all wanted-level pursuit units and Wanted 2.0 roadblocks. |
 
 Material slots use the exact `build_unreal.KIT_MATERIALS_SPEC` keys (`m_wood`,
 `m_accentred`, `m_roof`, `m_lamp`, `m_neon_*`, ...). `ensure_bespoke_art()` in
@@ -119,11 +120,11 @@ HUD subtitle. `generate_voice.py`:
 3. normalises, fades edges, writes `audio/voice/<id>.wav`, and records actual
    durations/text/subtitles in `pipeline/voice/voice_manifest.json`.
 
-Current script (26 lines): 5 mission-type dispatch briefings (default, combat,
+Current script (27 lines): 5 mission-type dispatch briefings (default, combat,
 drive, tech, boss) + mission-pass, fixer start/pass, shop buy/deny, collectible
-pickup + all-found, fast-travel arrival, police wanted levels 1–5 + suspect-lost,
-two radio station idents, two radio DJ chatter lines and three dynamic street
-event scanner lines (start / pass / fail).
+pickup + all-found, fast-travel arrival, police wanted levels 1–5 + suspect-lost
++ roadblock deployment, two radio station idents, two radio DJ chatter lines
+and three dynamic street event scanner lines (start / pass / fail).
 
 `ensure_voice_audio()` in `build_unreal.py` imports every WAV as a non-looping
 `/Game/Audio/VO_*` SoundWave. `ADemonGameMode` plays them with subtitles:
@@ -148,7 +149,7 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **288** assertions across:
+`pipeline/verify_pipeline.py` currently checks **311** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
   real-world bounds (all six hero assets);
@@ -161,14 +162,14 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=288 art=6 anim_clips=5 voice_lines=26
+PIPELINE VERIFY: PASS checks=311 art=7 anim_clips=5 voice_lines=27
 ```
 
 The Unreal rebuild log should contain:
 
 ```
-Voice ready: 26/26 VO lines
-Bespoke art ready: ['hero_gt', 'hero_neko', 'hero_pagoda', 'hero_ramen_stall', 'hero_torii', 'hero_vending']
+Voice ready: 27/27 VO lines
+Bespoke art ready: ['hero_gt', 'hero_neko', 'hero_pagoda', 'hero_police', 'hero_ramen_stall', 'hero_torii', 'hero_vending']
 Spawned landmark torii gates: 8
 Spawned flagship district actors: 43 (bespoke=[...])
 ```
@@ -215,6 +216,24 @@ expiry or player death fails the event with `VO_Event_Fail`. Dev hooks:
 `DEMON_STREET_EVENT_NOW=1` (fast first spawn), `DEMON_STREET_EVENT_TYPE=1|2|3`,
 `DEMON_STREET_EVENT_NEAR=1` (spawn 480 cm ahead), `DEMON_STREET_EVENT_CLOSE=1`
 (spawn 150 cm ahead for stash auto-pickup tests).
+
+### Wanted 2.0 & vehicle tuning (v1.13.0)
+
+- **Police interceptor**: `hero_police` is loaded first as `PoliceMesh`; every
+  pursuit unit and roadblock uses the bespoke white/blue interceptor.
+- **Roadblocks**: at wanted 3+, `UpdatePolice` deploys a stationary pair of
+  police cars 95 m ahead of the player (up to 4 cars / two pairs, 14 s apart),
+  shows `[POLICE] ROADBLOCK DEPLOYED - RAM OR AVOID` and plays
+  `VO_Police_Roadblock`; roadblocks clear when wanted reaches 0.
+- **Vehicle tuning**: Black Market now sells Engine Tune, Handling Kit, Armor
+  Plating (ranks 0–2 each) and Respray (5 paint colours, $800). Save v9 stores
+  `vehicle_engine`, `vehicle_handling`, `vehicle_armor`, `vehicle_paint`.
+  `ADemonCar::ApplyVehicleTuning` scales top speed (+12%/rank), acceleration
+  (+20%/rank), steering (+10%/rank), max health (+60/rank) and damage
+  resistance (+15%/rank), and overrides body material slots with the chosen
+  paint material. `ApplyVehicleTuningToCars` refreshes player-accessible cars
+  after purchase; garage delivery applies the current build with a repair.
+  Dev hooks: `DEMON_WANTED_LEVEL=1..5`, `DEMON_VEHICLE_TUNE=0..4`.
 
 ### Dev photo hooks
 

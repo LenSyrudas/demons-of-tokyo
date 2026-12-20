@@ -24,11 +24,12 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Bespoke art / animation / voice pipeline (v1.10.0)** - new `pipeline/` toolchain with one-command runner and 178-check verifier: a Blender 5.1 procedural hero-art author (`hero_pagoda` 8.6k tris with curved upturned roofs and lanterns, `hero_ramen_stall` with counter/noren/pots/menu board, `hero_vending` with lit products) imported into `/Game/Bespoke` and spawned in Neo-Kyoto; an analytic 80-bone additive animation compiler producing `Bespoke_Victory_Loop`, `Bespoke_Dance_Loop`, `Bespoke_Bow`, `Bespoke_Shopkeeper_Loop` and `Bespoke_Boss_Loop` in `demon_bespoke_anims.bin` (merged at runtime to 31 clips), used by a street dancer, a shopkeeper, bosses and the player's mission-pass victory pose; and an offline Windows SAPI voice-over pipeline with category DSP, 15 `VO_*` lines imported as SoundWaves and played with subtitles for mission-type dispatch briefings, mission pass, fixer start/pass, police wanted 1-5/lost and both radio station idents. See [pipeline/README.md](pipeline/README.md).
 - **Neon Neko collectibles, Kitsune GT, hero torii & expanded voice (v1.11.0)** - 16 save-backed Neon Neko lucky-cat statues (2 per district, bespoke `hero_neko` mesh) with radar gold blips, HUD `NEKO n/16` counter, +$250/+25 XP each, +$2,000/+500 XP full-set bonus, pickup banner, FX/audio and `VO_Collectible`/`VO_Collectible_All`; bespoke `hero_gt` "Kitsune GT" wedge sports car (lofted red chassis, glass cabin, wing, splitter, lights, wheels) replaces the first Neo-Kyoto car marker, ambient traffic and garage delivery car; bespoke `hero_torii` gates (curved kasagi, plaque, lanterns) replace all 8 box-built landmark torii; 8 new voice lines (boss dispatch, shop buy/deny, fast-travel arrival, collectibles, 2 radio DJ chatter lines) bring the VO set to 23, plus the pipeline now verifies 269 checks across 6 hero assets. Save version 8 adds `collectibles_found` with v7 migration.
 - **Dynamic street events (v1.12.0)** - free-roam timed encounters now spawn automatically every 26-42 s (when no side job or scripted test is running) in the nearest unlocked district, with a 30% chance of another district: **Stash Drop** (reach a glowing spinning crate, 55 s, +$700/+35 XP), **Bounty** (eliminate a hostile yakuza/racer/corporate spy, 90 s, +$1,200/+60 XP) and **Neon Rush** (hit 3 checkpoints in order, 60 s, +$1,000/+50 XP). Active events show a magenta `STREET EVENT: ...` HUD line with distance/countdown and radar blip, start banner/subtitle + `VO_Event_Start`, completion banner + `VO_Event_Pass` + save, and fail on expiry/player death with `VO_Event_Fail`. VO set now 26 lines; pipeline verifier covers 288 checks.
-- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.12.0 measures ~262 fps (zone 1) and ~389 fps (zone 5) at 1600×900 on the reference machine (v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
+- **Wanted 2.0 & vehicle tuning (v1.13.0)** - bespoke police interceptor (`hero_police`, 1,256 tris, white/blue Kitsune GT variant with roof light bar) replaces the marker police mesh for every pursuit unit; at wanted 3+ stationary roadblock pairs deploy 95 m ahead of the player (up to 4 cars / two pairs, 14 s apart) with `[POLICE] ROADBLOCK DEPLOYED - RAM OR AVOID` subtitle and `VO_Police_Roadblock` (VO set now 27 lines); roadblocks clear when wanted reaches 0. Black Market gains **Engine Tune**, **Handling Kit**, **Armor Plating** (ranks 0-2: +12% top speed / +20% acceleration, +10% steering, +60 max health / +15% damage resistance per rank) and **Respray** (5 paint colours: Crimson, Midnight Blue, Solar Yellow, Pearl White, Neon Green; $800). Save version 9 stores vehicle tuning; player cars refresh tuning after purchase and garage delivery repairs to the new build. Pipeline verifier covers 311 checks / 7 art assets / 27 voice lines.
+- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.13.0 measures ~264 fps (zone 1) and ~389 fps (zone 5) at 1600×900 on the reference machine (v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.12.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.12.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.13.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.13.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -68,8 +69,8 @@ Saves are written atomically with a previous-good `.bak` copy; if the primary is
 ## Save & settings hardening
 
 - Atomic save: serialize → write + verify `.tmp` → rotate a valid primary to `.bak` → replace primary.
-- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/master/music/SFX volume/difficulty/display mode/resolution/quality/FOV/brightness/colorblind/UI scale/weather/armor/vital rank/side-job count, validates/dedupes completed mission keys, sanitizes owned weapons/ammo/loadout and repairs missing/invalid/duplicate keyboard and gamepad bindings and filters/dedupes Neon Neko collectible keys (save_version 8).
-- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo; v3 saves gain side-job counters with default 0; v4 saves gain default display options and key bindings; v5 saves gain default audio/accessibility options and gamepad bindings; v6 saves default to Rain weather; v7 saves gain an empty `collectibles_found` collection.
+- Loading clamps money/XP/wanted/unlocks/chapters/sensitivity/master/music/SFX volume/difficulty/display mode/resolution/quality/FOV/brightness/colorblind/UI scale/weather/armor/vital rank/side-job count, validates/dedupes completed mission keys, sanitizes owned weapons/ammo/loadout and repairs missing/invalid/duplicate keyboard and gamepad bindings, filters/dedupes Neon Neko collectible keys and clamps vehicle tuning/paint (save_version 9).
+- Saves from v2 (pre-Black Market) migrate automatically to the full arsenal with full ammo; v3 saves gain side-job counters with default 0; v4 saves gain default display options and key bindings; v5 saves gain default audio/accessibility options and gamepad bindings; v6 saves default to Rain weather; v7 saves gain an empty `collectibles_found` collection; v8 saves gain stock vehicle tuning (engine/handling/armor 0, Crimson paint).
 - If the primary is corrupt, the game loads `.bak`, logs the recovery and rebuilds the primary; if no valid backup exists it starts a fresh campaign with a warning.
 - Quit to Desktop saves first; if the save cannot be written the quit is cancelled and a `SAVE FAILED - QUIT CANCELLED` notice is shown.
 - Every successful Black Market purchase deducts cash once, applies immediately, captures the loadout and writes the hardened save.
@@ -91,7 +92,7 @@ Regenerate the bespoke art, animation and voice assets (optional; outputs are co
 
 ```bash
 python pipeline/run_pipeline.py            # art (Blender 5.1) -> anim -> voice -> verify
-python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=288 art=6 ... voice_lines=26
+python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=311 art=7 ... voice_lines=27
 ```
 
 See [pipeline/README.md](pipeline/README.md) for the stage details, asset catalogue and how to add hero meshes, clips and voice lines.
@@ -114,7 +115,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.12.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.13.0.zip` for distribution.
 
 ## Verification
 

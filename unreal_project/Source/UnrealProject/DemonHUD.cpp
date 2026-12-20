@@ -683,7 +683,10 @@ void ADemonHUD::DrawHUD()
                     ++OwnedCount;
                 }
             }
-            Subtitle = FString::Printf(TEXT("CASH: $%d    WEAPONS: %d/4    VITAL: %d/2"), C.Money, OwnedCount, C.VitalLevel);
+            Subtitle = FString::Printf(TEXT("CASH: $%d    WEAPONS: %d/4    VITAL: %d/2    CAR: E%d H%d A%d %s"),
+                                       C.Money, OwnedCount, C.VitalLevel, C.VehicleEngineLevel,
+                                       C.VehicleHandlingLevel, C.VehicleArmorLevel,
+                                       DemonShop::PaintName(C.VehiclePaint));
         }
         else if (Screen == DemonMenu::SideJobs)
         {
@@ -797,7 +800,9 @@ void ADemonHUD::DrawHUD()
         else if (Screen == DemonMenu::Shop)
         {
             Labels = {TEXT("SMG"), TEXT("SHOTGUN"), TEXT("RIFLE"), TEXT("AMMO REFILL"), TEXT("ARMOR VEST"),
-                      TEXT("TRAUMA KIT"), TEXT("VITAL UPGRADE"), TEXT("GARAGE PASS"), TEXT("REQUEST VEHICLE"), TEXT("BACK")};
+                      TEXT("TRAUMA KIT"), TEXT("VITAL UPGRADE"), TEXT("GARAGE PASS"), TEXT("REQUEST VEHICLE"),
+                      TEXT("ENGINE TUNE"), TEXT("HANDLING KIT"), TEXT("ARMOR PLATING"), TEXT("RESPRAY"),
+                      TEXT("BACK")};
             auto Dollar = [](int32 Price) { return FString::Printf(TEXT("$%d"), Price); };
             Values.Add((C.OwnedWeaponMask & (1 << 1)) ? FString(TEXT("OWNED")) : Dollar(DemonShop::PriceForItem(DemonShop::BuySmg, C)));
             Values.Add((C.OwnedWeaponMask & (1 << 2)) ? FString(TEXT("OWNED")) : Dollar(DemonShop::PriceForItem(DemonShop::BuyShotgun, C)));
@@ -810,6 +815,16 @@ void ADemonHUD::DrawHUD()
                            : FString::Printf(TEXT("$%d  RANK %d/2"), DemonShop::PriceForItem(DemonShop::VitalUpgrade, C), C.VitalLevel));
             Values.Add(C.bOwnsGarage ? FString(TEXT("OWNED")) : Dollar(DemonShop::PriceForItem(DemonShop::GaragePass, C)));
             Values.Add(!C.bOwnsGarage ? FString(TEXT("NEEDS GARAGE")) : Dollar(DemonShop::PriceForItem(DemonShop::RequestCar, C)));
+            Values.Add(C.VehicleEngineLevel >= DemonShop::MaxVehicleLevel
+                           ? FString(TEXT("MAXED"))
+                           : FString::Printf(TEXT("$%d  RANK %d/2"), DemonShop::PriceForItem(DemonShop::EngineTune, C), C.VehicleEngineLevel));
+            Values.Add(C.VehicleHandlingLevel >= DemonShop::MaxVehicleLevel
+                           ? FString(TEXT("MAXED"))
+                           : FString::Printf(TEXT("$%d  RANK %d/2"), DemonShop::PriceForItem(DemonShop::HandlingKit, C), C.VehicleHandlingLevel));
+            Values.Add(C.VehicleArmorLevel >= DemonShop::MaxVehicleLevel
+                           ? FString(TEXT("MAXED"))
+                           : FString::Printf(TEXT("$%d  RANK %d/2"), DemonShop::PriceForItem(DemonShop::ArmorPlating, C), C.VehicleArmorLevel));
+            Values.Add(FString::Printf(TEXT("%s  $%d"), DemonShop::PaintName(C.VehiclePaint), DemonShop::ResprayPrice));
             Values.Add(FString());
         }
         else if (Screen == DemonMenu::SideJobs)

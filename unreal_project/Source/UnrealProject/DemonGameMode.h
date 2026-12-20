@@ -95,6 +95,10 @@ protected:
     TObjectPtr<class ADemonNPC> StreetEventTarget;
     UPROPERTY()
     TObjectPtr<class AActor> StreetEventProp;
+    /** Wanted 2.0: stationary police roadblock cars spawned at wanted 3+. */
+    UPROPERTY()
+    TArray<TObjectPtr<class ADemonCar>> RoadblockCars;
+    float RoadblockTimer = 2.0f;
     TArray<FPendingRespawn> PendingRespawns;
     UPROPERTY()
     TObjectPtr<class ADemonCar> FirstCar;
@@ -237,6 +241,8 @@ protected:
     void CompleteStreetEvent(class APlayerController* PC);
     void FailStreetEvent(const TCHAR* Reason);
     void CleanupStreetEventActors();
+    /** Re-apply Black Market vehicle tuning to all player-accessible cars. */
+    void ApplyVehicleTuningToCars(bool bRepair);
     void CleanupSideJobNpcs();
     FVector2D SideJobClamp(const FVector2D& P) const;
     class ADemonNPC* SpawnSideJobNpc(int32 Chapter, const FString& Arch, const FVector2D& Pos);

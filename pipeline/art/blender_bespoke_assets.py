@@ -622,10 +622,8 @@ def _car_cabin_ring(st):
     ]
 
 
-def build_gt():
-    """Bespoke wedge sports car ('Kitsune GT'): 4.6 m long, 1.95 m wide,
-    +X is forward, wheel bottoms at z=0.  Body-coloured lofted chassis,
-    dark glass cabin, spoiler, splitter, diffuser, lights, exhausts, wheels."""
+def _build_sports_car(name, body_mat, stripe_mat, police=False):
+    """Shared wedge sports-car builder for the Kitsune GT and the police interceptor."""
     parts = []
     # Lower chassis loft.
     body_stations = [
@@ -638,7 +636,7 @@ def build_gt():
         (2.05, 0.82, 0.30, 0.62),
         (2.30, 0.66, 0.34, 0.52),
     ]
-    closed_loft('chassis', body_stations, 'm_bodyred', _car_body_ring, parts)
+    closed_loft('chassis', body_stations, body_mat, _car_body_ring, parts)
     # Glass cabin loft + body-coloured roof strip.
     cabin_stations = [
         (-1.28, 0.66, 0.80, 0.90),
@@ -648,18 +646,18 @@ def build_gt():
         (0.72, 0.66, 0.80, 0.88),
     ]
     closed_loft('cabin', cabin_stations, 'm_glass', _car_cabin_ring, parts)
-    box(parts, (-0.22, 0, 1.245), (1.02, 0.86, 0.055), 'm_bodyred', name='roof')
+    box(parts, (-0.22, 0, 1.245), (1.02, 0.86, 0.055), body_mat, name='roof')
     # Underbody shadow block + side skirts.
     box(parts, (0, 0, 0.24), (4.1, 1.66, 0.10), 'm_roof', name='underbody')
     for sy in (-1.0, 1.0):
         box(parts, (0.0, sy * 0.98, 0.33), (2.75, 0.08, 0.12), 'm_roof', name='side_skirt')
-        box(parts, (0.1, sy * 0.985, 0.56), (2.9, 0.025, 0.07), 'm_accentyellow', name='side_stripe')
-    # Wheels (cylinder axis along Y) + rims + gold hubs.
+        box(parts, (0.1, sy * 0.985, 0.56), (2.9, 0.025, 0.07), stripe_mat, name='side_stripe')
+    # Wheels (cylinder axis along Y) + rims + accent hubs.
     for wx in (-1.42, 1.42):
         for wy in (-0.88, 0.88):
             cyl(parts, (wx, wy, 0.34), 0.34, 0.26, 'm_tyre', verts=18, rot=(math.pi / 2, 0, 0), name='tyre')
             cyl(parts, (wx, wy, 0.34), 0.20, 0.275, 'm_metal', verts=14, rot=(math.pi / 2, 0, 0), name='rim')
-            cyl(parts, (wx, wy, 0.34), 0.07, 0.29, 'm_accentyellow', verts=10, rot=(math.pi / 2, 0, 0), name='hub')
+            cyl(parts, (wx, wy, 0.34), 0.07, 0.29, stripe_mat, verts=10, rot=(math.pi / 2, 0, 0), name='hub')
     # Headlights + DRL strips at the nose.
     for sy in (-1.0, 1.0):
         box(parts, (2.255, sy * 0.48, 0.55), (0.07, 0.34, 0.10), 'm_headlight', name='headlight')
@@ -676,11 +674,33 @@ def build_gt():
         box(parts, (-2.02, sy, 0.97), (0.09, 0.08, 0.30), 'm_roof', name='wing_post')
     box(parts, (-2.10, 0, 1.13), (0.36, 1.78, 0.065), 'm_roof', name='wing')
     for sy in (-1.0, 1.0):
-        box(parts, (-2.10, sy * 0.90, 1.08), (0.42, 0.05, 0.20), 'm_bodyred', name='wing_endplate')
+        box(parts, (-2.10, sy * 0.90, 1.08), (0.42, 0.05, 0.20), body_mat, name='wing_endplate')
     # Mirrors.
     for sy in (-1.0, 1.0):
-        box(parts, (0.58, sy * 1.01, 0.91), (0.16, 0.12, 0.07), 'm_bodyred', name='mirror')
-    return join_parts(parts, 'Hero_GT')
+        box(parts, (0.58, sy * 1.01, 0.91), (0.16, 0.12, 0.07), body_mat, name='mirror')
+    if police:
+        # Roof light bar (red + blue halves) on a dark base, hood stripe, door number plates.
+        box(parts, (-0.22, 0, 1.30), (0.30, 1.20, 0.055), 'm_roof', name='lightbar_base')
+        box(parts, (-0.22, -0.30, 1.365), (0.24, 0.46, 0.11), 'm_neon_cyan', name='lightbar_blue')
+        box(parts, (-0.22, 0.30, 1.365), (0.24, 0.46, 0.11), 'm_neon_red', name='lightbar_red')
+        box(parts, (1.10, 0, 0.715), (1.55, 0.34, 0.025), stripe_mat, name='hood_stripe')
+        for sy in (-1.0, 1.0):
+            box(parts, (0.15, sy * 0.995, 0.68), (0.62, 0.03, 0.22), 'm_bodywhite', name='door_panel')
+            box(parts, (0.15, sy * 1.012, 0.68), (0.34, 0.025, 0.10), stripe_mat, name='door_stripe')
+    return join_parts(parts, name)
+
+
+def build_gt():
+    """Bespoke wedge sports car ('Kitsune GT'): 4.6 m long, 1.95 m wide,
+    +X is forward, wheel bottoms at z=0.  Body-coloured lofted chassis,
+    dark glass cabin, spoiler, splitter, diffuser, lights, exhausts, wheels."""
+    return _build_sports_car('Hero_GT', 'm_bodyred', 'm_accentyellow', police=False)
+
+
+def build_police_gt():
+    """Bespoke police interceptor variant of the Kitsune GT: white body,
+    blue stripes/accents and a red/blue roof light bar."""
+    return _build_sports_car('Hero_Police', 'm_bodywhite', 'm_accentblue', police=True)
 
 
 # ---------------------------------------------------------------------------
@@ -728,6 +748,7 @@ ASSETS = (
     ('hero_vending', 'Hero_Vending', build_vending),
     ('hero_torii', 'Hero_Torii', build_torii),
     ('hero_gt', 'Hero_GT', build_gt),
+    ('hero_police', 'Hero_Police', build_police_gt),
     ('hero_neko', 'Hero_Neko', build_neko),
 )
 

@@ -37,7 +37,7 @@ NPC_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'Demon
 CHAR_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonCharacter.cpp')
 
 EXPECTED_ART = ('hero_pagoda', 'hero_ramen_stall', 'hero_vending',
-                'hero_torii', 'hero_gt', 'hero_neko')
+                'hero_torii', 'hero_gt', 'hero_police', 'hero_neko')
 EXPECTED_CLIPS = ('Bespoke_Victory_Loop', 'Bespoke_Dance_Loop', 'Bespoke_Bow',
                   'Bespoke_Shopkeeper_Loop', 'Bespoke_Boss_Loop')
 EXPECTED_VOICE = (
@@ -47,7 +47,7 @@ EXPECTED_VOICE = (
     'VO_Police_Wanted5', 'VO_Police_Lost', 'VO_Radio_Station0', 'VO_Radio_Station1',
     'VO_Radio_DJ1', 'VO_Radio_DJ2', 'VO_Collectible', 'VO_Collectible_All',
     'VO_Shop_Buy', 'VO_Shop_Deny', 'VO_Travel_Arrive',
-    'VO_Event_Start', 'VO_Event_Pass', 'VO_Event_Fail',
+    'VO_Event_Start', 'VO_Event_Pass', 'VO_Event_Fail', 'VO_Police_Roadblock',
 )
 KIT_KEYS = (
     'm_concrete', 'm_glass', 'm_roof', 'm_wood', 'm_metal', 'm_asphalt', 'm_sidewalk',
@@ -138,8 +138,8 @@ def main():
                 check(size[0] > 1.0 and size[2] > 1.9, 'vending bounds wrong')
             elif name == 'hero_torii':
                 check(size[1] > 12.0 and size[2] > 8.0, 'torii bounds wrong')
-            elif name == 'hero_gt':
-                check(size[0] > 4.4 and size[1] > 1.9 and size[2] > 1.2, 'hero GT bounds wrong')
+            elif name in ('hero_gt', 'hero_police'):
+                check(size[0] > 4.4 and size[1] > 1.9 and size[2] > 1.2, '%s bounds wrong' % name)
             elif name == 'hero_neko':
                 check(size[2] > 1.0 and size[0] > 0.5, 'neko bounds wrong')
 
@@ -208,8 +208,10 @@ def main():
     check('hero_gt' in build_src, 'build_unreal.py does not use the bespoke Kitsune GT')
     types_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonTypes.h'),
                      encoding='utf-8').read()
-    check('DemonCollectible' in types_src and 'CollectiblesFound' in types_src and 'DemonSaveVersion = 8' in types_src,
-          'collectibles/save v8 missing from DemonTypes.h')
+    check('DemonCollectible' in types_src and 'CollectiblesFound' in types_src and 'DemonSaveVersion = 9' in types_src,
+          'collectibles/save v9 missing from DemonTypes.h')
+    check('VehicleEngineLevel' in types_src and 'MaxVehicleLevel' in types_src and 'VehiclePaint' in types_src,
+          'vehicle tuning fields missing from DemonTypes.h')
     pose_src = open(POSE_CPP, encoding='utf-8').read() if os.path.isfile(POSE_CPP) else ''
     check('demon_bespoke_anims.bin' in pose_src and 'MergeAnimLibraryFile' in pose_src,
           'DemonProceduralPose.cpp does not merge the bespoke animation library')
@@ -222,6 +224,12 @@ def main():
     check('DemonStreetEvent' in types_src and 'TryStartStreetEvent' in gm_src and 'UpdateStreetEvent' in gm_src
           and 'StreetEventText' in gm_src and 'StreetEventText' in gs_h_src,
           'dynamic street event runtime missing')
+    check('hero_police' in gm_src and 'RoadblockCars' in gm_src and 'VO_Police_Roadblock' in gm_src,
+          'wanted 2.0 police interceptor/roadblocks missing from game mode')
+    car_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonCar.cpp'),
+                   encoding='utf-8').read()
+    check('ApplyVehicleTuningToCars' in gm_src and 'ApplyVehicleTuning' in car_src and 'ApplyPaintMaterial' in car_src,
+          'vehicle tuning runtime missing')
     npc_src = open(NPC_CPP, encoding='utf-8').read() if os.path.isfile(NPC_CPP) else ''
     char_src = open(CHAR_CPP, encoding='utf-8').read() if os.path.isfile(CHAR_CPP) else ''
     for vid in EXPECTED_VOICE:

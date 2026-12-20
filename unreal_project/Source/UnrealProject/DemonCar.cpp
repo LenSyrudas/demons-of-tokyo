@@ -13,6 +13,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Materials/MaterialInterface.h"
 #include "DemonNPC.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -179,13 +180,70 @@ bool ADemonCar::FireDriveBy()
     return Driver->TryVehicleShoot(Muzzle, AimDir, this);
 }
 
+void ADemonCar::ApplyPaintMaterial(int32 PaintIndex)
+{
+    if (!Body || PaintIndex == AppliedPaint)
+    {
+        return;
+    }
+    static const TCHAR* PaintPaths[] = {
+        TEXT("/Game/Materials/M_BodyRed.M_BodyRed"),
+        TEXT("/Game/Materials/M_BodyBlue.M_BodyBlue"),
+        TEXT("/Game/Materials/M_AccentYellow.M_AccentYellow"),
+        TEXT("/Game/Materials/M_BodyWhite.M_BodyWhite"),
+        TEXT("/Game/Materials/M_AccentGreen.M_AccentGreen")};
+    const int32 Idx = FMath::Clamp(PaintIndex, 0, 4);
+    if (UMaterialInterface* PaintMat = LoadObject<UMaterialInterface>(nullptr, PaintPaths[Idx]))
+    {
+        int32 Changed = 0;
+        for (int32 i = 0; i < Body->GetNumMaterials(); ++i)
+        {
+            const UMaterialInterface* Cur = Body->GetMaterial(i);
+            const FString Name = Cur ? Cur->GetName() : FString();
+            if (Name.Contains(TEXT("Body")))
+            {
+                Body->SetMaterial(i, PaintMat);
+                ++Changed;
+            }
+        }
+        AppliedPaint = Idx;
+        UE_LOG(LogTemp, Display, TEXT("DEMON CAR paint: %s index=%d name=%s slots=%d"),
+               *GetName(), Idx, DemonShop::PaintName(Idx), Changed);
+    }
+}
+
+void ADemonCar::ApplyVehicleTuning(int32 EngineLevel, int32 HandlingLevel, int32 ArmorLevel, int32 PaintIndex, bool bRepair)
+{
+    EngineTuneLevel = FMath::Clamp(EngineLevel, 0, DemonShop::MaxVehicleLevel);
+    HandlingTuneLevel = FMath::Clamp(HandlingLevel, 0, DemonShop::MaxVehicleLevel);
+    ArmorTuneLevel = FMath::Clamp(ArmorLevel, 0, DemonShop::MaxVehicleLevel);
+    State.MaxSpeedScale = 1.0f + 0.12f * EngineTuneLevel;
+    State.AccelScale = 1.0f + 0.20f * EngineTuneLevel;
+    State.SteerScale = 1.0f + 0.10f * HandlingTuneLevel;
+    MaxHealth = 100.0f + 60.0f * ArmorTuneLevel;
+    if (bRepair || !bTuningApplied || Health <= 0.0f)
+    {
+        Health = MaxHealth;
+        bWrecked = false;
+    }
+    else
+    {
+        Health = FMath::Min(Health, MaxHealth);
+    }
+    bTuningApplied = true;
+    ApplyPaintMaterial(PaintIndex);
+    UE_LOG(LogTemp, Display, TEXT("DEMON CAR tuning: %s engine=%d handling=%d armor=%d paint=%d maxhp=%.0f health=%.0f"),
+           *GetName(), EngineTuneLevel, HandlingTuneLevel, ArmorTuneLevel, FMath::Clamp(PaintIndex, 0, 4),
+           MaxHealth, Health);
+}
+
 void ADemonCar::TakeHit(float Damage)
 {
     if (bWrecked || bExploded)
     {
         return;
     }
-    Health -= Damage;
+    Health -= Damage / (1.0f + 0.15f * ArmorTuneLevel);
     if (Health > 0.0f)
     {
         UE_LOG(LogTemp, Display, TEXT("DEMON CAR damaged: %s health=%.0f"), *GetName(), Health);

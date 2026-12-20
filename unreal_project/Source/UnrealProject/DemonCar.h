@@ -48,6 +48,17 @@ public:
      *  AoE that hurts nearby characters and pedestrians. */
     void TakeHit(float Damage);
 
+    /** Apply Black Market vehicle tuning (engine/handling/armor 0..2, paint 0..4).
+     *  bRepair refills health to the new maximum (used on purchase/delivery). */
+    void ApplyVehicleTuning(int32 EngineLevel, int32 HandlingLevel, int32 ArmorLevel, int32 PaintIndex, bool bRepair);
+    bool IsAmbientTraffic() const { return bTrafficLoop; }
+    bool IsPoliceUnit() const { return bPoliceChase; }
+    float GetVehicleHealth() const { return Health; }
+    float GetVehicleMaxHealth() const { return MaxHealth; }
+    int32 GetEngineLevel() const { return EngineTuneLevel; }
+    int32 GetHandlingLevel() const { return HandlingTuneLevel; }
+    int32 GetArmorLevel() const { return ArmorTuneLevel; }
+
     /** Drive-by: fire the driver's current weapon from the side window with
      *  soft auto-aim. Used by the player input path and the headless test. */
     bool FireDriveBy();
@@ -91,6 +102,13 @@ private:
     TWeakObjectPtr<AActor> ChaseTarget;
     bool bLoggedPoliceHit = false;
     float Health = 100.0f;
+    float MaxHealth = 100.0f;
+    int32 EngineTuneLevel = 0;
+    int32 HandlingTuneLevel = 0;
+    int32 ArmorTuneLevel = 0;
+    int32 AppliedPaint = -1;
+    bool bTuningApplied = false;
+    void ApplyPaintMaterial(int32 PaintIndex);
     bool bWrecked = false;
     bool bExploded = false;
     bool bDriveAiming = false;
