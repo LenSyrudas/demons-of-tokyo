@@ -3550,8 +3550,13 @@ def spawn_gameplay_content(assets, manifest):
         # Vehicles (marker mesh selects the runtime car body: sedan/sports/truck/police;
         # the first Neo-Kyoto car uses the bespoke Kitsune GT when available).
         for vi, (dx, dy) in enumerate(VEHICLE_OFFSETS_KM):
-            if ch['id'] == 1 and vi == 0 and assets.get('bespoke', {}).get('hero_gt') is not None:
-                vehicle_mesh = assets['bespoke']['hero_gt']
+            bespoke = assets.get('bespoke', {})
+            if ch['id'] == 1 and vi == 0 and bespoke.get('hero_gt') is not None:
+                vehicle_mesh = bespoke['hero_gt']
+            elif ch['id'] == 1 and vi == 1 and bespoke.get('hero_moto') is not None:
+                vehicle_mesh = bespoke['hero_moto']
+            elif ch['id'] == 1 and vi == 2 and bespoke.get('hero_taxi') is not None:
+                vehicle_mesh = bespoke['hero_taxi']
             else:
                 vehicle_mesh = car_meshes[(ch['id'] + vi) % len(car_meshes)]
             spawn_static_mesh_actor((zx + dx) * CM_PER_KM, (zy + dy) * CM_PER_KM, 40.0,

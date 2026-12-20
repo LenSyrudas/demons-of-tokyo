@@ -8,6 +8,7 @@
 #include "DemonMenu.h"
 #include "DemonInput.h"
 #include "DemonWeather.h"
+#include "DemonHeli.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraActor.h"
@@ -769,8 +770,12 @@ void ADemonGameMode::SpawnRuntimeActors()
     {
         PoliceMesh = CarDefs[CarDefs.Num() - 1].Mesh;
     }
-    UE_LOG(LogTemp, Display, TEXT("DEMON POLICE: mesh=%s"),
-           PoliceMesh ? *PoliceMesh->GetName() : TEXT("none"));
+    SwatMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Bespoke/hero_swat.hero_swat"));
+    HeliMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Bespoke/hero_heli.hero_heli"));
+    UE_LOG(LogTemp, Display, TEXT("DEMON POLICE: mesh=%s swat=%s heli=%s"),
+           PoliceMesh ? *PoliceMesh->GetName() : TEXT("none"),
+           SwatMesh ? *SwatMesh->GetName() : TEXT("none"),
+           HeliMesh ? *HeliMesh->GetName() : TEXT("none"));
 
     UE_LOG(LogTemp, Display,
            TEXT("DEMON GAMEPLAY: chapters=%d missions=%d npc_markers=%d vehicle_markers=%d spawned_npcs=%d spawned_cars=%d"),
@@ -2624,6 +2629,13 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
     if (WantCops == 0)
     {
         RoadblockTimer = 2.0f;
+        if (Heli)
+        {
+            Heli->Destroy();
+            Heli = nullptr;
+            bHeliAnnounced = false;
+            UE_LOG(LogTemp, Display, TEXT("DEMON HELI: cleared"));
+        }
         if (RoadblockCars.Num() > 0)
         {
             for (ADemonCar* C : RoadblockCars)
@@ -2675,9 +2687,14 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
         {
             break;
         }
-        if (PoliceMesh)
+        UStaticMesh* UnitMesh = PoliceMesh;
+        if (WantedNow >= 4 && SwatMesh && Idx >= 2)
         {
-            Cop->SetBodyMesh(PoliceMesh);
+            UnitMesh = SwatMesh;
+        }
+        if (UnitMesh)
+        {
+            Cop->SetBodyMesh(UnitMesh);
         }
         Cop->ConfigurePoliceChase(Player);
         if (Idx == 0)
@@ -2733,7 +2750,7 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
                     ADemonCar::StaticClass(), Loc, FRotator(0.0f, BlockYaw, 0.0f), Params);
                 if (Block)
                 {
-                    Block->SetBodyMesh(PoliceMesh);
+                    Block->SetBodyMesh((WantedNow >= 4 && SwatMesh) ? SwatMesh : PoliceMesh);
                     RoadblockCars.Add(Block);
                 }
             }
@@ -2746,6 +2763,43 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
                        RoadblockCars.Num(), WantedNow);
             }
         }
+    }
+
+    // Wanted 4+: orbiting police helicopter with searchlight.
+    if (WantedNow >= 4 && HeliMesh)
+    {
+        if (!Heli)
+        {
+            FActorSpawnParameters HeliParams;
+            HeliParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            const FVector PL = Player->GetActorLocation();
+            Heli = GetWorld()->SpawnActor<ADemonHeli>(
+                ADemonHeli::StaticClass(), PL + FVector(2300.0f, 0.0f, 2400.0f), FRotator::ZeroRotator, HeliParams);
+            if (Heli)
+            {
+                Heli->Configure(Player, HeliMesh);
+                UE_LOG(LogTemp, Display, TEXT("DEMON HELI: spawned at (%.0f, %.0f, %.0f) wanted=%d"),
+                       PL.X + 2300.0f, PL.Y, PL.Z + 2400.0f, WantedNow);
+            }
+        }
+        if (Heli)
+        {
+            Heli->SetTarget(Player);
+            if (!bHeliAnnounced)
+            {
+                bHeliAnnounced = true;
+                GS->ShowSubtitle(TEXT("[POLICE] AIR UNIT INBOUND - KEEP MOVING"),
+                                 GetWorld()->GetRealTimeSeconds(), 4.5f);
+                DemonAudio::Play(this, TEXT("VO_Police_Heli"), 0.95f);
+            }
+        }
+    }
+    else if (Heli)
+    {
+        Heli->Destroy();
+        Heli = nullptr;
+        bHeliAnnounced = false;
+        UE_LOG(LogTemp, Display, TEXT("DEMON HELI: cleared"));
     }
 
     // BUSTED: standing still on foot right next to a police unit for 1.2 s.

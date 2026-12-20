@@ -622,8 +622,8 @@ def _car_cabin_ring(st):
     ]
 
 
-def _build_sports_car(name, body_mat, stripe_mat, police=False):
-    """Shared wedge sports-car builder for the Kitsune GT and the police interceptor."""
+def _build_sports_car(name, body_mat, stripe_mat, police=False, taxi=False):
+    """Shared wedge sports-car builder for the Kitsune GT, police interceptor and taxi."""
     parts = []
     # Lower chassis loft.
     body_stations = [
@@ -687,6 +687,14 @@ def _build_sports_car(name, body_mat, stripe_mat, police=False):
         for sy in (-1.0, 1.0):
             box(parts, (0.15, sy * 0.995, 0.68), (0.62, 0.03, 0.22), 'm_bodywhite', name='door_panel')
             box(parts, (0.15, sy * 1.012, 0.68), (0.34, 0.025, 0.10), stripe_mat, name='door_stripe')
+    if taxi:
+        # Roof taxi sign + checker door bands.
+        box(parts, (-0.20, 0, 1.31), (0.46, 0.78, 0.16), 'm_lamp', name='taxi_sign')
+        box(parts, (-0.20, 0, 1.31), (0.50, 0.84, 0.05), 'm_roof', name='taxi_sign_base')
+        for sy in (-1.0, 1.0):
+            for k in range(5):
+                box(parts, (-0.55 + k * 0.28, sy * 1.005, 0.52), (0.14, 0.03, 0.11),
+                    'm_clothd' if k % 2 == 0 else 'm_bodywhite', name='taxi_checker')
     return join_parts(parts, name)
 
 
@@ -701,6 +709,94 @@ def build_police_gt():
     """Bespoke police interceptor variant of the Kitsune GT: white body,
     blue stripes/accents and a red/blue roof light bar."""
     return _build_sports_car('Hero_Police', 'm_bodywhite', 'm_accentblue', police=True)
+
+
+def build_taxi():
+    """Neon Cab: yellow Kitsune GT variant with glowing roof sign and checker bands."""
+    return _build_sports_car('Hero_Taxi', 'm_accentyellow', 'm_clothd', taxi=True)
+
+
+def build_swat():
+    """Armored SWAT van: black body, blue stripes, heavy ram bumper, light bar, big wheels."""
+    parts = []
+    # Main hull + roof + lower skirt.
+    box(parts, (0.0, 0.0, 1.20), (5.10, 2.10, 1.70), 'm_clothd', name='hull')
+    box(parts, (0.0, 0.0, 2.08), (4.90, 2.00, 0.12), 'm_roof', name='roof')
+    box(parts, (0.0, 0.0, 0.42), (5.20, 2.16, 0.24), 'm_roof', name='skirt')
+    # Sloped windshield / rear window + side windows.
+    box(parts, (2.32, 0.0, 1.62), (0.12, 1.72, 0.62), 'm_glass', name='windshield')
+    box(parts, (-2.56, 0.0, 1.66), (0.10, 1.55, 0.50), 'm_glass', name='rear_window')
+    for sy in (-1.0, 1.0):
+        box(parts, (0.65, sy * 1.055, 1.62), (1.40, 0.04, 0.50), 'm_glass', name='side_window')
+        box(parts, (0.0, sy * 1.06, 1.05), (4.6, 0.035, 0.18), 'm_accentblue', name='side_stripe')
+        box(parts, (-0.65, sy * 1.065, 1.05), (0.70, 0.04, 0.30), 'm_bodywhite', name='door_panel')
+        box(parts, (-0.65, sy * 1.085, 1.05), (0.46, 0.025, 0.12), 'm_accentblue', name='door_stripe')
+    # Heavy ram bumper + grille + headlights/taillights.
+    box(parts, (2.68, 0.0, 0.72), (0.26, 2.10, 0.44), 'm_metal', name='ram_bumper')
+    box(parts, (2.58, 0.0, 1.05), (0.08, 1.30, 0.34), 'm_roof', name='grille')
+    for sy in (-1.0, 1.0):
+        box(parts, (2.57, sy * 0.74, 1.00), (0.07, 0.36, 0.16), 'm_headlight', name='headlight')
+        box(parts, (-2.57, sy * 0.80, 1.05), (0.06, 0.26, 0.16), 'm_neon_red', name='taillight')
+    # Roof light bar.
+    box(parts, (0.95, 0.0, 2.20), (0.34, 1.40, 0.06), 'm_roof', name='lightbar_base')
+    box(parts, (0.95, -0.35, 2.28), (0.26, 0.52, 0.12), 'm_neon_cyan', name='lightbar_blue')
+    box(parts, (0.95, 0.35, 2.28), (0.26, 0.52, 0.12), 'm_neon_red', name='lightbar_red')
+    # Wheels.
+    for wx in (-1.65, 1.65):
+        for wy in (-0.95, 0.95):
+            cyl(parts, (wx, wy, 0.42), 0.42, 0.30, 'm_tyre', verts=16, rot=(math.pi / 2, 0, 0), name='tyre')
+            cyl(parts, (wx, wy, 0.42), 0.23, 0.315, 'm_metal', verts=12, rot=(math.pi / 2, 0, 0), name='rim')
+    # Mirrors + antenna.
+    for sy in (-1.0, 1.0):
+        box(parts, (1.95, sy * 1.14, 1.55), (0.14, 0.16, 0.22), 'm_roof', name='mirror')
+    cyl(parts, (-1.8, 0.6, 2.55), 0.025, 1.0, 'm_metal', verts=6, name='antenna')
+    return join_parts(parts, 'Hero_SWAT')
+
+
+def build_moto():
+    """Bespoke motorcycle: wheels, red tank, seat, engine, fork, bars, headlight, exhaust."""
+    parts = []
+    for wx in (-0.72, 0.72):
+        cyl(parts, (wx, 0.0, 0.33), 0.33, 0.16, 'm_tyre', verts=18, rot=(math.pi / 2, 0, 0), name='tyre')
+        cyl(parts, (wx, 0.0, 0.33), 0.19, 0.175, 'm_metal', verts=14, rot=(math.pi / 2, 0, 0), name='rim')
+    # Engine + frame + tank + seat + tail.
+    box(parts, (0.0, 0.0, 0.48), (0.62, 0.30, 0.34), 'm_metal', name='engine')
+    box(parts, (0.05, 0.0, 0.76), (0.80, 0.34, 0.26), 'm_bodyred', name='tank')
+    box(parts, (-0.42, 0.0, 0.80), (0.56, 0.28, 0.10), 'm_clothd', name='seat')
+    box(parts, (-0.82, 0.0, 0.72), (0.36, 0.20, 0.14), 'm_bodyred', name='tail')
+    # Front fork + fender + handlebar + headlight.
+    for sy in (-1.0, 1.0):
+        cyl(parts, (0.57, sy * 0.10, 0.64), 0.028, 0.74, 'm_metal', verts=8, rot=(0, -0.42, 0), name='fork')
+    box(parts, (0.72, 0.0, 0.64), (0.42, 0.18, 0.05), 'm_bodyred', name='front_fender')
+    cyl(parts, (0.44, 0.0, 0.99), 0.025, 0.64, 'm_metal', verts=8, rot=(math.pi / 2, 0, 0), name='handlebar')
+    sphere(parts, (0.60, 0.0, 0.86), 0.105, 'm_headlight', segs=12, rings=8, scale=(1.0, 0.9, 0.9), name='headlight')
+    box(parts, (-1.02, 0.0, 0.76), (0.05, 0.16, 0.08), 'm_neon_red', name='taillight')
+    # Exhaust + swingarm.
+    cyl(parts, (-0.28, 0.20, 0.34), 0.06, 0.95, 'm_metal', verts=10, rot=(0, math.pi / 2, 0), name='exhaust')
+    box(parts, (-0.36, 0.0, 0.42), (0.72, 0.24, 0.08), 'm_metal', name='swingarm')
+    return join_parts(parts, 'Hero_Moto')
+
+
+def build_heli():
+    """Police helicopter: cockpit pod, tail boom/fin, skids, searchlight, mast and tail rotor."""
+    parts = []
+    sphere(parts, (0.0, 0.0, 0.0), 1.0, 'm_clothd', segs=16, rings=10, scale=(1.75, 1.0, 0.92), name='pod')
+    box(parts, (1.15, 0.0, 0.22), (0.85, 1.45, 0.52), 'm_glass', name='cockpit_glass')
+    box(parts, (0.0, 0.0, -0.10), (3.0, 0.24, 0.16), 'm_accentblue', name='body_stripe')
+    cyl(parts, (-2.7, 0.0, 0.12), 0.16, 3.4, 'm_clothd', verts=12, rot=(0, math.pi / 2, 0), name='tail_boom')
+    box(parts, (-4.42, 0.0, 0.55), (0.55, 0.10, 1.05), 'm_accentblue', name='tail_fin')
+    box(parts, (-4.10, 0.0, 0.18), (0.55, 1.35, 0.08), 'm_clothd', name='stabilizer')
+    cyl(parts, (-4.45, 0.14, 0.55), 0.30, 0.06, 'm_metal', verts=12, rot=(math.pi / 2, 0, 0), name='tail_rotor')
+    # Skids + struts.
+    for sy in (-1.0, 1.0):
+        cyl(parts, (0.0, sy * 0.72, -0.92), 0.065, 2.7, 'm_metal', verts=8, rot=(0, math.pi / 2, 0), name='skid')
+        for sx in (-0.85, 0.85):
+            box(parts, (sx, sy * 0.62, -0.62), (0.08, 0.08, 0.62), 'm_metal', name='strut')
+    # Rotor mast + searchlight housing.
+    cyl(parts, (0.0, 0.0, 0.92), 0.13, 0.28, 'm_metal', verts=10, name='mast')
+    sphere(parts, (0.92, -0.32, -0.42), 0.20, 'm_lamp', segs=12, rings=8, scale=(1.0, 1.0, 0.85), name='searchlight')
+    box(parts, (0.92, -0.32, -0.24), (0.30, 0.30, 0.12), 'm_roof', name='searchlight_mount')
+    return join_parts(parts, 'Hero_Heli')
 
 
 # ---------------------------------------------------------------------------
@@ -783,6 +879,10 @@ ASSETS = (
     ('hero_police', 'Hero_Police', build_police_gt),
     ('hero_neko', 'Hero_Neko', build_neko),
     ('hero_arcade', 'Hero_Arcade', build_arcade),
+    ('hero_taxi', 'Hero_Taxi', build_taxi),
+    ('hero_swat', 'Hero_SWAT', build_swat),
+    ('hero_moto', 'Hero_Moto', build_moto),
+    ('hero_heli', 'Hero_Heli', build_heli),
 )
 
 

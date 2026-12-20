@@ -222,6 +222,13 @@
       "text": "Roadblock is in position. Box them in.",
       "subtitle": "[POLICE] ROADBLOCK DEPLOYED - RAM OR AVOID",
       "seconds": 4.0
+    },
+    {
+      "id": "VO_Police_Heli",
+      "speaker": "police",
+      "text": "Air unit inbound. Keep your head down.",
+      "subtitle": "[POLICE] AIR UNIT INBOUND - KEEP MOVING",
+      "seconds": 3.6
     }
   ]
 }

@@ -37,7 +37,8 @@ NPC_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'Demon
 CHAR_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonCharacter.cpp')
 
 EXPECTED_ART = ('hero_pagoda', 'hero_ramen_stall', 'hero_vending',
-                'hero_torii', 'hero_gt', 'hero_police', 'hero_neko', 'hero_arcade')
+                'hero_torii', 'hero_gt', 'hero_police', 'hero_neko', 'hero_arcade',
+                'hero_taxi', 'hero_swat', 'hero_moto', 'hero_heli')
 EXPECTED_CLIPS = ('Bespoke_Victory_Loop', 'Bespoke_Dance_Loop', 'Bespoke_Bow',
                   'Bespoke_Shopkeeper_Loop', 'Bespoke_Boss_Loop', 'Bespoke_Finisher')
 EXPECTED_VOICE = (
@@ -48,6 +49,7 @@ EXPECTED_VOICE = (
     'VO_Radio_DJ1', 'VO_Radio_DJ2', 'VO_Collectible', 'VO_Collectible_All',
     'VO_Shop_Buy', 'VO_Shop_Deny', 'VO_Travel_Arrive',
     'VO_Event_Start', 'VO_Event_Pass', 'VO_Event_Fail', 'VO_Police_Roadblock',
+    'VO_Police_Heli',
 )
 KIT_KEYS = (
     'm_concrete', 'm_glass', 'm_roof', 'm_wood', 'm_metal', 'm_asphalt', 'm_sidewalk',
@@ -138,8 +140,14 @@ def main():
                 check(size[0] > 1.0 and size[2] > 1.9, 'vending bounds wrong')
             elif name == 'hero_torii':
                 check(size[1] > 12.0 and size[2] > 8.0, 'torii bounds wrong')
-            elif name in ('hero_gt', 'hero_police'):
+            elif name in ('hero_gt', 'hero_police', 'hero_taxi'):
                 check(size[0] > 4.4 and size[1] > 1.9 and size[2] > 1.2, '%s bounds wrong' % name)
+            elif name == 'hero_swat':
+                check(size[0] > 5.0 and size[1] > 2.0 and size[2] > 2.2, 'swat bounds wrong')
+            elif name == 'hero_moto':
+                check(size[0] > 1.6 and size[2] > 0.9, 'moto bounds wrong')
+            elif name == 'hero_heli':
+                check(size[0] > 6.0 and size[2] > 1.5, 'heli bounds wrong')
             elif name == 'hero_neko':
                 check(size[2] > 1.0 and size[0] > 0.5, 'neko bounds wrong')
             elif name == 'hero_arcade':
@@ -210,6 +218,8 @@ def main():
     check('hero_gt' in build_src, 'build_unreal.py does not use the bespoke Kitsune GT')
     check('hero_arcade' in build_src and 'World_Flagship_Arcade' in build_src,
           'build_unreal.py does not spawn the bespoke arcade cabinet')
+    check('hero_moto' in build_src and 'hero_taxi' in build_src,
+          'build_unreal.py does not use the bespoke motorcycle/taxi markers')
     types_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonTypes.h'),
                      encoding='utf-8').read()
     check('DemonCollectible' in types_src and 'CollectiblesFound' in types_src and 'DemonSaveVersion = 10' in types_src,
@@ -258,6 +268,10 @@ def main():
           'cover/dodge combat system missing')
     check(os.path.isfile(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGrenade.cpp')),
           'DemonGrenade.cpp missing')
+    check('ADemonHeli' in gm_src and 'SwatMesh' in gm_src and 'HeliMesh' in gm_src and 'VO_Police_Heli' in gm_src,
+          'wanted 4+ SWAT/helicopter assets missing from game mode')
+    check(os.path.isfile(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonHeli.cpp')),
+          'DemonHeli.cpp missing')
     for vid in EXPECTED_VOICE:
         referenced = vid in gm_src or (vid.startswith('VO_Police_Wanted') and 'VO_Police_Wanted%d' in gm_src)
         check(referenced, 'voice line not referenced by game mode: %s' % vid)

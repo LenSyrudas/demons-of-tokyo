@@ -60,6 +60,10 @@ with `apply_scale_options='FBX_SCALE_ALL'`, and writes
 | `hero_neko` | `hero_neko.fbx` | 1,988 | 5 | Golden/white maneki-neko collectible statue (~1.1 m) with pedestal, collar/bell, raised paw and glowing koban coin. Spawned twice per district as the 16 Neon Neko collectibles. |
 | `hero_police` | `hero_police.fbx` | 1,256 | 9 | Bespoke police interceptor variant of the Kitsune GT: white body, blue stripes/accents, roof red/blue light bar, hood stripe and door panels. Loaded by `ADemonGameMode` as `PoliceMesh` for all wanted-level pursuit units and Wanted 2.0 roadblocks. |
 | `hero_arcade` | `hero_arcade.fbx` | 452 | 10 | Neon arcade cabinet (1.9 m tall): red side panels, dark body, glowing cyan screen with pink/amber glyphs, pink/amber marquee, metal control deck with joystick + 3 buttons, coin slot and yellow/cyan side stripes. Placed inside the flagship shop at `(sx-350, sy+230, 21)` yaw 180 (`World_Flagship_Arcade`). |
+| `hero_taxi` | `hero_taxi.fbx` | 1,304 | 11 | Neon Cab: yellow Kitsune GT variant with glowing roof taxi sign and checker door bands. Used for `Vehicle_1_2` in Neo-Kyoto. |
+| `hero_swat` | `hero_swat.fbx` | 724 | 10 | Armored SWAT van (5.4 m): black hull, blue stripes, ram bumper, red/blue light bar, big wheels, roof antenna. Used by wanted 4+ pursuit units and roadblocks. |
+| `hero_moto` | `hero_moto.fbx` | 612 | 6 | Motorcycle (2.1 m): wheels/rims, red tank, seat, engine, fork, bars, headlight, exhaust. Used for `Vehicle_1_1` in Neo-Kyoto. |
+| `hero_heli` | `hero_heli.fbx` | 744 | 6 | Police helicopter (6.5 m): cockpit pod, tail boom/fin, skids, searchlight housing, rotor mast and tail rotor. Driven by `ADemonHeli` at wanted 4+ (separate spinning rotor + tracking spotlight). |
 
 Material slots use the exact `build_unreal.KIT_MATERIALS_SPEC` keys (`m_wood`,
 `m_accentred`, `m_roof`, `m_lamp`, `m_neon_*`, ...). `ensure_bespoke_art()` in
@@ -126,11 +130,12 @@ category), text and a matching HUD subtitle. `generate_voice.py`:
 3. normalises, fades edges, writes `audio/voice/<id>.wav`, and records actual
    durations/text/subtitles in `pipeline/voice/voice_manifest.json`.
 
-Current script (27 lines): 5 mission-type dispatch briefings (default, combat,
+Current script (28 lines): 5 mission-type dispatch briefings (default, combat,
 drive, tech, boss) + mission-pass, fixer start/pass, shop buy/deny, collectible
 pickup + all-found, fast-travel arrival, police wanted levels 1–5 + suspect-lost
-+ roadblock deployment, two radio station idents, two radio DJ chatter lines
-and three dynamic street event scanner lines (start / pass / fail).
++ roadblock deployment + air unit inbound, two radio station idents, two radio
+DJ chatter lines and three dynamic street event scanner lines (start / pass /
+fail).
 
 `ensure_voice_audio()` in `build_unreal.py` imports every WAV as a non-looping
 `/Game/Audio/VO_*` SoundWave. `ADemonGameMode` plays them with subtitles:
@@ -157,7 +162,7 @@ keep the same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **341** assertions across:
+`pipeline/verify_pipeline.py` currently checks **403** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
   real-world bounds (all six hero assets);
@@ -170,14 +175,14 @@ keep the same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=341 art=8 anim_clips=6 voice_lines=27
+PIPELINE VERIFY: PASS checks=403 art=12 anim_clips=6 voice_lines=28
 ```
 
 The Unreal rebuild log should contain:
 
 ```
-Voice ready: 27/27 VO lines
-Bespoke art ready: ['hero_arcade', 'hero_gt', 'hero_neko', 'hero_pagoda', 'hero_police', 'hero_ramen_stall', 'hero_torii', 'hero_vending']
+Voice ready: 28/28 VO lines
+Bespoke art ready: ['hero_arcade', 'hero_gt', 'hero_heli', 'hero_moto', 'hero_neko', 'hero_pagoda', 'hero_police', 'hero_ramen_stall', 'hero_swat', 'hero_taxi', 'hero_torii', 'hero_vending']
 Spawned landmark torii gates: 8
 Spawned flagship district actors: 43 (bespoke=[...])
 ```

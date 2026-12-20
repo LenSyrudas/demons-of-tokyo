@@ -236,6 +236,119 @@
           1.9
         ]
       }
+    },
+    "hero_taxi": {
+      "file": "pipeline/art/export/hero_taxi.fbx",
+      "object": "Hero_Taxi",
+      "vertex_count": 752,
+      "triangle_count": 1304,
+      "materials": [
+        "m_accentyellow",
+        "m_glass",
+        "m_roof",
+        "m_clothd",
+        "m_tyre",
+        "m_metal",
+        "m_headlight",
+        "m_neon_cyan",
+        "m_neon_red",
+        "m_lamp",
+        "m_bodywhite"
+      ],
+      "bounds_m": {
+        "min": [
+          -2.42,
+          -1.07,
+          0.0
+        ],
+        "max": [
+          2.31,
+          1.07,
+          1.39
+        ]
+      }
+    },
+    "hero_swat": {
+      "file": "pipeline/art/export/hero_swat.fbx",
+      "object": "Hero_SWAT",
+      "vertex_count": 428,
+      "triangle_count": 724,
+      "materials": [
+        "m_clothd",
+        "m_roof",
+        "m_glass",
+        "m_accentblue",
+        "m_bodywhite",
+        "m_metal",
+        "m_headlight",
+        "m_neon_red",
+        "m_neon_cyan",
+        "m_tyre"
+      ],
+      "bounds_m": {
+        "min": [
+          -2.61,
+          -1.22,
+          0.0
+        ],
+        "max": [
+          2.81,
+          1.22,
+          3.05
+        ]
+      }
+    },
+    "hero_moto": {
+      "file": "pipeline/art/export/hero_moto.fbx",
+      "object": "Hero_Moto",
+      "vertex_count": 338,
+      "triangle_count": 612,
+      "materials": [
+        "m_tyre",
+        "m_metal",
+        "m_bodyred",
+        "m_clothd",
+        "m_headlight",
+        "m_neon_red"
+      ],
+      "bounds_m": {
+        "min": [
+          -1.04,
+          -0.32,
+          0.0
+        ],
+        "max": [
+          1.04,
+          0.32,
+          1.01
+        ]
+      }
+    },
+    "hero_heli": {
+      "file": "pipeline/art/export/hero_heli.fbx",
+      "object": "Hero_Heli",
+      "vertex_count": 404,
+      "triangle_count": 744,
+      "materials": [
+        "m_clothd",
+        "m_glass",
+        "m_accentblue",
+        "m_metal",
+        "m_lamp",
+        "m_roof"
+      ],
+      "bounds_m": {
+        "min": [
+          -4.75,
+          -1.0,
+          -0.99
+        ],
+        "max": [
+          1.75,
+          1.0,
+          1.08
+        ]
+      }
     }
   }
 }

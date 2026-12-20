@@ -99,6 +99,14 @@ protected:
     UPROPERTY()
     TArray<TObjectPtr<class ADemonCar>> RoadblockCars;
     float RoadblockTimer = 2.0f;
+    /** Wanted 4+ assets: SWAT van mesh + orbiting helicopter. */
+    UPROPERTY()
+    TObjectPtr<class UStaticMesh> SwatMesh;
+    UPROPERTY()
+    TObjectPtr<class UStaticMesh> HeliMesh;
+    UPROPERTY()
+    TObjectPtr<class ADemonHeli> Heli;
+    bool bHeliAnnounced = false;
     /** Mission replay state: active replay chapter/mission + gameplay timer. */
     bool bReplayingMission = false;
     int32 ReplayChapterId = 0;

@@ -13,7 +13,7 @@
       "rate": 1,
       "text": "Dispatch to operative. New contract incoming. Check your tracker.",
       "subtitle": "[DISPATCH] New contract incoming.",
-      "seconds": 3.753,
+      "seconds": 3.8,
       "file": "audio/voice/VO_Dispatch_Start.wav"
     },
     {
@@ -25,7 +25,7 @@
       "rate": 1,
       "text": "Dispatch to operative. Contract is hot. Weapons free.",
       "subtitle": "[DISPATCH] Contract is hot. Weapons free.",
-      "seconds": 3.365,
+      "seconds": 3.503,
       "file": "audio/voice/VO_Dispatch_Combat.wav"
     },
     {
@@ -37,7 +37,7 @@
       "rate": 1,
       "text": "Dispatch to driver. Wheels up. Keep the package moving.",
       "subtitle": "[DISPATCH] Wheels up. Keep the package moving.",
-      "seconds": 3.239,
+      "seconds": 3.222,
       "file": "audio/voice/VO_Dispatch_Drive.wav"
     },
     {
@@ -49,7 +49,7 @@
       "rate": 1,
       "text": "Dispatch to operative. We need that data. Hit the terminal and stay mobile.",
       "subtitle": "[DISPATCH] Hit the terminal and stay mobile.",
-      "seconds": 4.61,
+      "seconds": 4.575,
       "file": "audio/voice/VO_Dispatch_Tech.wav"
     },
     {
@@ -61,7 +61,7 @@
       "rate": 1,
       "text": "Contract confirmed. Payment wired. Outstanding work.",
       "subtitle": "[DISPATCH] Contract confirmed. Payment wired.",
-      "seconds": 3.53,
+      "seconds": 3.518,
       "file": "audio/voice/VO_Dispatch_Pass.wav"
     },
     {
@@ -73,7 +73,7 @@
       "rate": 0,
       "text": "Fixer here. I've got work. Don't make me regret it.",
       "subtitle": "[FIXER] I've got work. Don't make me regret it.",
-      "seconds": 3.349,
+      "seconds": 3.446,
       "file": "audio/voice/VO_Fixer_Start.wav"
     },
     {
@@ -85,7 +85,7 @@
       "rate": 0,
       "text": "Clean work. Your cut just landed.",
       "subtitle": "[FIXER] Clean work. Your cut just landed.",
-      "seconds": 1.972,
+      "seconds": 2.047,
       "file": "audio/voice/VO_Fixer_Pass.wav"
     },
     {
@@ -97,7 +97,7 @@
       "rate": 2,
       "text": "All units. Suspect on the move. Keep it quiet.",
       "subtitle": "[POLICE] WANTED LEVEL 1 - UNITS DISPATCHED",
-      "seconds": 2.833,
+      "seconds": 3.176,
       "file": "audio/voice/VO_Police_Wanted1.wav"
     },
     {
@@ -109,7 +109,7 @@
       "rate": 2,
       "text": "Suspect escalating. Additional units responding.",
       "subtitle": "[POLICE] WANTED LEVEL 2 - UNITS DISPATCHED",
-      "seconds": 2.779,
+      "seconds": 2.814,
       "file": "audio/voice/VO_Police_Wanted2.wav"
     },
     {
@@ -121,7 +121,7 @@
       "rate": 2,
       "text": "Suspect is armed and dangerous. All units engage.",
       "subtitle": "[POLICE] WANTED LEVEL 3 - UNITS DISPATCHED",
-      "seconds": 3.012,
+      "seconds": 2.939,
       "file": "audio/voice/VO_Police_Wanted3.wav"
     },
     {
@@ -133,7 +133,7 @@
       "rate": 2,
       "text": "Suspect is highly dangerous. Road units, close the net.",
       "subtitle": "[POLICE] WANTED LEVEL 4 - UNITS DISPATCHED",
-      "seconds": 3.662,
+      "seconds": 3.675,
       "file": "audio/voice/VO_Police_Wanted4.wav"
     },
     {
@@ -145,7 +145,7 @@
       "rate": 2,
       "text": "Maximum response. Every unit, take the suspect down.",
       "subtitle": "[POLICE] WANTED LEVEL 5 - UNITS DISPATCHED",
-      "seconds": 3.014,
+      "seconds": 3.009,
       "file": "audio/voice/VO_Police_Wanted5.wav"
     },
     {
@@ -157,7 +157,7 @@
       "rate": 2,
       "text": "Suspect lost. Units stand down.",
       "subtitle": "[POLICE] SUSPECT LOST - UNITS STAND DOWN",
-      "seconds": 2.419,
+      "seconds": 2.378,
       "file": "audio/voice/VO_Police_Lost.wav"
     },
     {
@@ -169,7 +169,7 @@
       "rate": 0,
       "text": "You're listening to Neon Rain FM. City pop for the midnight drive.",
       "subtitle": "[RADIO] NEON RAIN FM - CITY POP",
-      "seconds": 4.005,
+      "seconds": 3.878,
       "file": "audio/voice/VO_Radio_Station0.wav"
     },
     {
@@ -181,7 +181,7 @@
       "rate": 1,
       "text": "Kitsune Wave, ninety eight point seven. Synthwave, all night long.",
       "subtitle": "[RADIO] KITSUNE WAVE 98.7 - SYNTHWAVE",
-      "seconds": 4.968,
+      "seconds": 4.538,
       "file": "audio/voice/VO_Radio_Station1.wav"
     },
     {
@@ -193,7 +193,7 @@
       "rate": 1,
       "text": "This is the one. Target is a heavy. Do not hold back.",
       "subtitle": "[DISPATCH] Target is a heavy. Do not hold back.",
-      "seconds": 3.146,
+      "seconds": 3.049,
       "file": "audio/voice/VO_Dispatch_Boss.wav"
     },
     {
@@ -205,7 +205,7 @@
       "rate": 0,
       "text": "Lucky cat secured. Nice find.",
       "subtitle": "[NEKO] Lucky cat recovered.",
-      "seconds": 3.057,
+      "seconds": 2.992,
       "file": "audio/voice/VO_Collectible.wav"
     },
     {
@@ -217,7 +217,7 @@
       "rate": 0,
       "text": "All sixteen lucky cats. Now that's how you clean up a city.",
       "subtitle": "[NEKO] All sixteen lucky cats found!",
-      "seconds": 3.092,
+      "seconds": 3.221,
       "file": "audio/voice/VO_Collectible_All.wav"
     },
     {
@@ -229,7 +229,7 @@
       "rate": 0,
       "text": "Pleasure doing business.",
       "subtitle": "[FIXER] Pleasure doing business.",
-      "seconds": 1.17,
+      "seconds": 1.238,
       "file": "audio/voice/VO_Shop_Buy.wav"
     },
     {
@@ -241,7 +241,7 @@
       "rate": 0,
       "text": "Come back when you've got the cash.",
       "subtitle": "[FIXER] Not enough cash.",
-      "seconds": 1.594,
+      "seconds": 1.524,
       "file": "audio/voice/VO_Shop_Deny.wav"
     },
     {
@@ -253,7 +253,7 @@
       "rate": 1,
       "text": "Transit complete. Welcome to the district.",
       "subtitle": "[DISPATCH] Transit complete.",
-      "seconds": 2.452,
+      "seconds": 2.487,
       "file": "audio/voice/VO_Travel_Arrive.wav"
     },
     {
@@ -265,7 +265,7 @@
       "rate": 0,
       "text": "Traffic is heavy on the promenade tonight. Keep your headlights on, Neo-Kyoto.",
       "subtitle": "[RADIO] DJ: Traffic is heavy on the promenade tonight.",
-      "seconds": 4.668,
+      "seconds": 4.698,
       "file": "audio/voice/VO_Radio_DJ1.wav"
     },
     {
@@ -277,7 +277,7 @@
       "rate": 1,
       "text": "Another night in the neon district. Stay sharp out there.",
       "subtitle": "[RADIO] DJ: Another night in the neon district. Stay sharp.",
-      "seconds": 2.809,
+      "seconds": 2.874,
       "file": "audio/voice/VO_Radio_DJ2.wav"
     },
     {
@@ -289,7 +289,7 @@
       "rate": 1,
       "text": "Scanner picked up a street event. Check your radar.",
       "subtitle": "[SCANNER] Street event detected. Check your radar.",
-      "seconds": 2.756,
+      "seconds": 2.754,
       "file": "audio/voice/VO_Event_Start.wav"
     },
     {
@@ -301,7 +301,7 @@
       "rate": 0,
       "text": "Street event handled. Payment sent.",
       "subtitle": "[SCANNER] Street event complete. Payment sent.",
-      "seconds": 2.27,
+      "seconds": 2.238,
       "file": "audio/voice/VO_Event_Pass.wav"
     },
     {
@@ -313,7 +313,7 @@
       "rate": 1,
       "text": "Street event went cold. Stay on the move.",
       "subtitle": "[SCANNER] Street event expired.",
-      "seconds": 2.526,
+      "seconds": 2.426,
       "file": "audio/voice/VO_Event_Fail.wav"
     },
     {
@@ -325,8 +325,20 @@
       "rate": 2,
       "text": "Roadblock is in position. Box them in.",
       "subtitle": "[POLICE] ROADBLOCK DEPLOYED - RAM OR AVOID",
-      "seconds": 2.093,
+      "seconds": 2.27,
       "file": "audio/voice/VO_Police_Roadblock.wav"
+    },
+    {
+      "id": "VO_Police_Heli",
+      "speaker": "police",
+      "category": "police",
+      "voice": "norman",
+      "piper_voice": "norman",
+      "rate": 2,
+      "text": "Air unit inbound. Keep your head down.",
+      "subtitle": "[POLICE] AIR UNIT INBOUND - KEEP MOVING",
+      "seconds": 2.169,
+      "file": "audio/voice/VO_Police_Heli.wav"
     }
   ]
 }
