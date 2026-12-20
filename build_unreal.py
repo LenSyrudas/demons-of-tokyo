@@ -192,6 +192,7 @@ AUDIO_SOUNDS = (
     'SW_Footstep', 'SW_Explosion', 'SW_Siren', 'SW_CarEngine', 'SW_Skid',
     'SW_AmbCity', 'SW_Radio', 'SW_MissionPass', 'SW_Wasted', 'SW_Cash',
     'SW_Pickup', 'SW_Interact', 'SW_Rain', 'SW_Thunder', 'SW_Combat', 'SW_Radio2',
+    'SW_Throw',
 )
 AUDIO_LOOPS = ('SW_Siren', 'SW_CarEngine', 'SW_Skid', 'SW_AmbCity', 'SW_Radio', 'SW_Radio2', 'SW_Rain', 'SW_Combat')
 
@@ -367,6 +368,19 @@ def _gen_sound(name):
             crackle = rnd2.uniform(-1, 1) * math.exp(-t * 5.0) * (0.5 if (t < 0.35 and rnd2.random() < 0.05) else 0.0)
             out.append((lp * 2.4 + lp2 * 0.8 + crackle) * env)
         return _norm(out, 0.85)
+    if name == 'SW_Throw':
+        # Grenade throw: short band-limited whoosh.
+        n = int(0.30 * sr)
+        out = []
+        prev = 0.0
+        for i in range(n):
+            t = i / sr
+            env = math.sin(math.pi * t / 0.30) ** 2
+            raw = rnd.uniform(-1.0, 1.0)
+            prev = prev + 0.35 * (raw - prev)
+            v = (raw - prev) * env * (0.55 + 0.45 * math.sin(2.0 * math.pi * 11.0 * t))
+            out.append(v)
+        return _norm(out, 0.6)
     if name == 'SW_Radio2':
         dur = 8.0
         n = int(dur * sr)

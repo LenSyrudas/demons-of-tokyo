@@ -319,6 +319,16 @@ def author_boss(phase, t_sec, pelvis, add):
     pelvis[1] += 0.008 * math.sin(w)
 
 
+def author_finisher(phase, t_sec, pelvis, add):
+    """Melee combo finisher: hard torso twist, forward lunge and arm drive."""
+    swing = math.sin(math.pi * phase)
+    add(SPINE, q_z(0.38 * swing))
+    add(HEAD, q_z(-0.22 * swing))
+    add(L_ARM, q_x(-0.28 * swing))
+    add(R_ARM, q_x(-0.18 * swing))
+    pelvis[0] += 0.045 * swing
+
+
 CLIP_SPECS = (
     # name, loop, frames, base clip, author, description
     ('Bespoke_Victory_Loop', True, 75, 'Idle_Loop', author_victory,
@@ -331,6 +341,8 @@ CLIP_SPECS = (
      'Shopkeeper idle: talks, raises and waves right hand, bows once per loop.'),
     ('Bespoke_Boss_Loop', True, 150, 'Idle_FoldArms_Loop', author_boss,
      'Boss folded-arms idle: slow torso scan, heavy head nod, shoulder roll.'),
+    ('Bespoke_Finisher', False, 30, 'Punch_Cross', author_finisher,
+     'Melee combo finisher: torso twist, forward lunge and heavy arm drive.'),
 )
 
 

@@ -1960,6 +1960,19 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             }
         }
     }
+    // Dev hook: DEMON_THROW_GRENADE=1 throws one grenade after 2 s.
+    {
+        static bool bThrowEnvDone = false;
+        if (!bThrowEnvDone && Player && World->GetTimeSeconds() > 2.0f &&
+            !FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_THROW_GRENADE")).IsEmpty())
+        {
+            if (ADemonCharacter* ThrowCh = Cast<ADemonCharacter>(Player))
+            {
+                bThrowEnvDone = true;
+                ThrowCh->TryThrowGrenade();
+            }
+        }
+    }
     UpdateCollectibles(Player, GS, DeltaSeconds);
     UpdateStreetEvent(Player, PC, DeltaSeconds);
 
@@ -4328,7 +4341,7 @@ void ADemonGameMode::DriveSettingsTest(APawn* Player, APlayerController* PC, flo
         if (GS && PC && Ch)
         {
             FDemonCampaign& C = GS->Campaign;
-            Check(DemonInput::ActionCount == 21, TEXT("action catalog has 21 actions"));
+            Check(DemonInput::ActionCount == 22, TEXT("action catalog has 22 actions"));
             Check(C.KeyBindings.Num() == DemonInput::ActionCount, TEXT("default binding count"));
             Check(DemonInput::KeyFor(C.KeyBindings, DemonInput::Forward) == EKeys::W, TEXT("default forward is W"));
             Check(DemonInput::KeyFor(C.KeyBindings, DemonInput::Fire) == EKeys::LeftMouseButton, TEXT("default fire is LMB"));

@@ -95,6 +95,7 @@ the same DRNA v1 binary format to
 | `Bespoke_Bow` | 75 | no | `Idle_Loop` | One-shot bow clip available to NPC/gameplay code. |
 | `Bespoke_Shopkeeper_Loop` | 176 | yes | `Idle_Talking_Loop` | Dedicated shopkeeper behind the flagship night-market counter. |
 | `Bespoke_Boss_Loop` | 150 | yes | `Idle_FoldArms_Loop` | Boss / final_boss idle. |
+| `Bespoke_Finisher` | 30 | no | `Punch_Cross` | Third hit of the player's 3-hit melee combo (torso twist + lunge). |
 
 At runtime `LoadAnimLibrary()` in `DemonProceduralPose.cpp` loads the real mocap
 library, then `MergeAnimLibraryFile()` merges `demon_bespoke_anims.bin` on top
@@ -149,7 +150,7 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **314** assertions across:
+`pipeline/verify_pipeline.py` currently checks **321** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
   real-world bounds (all six hero assets);
@@ -162,7 +163,7 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=314 art=7 anim_clips=5 voice_lines=27
+PIPELINE VERIFY: PASS checks=321 art=7 anim_clips=6 voice_lines=27
 ```
 
 The Unreal rebuild log should contain:
@@ -179,8 +180,8 @@ and a gameplay run should log:
 ```
 DEMON COLLECTIBLES: spawned=16 mesh=hero_neko
 DEMON CAR SPAWN: DemonCar_0 at (1500, 0) mesh=hero_gt
-DEMON ANIM: merged 5 bespoke clips from .../demon_bespoke_anims.bin (fps=30)
-DEMON ANIM: 31 total clips after bespoke merge (1846 frames)
+DEMON ANIM: merged 6 bespoke clips from .../demon_bespoke_anims.bin (fps=30)
+DEMON ANIM: 32 total clips after bespoke merge (1876 frames)
 DEMON ANIM: npc bespoke idle=Bespoke_Shopkeeper_Loop arch=civilian
 DEMON ANIM: npc bespoke idle=Bespoke_Dance_Loop arch=civilian
 DEMON AUDIO play=VO_Dispatch_Start
@@ -256,6 +257,19 @@ Q/E moves down/up, Shift boosts, mouse or arrows look, wheel or Z/X changes FOV
 shows a rule-of-thirds grid, header/FOV readout, capture notice and controls
 strip; the photo camera disables motion blur so paused frames stay crisp. Dev
 hooks: `DEMON_PHOTO_MODE=1`, `DEMON_PHOTO_AUTOSHOT=1`.
+
+### Combat depth (v1.16.0)
+
+- **Grenades**: new remappable `THROW GRENADE` action (default `G`, gamepad
+  right-stick down; 22 actions total). `ADemonCharacter::TryThrowGrenade` spawns
+  `ADemonGrenade` along camera aim with gravity, ground bounces and a 2.2 s
+  fuse; explosion FX/audio, 750 cm radius damage to characters (90), NPCs (150)
+  and cars (85), +1 wanted. Start 3 / max 4; restocked by respawn, ammo refill
+  and +1 per kill resupply; HUD shows `GRENADES n/4 [key]`; `SW_Throw` is a
+  synthesized one-shot (22 audio sounds).
+- **Melee combo**: `TryAttack` chains Jab (50) -> Cross (62) ->
+  `Bespoke_Finisher` (95, range 310 cm, impact sparks, heavier sound) when
+  attacks land within 1.25 s.
 
 ### Dev photo hooks
 

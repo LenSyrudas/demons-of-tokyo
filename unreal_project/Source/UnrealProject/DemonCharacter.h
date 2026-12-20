@@ -79,6 +79,12 @@ public:
     /** Play a bespoke one-shot pose clip on the real avatar (e.g. mission-pass victory). */
     void PlayBespokePose(const FString& ClipName, float Duration);
 
+    /** Throw a fragmentation grenade along the camera aim direction. */
+    bool TryThrowGrenade();
+    int32 GetGrenades() const { return Grenades; }
+    int32 GetMaxGrenades() const { return MaxGrenades; }
+    int32 GetMeleeComboIndex() const { return MeleeComboIndex; }
+
     /** Drive-by combat: fire the current weapon from a vehicle window with
      *  soft auto-aim toward the nearest hostile in the camera cone. */
     bool TryVehicleShoot(const FVector& MuzzleLocation, const FVector& AimDirection, AActor* IgnoreActor);
@@ -129,6 +135,11 @@ private:
     int32 VitalLevel = 0;
     float AttackCooldown = 0.0f;
     float EnterCooldown = 0.0f;
+    int32 Grenades = 3;
+    int32 MaxGrenades = 4;
+    float GrenadeCooldown = 0.0f;
+    int32 MeleeComboIndex = 0;
+    float MeleeComboTimer = 0.0f;
     float FootstepTimer = 0.0f;
     bool bDown = false;          // WASTED / BUSTED sequence running
     bool bDownBusted = false;

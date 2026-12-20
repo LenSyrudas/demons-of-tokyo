@@ -42,6 +42,14 @@
       "seconds": 5.0,
       "base_clip": "Idle_FoldArms_Loop",
       "description": "Boss folded-arms idle: slow torso scan, heavy head nod, shoulder roll."
+    },
+    {
+      "name": "Bespoke_Finisher",
+      "loop": false,
+      "frames": 30,
+      "seconds": 1.0,
+      "base_clip": "Punch_Cross",
+      "description": "Melee combo finisher: torso twist, forward lunge and heavy arm drive."
     }
   ]
 }

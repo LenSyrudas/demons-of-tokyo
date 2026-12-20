@@ -1,6 +1,7 @@
 #include "DemonCharacter.h"
 #include "DemonAudio.h"
 #include "DemonEffects.h"
+#include "DemonGrenade.h"
 #include "DemonCar.h"
 #include "DemonGameMode.h"
 #include "DemonGameState.h"
@@ -670,6 +671,15 @@ void ADemonCharacter::Tick(float DeltaSeconds)
 
     AttackCooldown = FMath::Max(0.0f, AttackCooldown - DeltaSeconds);
     EnterCooldown = FMath::Max(0.0f, EnterCooldown - DeltaSeconds);
+    GrenadeCooldown = FMath::Max(0.0f, GrenadeCooldown - DeltaSeconds);
+    if (MeleeComboTimer > 0.0f)
+    {
+        MeleeComboTimer = FMath::Max(0.0f, MeleeComboTimer - DeltaSeconds);
+        if (MeleeComboTimer <= 0.0f)
+        {
+            MeleeComboIndex = 0;
+        }
+    }
     Weapon.Tick(DeltaSeconds);
     if (DemonActionPressed(PC, InputOpt, DemonInput::Fire))
     {
@@ -691,6 +701,10 @@ void ADemonCharacter::Tick(float DeltaSeconds)
     if (DemonActionPressed(PC, InputOpt, DemonInput::Melee))
     {
         TryAttack();
+    }
+    if (DemonActionPressed(PC, InputOpt, DemonInput::ThrowGrenade))
+    {
+        TryThrowGrenade();
     }
     if (DemonActionPressed(PC, InputOpt, DemonInput::Reload))
     {
@@ -739,12 +753,20 @@ void ADemonCharacter::TryAttack()
     {
         return;
     }
-    AttackCooldown = 0.35f;
-    DemonAudio::Play(this, TEXT("SW_Punch"), 0.65f, FMath::FRandRange(0.92f, 1.06f));
-    RealPose.PlayOneShot(TEXT("Punch_Jab"), 0.55f);
+    // Three-hit combo: Jab -> Cross -> Bespoke_Finisher. Hits chained within
+    // 1.25 s escalate damage, reach and cooldown; the finisher staggers harder.
+    const int32 Combo = MeleeComboTimer > 0.0f ? (MeleeComboIndex % 3) : 0;
+    MeleeComboIndex = Combo + 1;
+    MeleeComboTimer = 1.25f;
+    AttackCooldown = Combo == 2 ? 0.55f : 0.32f;
+    const float Damage = Combo == 0 ? 50.0f : (Combo == 1 ? 62.0f : 95.0f);
+    const float Range = Combo == 2 ? 310.0f : 260.0f;
+    static const TCHAR* ComboClips[] = {TEXT("Punch_Jab"), TEXT("Punch_Cross"), TEXT("Bespoke_Finisher")};
+    DemonAudio::Play(this, TEXT("SW_Punch"), 0.65f, FMath::FRandRange(0.92f, 1.06f) * (Combo == 2 ? 0.82f : 1.0f));
+    RealPose.PlayOneShot(ComboClips[Combo], Combo == 2 ? 0.70f : 0.52f);
 
     ADemonNPC* Best = nullptr;
-    float BestDistSq = 260.0f * 260.0f;
+    float BestDistSq = Range * Range;
     for (TActorIterator<ADemonNPC> It(GetWorld()); It; ++It)
     {
         ADemonNPC* Npc = *It;
@@ -761,10 +783,50 @@ void ADemonCharacter::TryAttack()
     }
     if (Best)
     {
-        UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON melee hit %s for 50"), *Best->Archetype);
-        Best->TakeHit(50.0f);
-        DemonAudio::Play(this, TEXT("SW_HitFlesh"), 0.75f, FMath::FRandRange(0.95f, 1.08f));
+        UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON melee combo=%d hit %s for %.0f"), Combo + 1, *Best->Archetype, Damage);
+        Best->TakeHit(Damage);
+        DemonAudio::Play(this, TEXT("SW_HitFlesh"), Combo == 2 ? 0.9f : 0.75f,
+                         FMath::FRandRange(0.95f, 1.08f) * (Combo == 2 ? 0.8f : 1.0f));
+        if (Combo == 2)
+        {
+            ADemonSpriteFX::SpawnImpactSparks(GetWorld(), Best->GetActorLocation() + FVector(0.0f, 0.0f, 60.0f),
+                                              FVector::UpVector);
+        }
     }
+}
+
+bool ADemonCharacter::TryThrowGrenade()
+{
+    if (bDown || GrenadeCooldown > 0.0f || !GetWorld())
+    {
+        return false;
+    }
+    if (Grenades <= 0)
+    {
+        DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.55f);
+        UE_LOG(LogTemp, Display, TEXT("DEMON GRENADE: empty"));
+        return false;
+    }
+    --Grenades;
+    GrenadeCooldown = 0.9f;
+    const FRotator AimRot = Camera ? Camera->GetComponentRotation() : GetActorRotation();
+    const FVector Dir = AimRot.Vector();
+    const FVector Fwd = GetActorForwardVector();
+    const FVector Origin = GetActorLocation() + Fwd * 55.0f + FVector(0.0f, 0.0f, 70.0f);
+    const FVector InVelocity = Dir * 1900.0f + FVector(0.0f, 0.0f, 380.0f);
+    FActorSpawnParameters Params;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    ADemonGrenade* Grenade = GetWorld()->SpawnActor<ADemonGrenade>(
+        ADemonGrenade::StaticClass(), Origin, AimRot, Params);
+    if (Grenade)
+    {
+        Grenade->Launch(InVelocity);
+    }
+    DemonAudio::Play(this, TEXT("SW_Throw"), 0.7f, FMath::FRandRange(0.95f, 1.05f));
+    RealPose.PlayOneShot(TEXT("Punch_Cross"), 0.42f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON GRENADE: throw remaining=%d vel=(%.0f, %.0f, %.0f)"),
+           Grenades, InVelocity.X, InVelocity.Y, InVelocity.Z);
+    return true;
 }
 
 bool ADemonCharacter::ReloadCurrentWeapon()
@@ -1206,6 +1268,7 @@ int32 ADemonCharacter::RefillAllAmmo()
         WeaponSlots[i].ReloadTimer = 0.0f;
         WeaponSlots[i].Cooldown = 0.0f;
     }
+    Grenades = MaxGrenades;
     Weapon = WeaponSlots[WeaponIndex];
     UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON ammo_refill added=%d (pistol %d/%d smg %d/%d shotgun %d/%d rifle %d/%d)"),
            Added, WeaponSlots[0].Ammo, WeaponSlots[0].Reserve, WeaponSlots[1].Ammo, WeaponSlots[1].Reserve,
@@ -1215,6 +1278,10 @@ int32 ADemonCharacter::RefillAllAmmo()
 
 bool ADemonCharacter::IsAmmoFull() const
 {
+    if (Grenades < MaxGrenades)
+    {
+        return false;
+    }
     for (int32 i = 0; i < DemonWeaponCount(); ++i)
     {
         if (!OwnsWeapon(i))
@@ -1331,9 +1398,10 @@ void ADemonCharacter::AddAmmoFromKill(int32 ChapterId)
         Amount += ChapterId / 2;
         Added += DemonWeaponAddAmmo(WeaponSlots[i], Spec, Amount);
     }
+    Grenades = FMath::Min(MaxGrenades, Grenades + 1);
     Weapon = WeaponSlots[WeaponIndex];
-    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON resupply +%d rounds (pistol %d smg %d shotgun %d rifle %d)"),
-           Added, WeaponSlots[0].Reserve, WeaponSlots[1].Reserve, WeaponSlots[2].Reserve, WeaponSlots[3].Reserve);
+    UE_LOG(LogTemp, Display, TEXT("DEMON WEAPON resupply +%d rounds (pistol %d smg %d shotgun %d rifle %d grenades %d)"),
+           Added, WeaponSlots[0].Reserve, WeaponSlots[1].Reserve, WeaponSlots[2].Reserve, WeaponSlots[3].Reserve, Grenades);
 }
 
 void ADemonCharacter::Respawn()
@@ -1359,6 +1427,7 @@ void ADemonCharacter::Respawn()
     SetActorLocation(StartLoc);
     Health = MaxHealth;
     Armor = FMath::Min(MaxArmor, 50.0f);
+    Grenades = MaxGrenades;
     TimeSinceDamage = 0.0f;
     bWasInAir = false;
     RealPose.StopOneShot();

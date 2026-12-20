@@ -39,7 +39,7 @@ CHAR_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'Demo
 EXPECTED_ART = ('hero_pagoda', 'hero_ramen_stall', 'hero_vending',
                 'hero_torii', 'hero_gt', 'hero_police', 'hero_neko')
 EXPECTED_CLIPS = ('Bespoke_Victory_Loop', 'Bespoke_Dance_Loop', 'Bespoke_Bow',
-                  'Bespoke_Shopkeeper_Loop', 'Bespoke_Boss_Loop')
+                  'Bespoke_Shopkeeper_Loop', 'Bespoke_Boss_Loop', 'Bespoke_Finisher')
 EXPECTED_VOICE = (
     'VO_Dispatch_Start', 'VO_Dispatch_Combat', 'VO_Dispatch_Drive', 'VO_Dispatch_Tech',
     'VO_Dispatch_Boss', 'VO_Dispatch_Pass', 'VO_Fixer_Start', 'VO_Fixer_Pass',
@@ -242,6 +242,11 @@ def main():
           'photo mode runtime missing')
     npc_src = open(NPC_CPP, encoding='utf-8').read() if os.path.isfile(NPC_CPP) else ''
     char_src = open(CHAR_CPP, encoding='utf-8').read() if os.path.isfile(CHAR_CPP) else ''
+    check('ThrowGrenade' in types_src and 'TryThrowGrenade' in char_src and 'ADemonGrenade' in char_src
+          and 'Bespoke_Finisher' in char_src and 'MeleeComboIndex' in char_src,
+          'combat depth (grenades/melee combo) missing')
+    check(os.path.isfile(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGrenade.cpp')),
+          'DemonGrenade.cpp missing')
     for vid in EXPECTED_VOICE:
         referenced = vid in gm_src or (vid.startswith('VO_Police_Wanted') and 'VO_Police_Wanted%d' in gm_src)
         check(referenced, 'voice line not referenced by game mode: %s' % vid)
