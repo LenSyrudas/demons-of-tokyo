@@ -1029,6 +1029,10 @@ bool ADemonGameMode::TryBuyProperty(int32 Index, APlayerController* PC)
     C.Money -= Def.Price;
     C.OwnedProperties.Add(Index);
     C.OwnedProperties.Sort();
+    if (Index == 1)
+    {
+        C.bOwnsGarage = true;   // Dockside Garage perk: includes the Garage Pass
+    }
     if (ADemonCharacter* Ch = GetShopCharacter(PC))
     {
         SyncProgression(Ch, GS);
@@ -1119,14 +1123,18 @@ void ADemonGameMode::UpdateCollectibles(APawn* Player, ADemonGameState* GS, floa
             continue;
         }
         GS->Campaign.CollectiblesFound.Add(Key);
-        GS->Campaign.Money += DemonCollectible::RewardMoney;
-        GS->Campaign.XP += DemonCollectible::RewardXP;
+        // Skyline Penthouse perk: +10% cash and XP from Neon Neko finds.
+        const float NekoPerk = GS->Campaign.OwnedProperties.Contains(2) ? 1.10f : 1.0f;
+        const int32 NekoMoney = FMath::RoundToInt(DemonCollectible::RewardMoney * NekoPerk);
+        const int32 NekoXP = FMath::RoundToInt(DemonCollectible::RewardXP * NekoPerk);
+        GS->Campaign.Money += NekoMoney;
+        GS->Campaign.XP += NekoXP;
         const int32 Total = GS->Campaign.CollectiblesFound.Num();
         const bool bAll = Total >= DemonCollectible::Count;
         if (bAll)
         {
-            GS->Campaign.Money += DemonCollectible::CompleteBonusMoney;
-            GS->Campaign.XP += DemonCollectible::CompleteBonusXP;
+            GS->Campaign.Money += FMath::RoundToInt(DemonCollectible::CompleteBonusMoney * NekoPerk);
+            GS->Campaign.XP += FMath::RoundToInt(DemonCollectible::CompleteBonusXP * NekoPerk);
         }
         if (ADemonCharacter* Ch = GetShopCharacter(World->GetFirstPlayerController()))
         {
@@ -1138,7 +1146,7 @@ void ADemonGameMode::UpdateCollectibles(APawn* Player, ADemonGameState* GS, floa
             ? FString::Printf(TEXT("ALL NEON NEKO FOUND!   +$%d   +%d XP"),
                               DemonCollectible::CompleteBonusMoney, DemonCollectible::CompleteBonusXP)
             : FString::Printf(TEXT("NEON NEKO %d/%d   +$%d   +%d XP"), Total, DemonCollectible::Count,
-                              DemonCollectible::RewardMoney, DemonCollectible::RewardXP), 0, 3.2f);
+                              NekoMoney, NekoXP), 0, 3.2f);
         DemonAudio::Play(this, TEXT("SW_Pickup"), 0.85f);
         DemonAudio::Play(this, TEXT("SW_Cash"), 0.5f);
         DemonAudio::Play(this, bAll ? TEXT("VO_Collectible_All") : TEXT("VO_Collectible"), 0.95f);
@@ -1260,9 +1268,10 @@ void ADemonGameMode::TryStartStreetEvent(APlayerController* PC)
     StreetEventStage = 0;
     StreetEventTimeLeft = DemonStreetEvent::DurationSeconds(Type);
     StreetEventLogTimer = 0.0f;
+    StreetEventHold = 0.0f;
     StreetEventPoints.Reset();
 
-    if (Type == DemonStreetEvent::Stash || Type == DemonStreetEvent::HotWheels)
+    if (Type == DemonStreetEvent::Stash || Type == DemonStreetEvent::HotWheels || Type == DemonStreetEvent::Vault)
     {
         StreetEventPoints.Add(Origin);
         UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -1393,7 +1402,7 @@ void ADemonGameMode::UpdateStreetEvent(APawn* Player, APlayerController* PC, flo
     const int32 Type = ActiveStreetEvent;
     const float Now = World->GetTimeSeconds();
 
-    if (Type == DemonStreetEvent::Stash || Type == DemonStreetEvent::HotWheels)
+    if (Type == DemonStreetEvent::Stash || Type == DemonStreetEvent::HotWheels || Type == DemonStreetEvent::Vault)
     {
         const FVector2D P = StreetEventPoints[0];
         if (StreetEventProp)
@@ -1403,18 +1412,42 @@ void ADemonGameMode::UpdateStreetEvent(APawn* Player, APlayerController* PC, flo
         }
         const float Dist = FVector2D::Distance(P2D, P);
         const bool bNeedVehicle = Type == DemonStreetEvent::HotWheels;
+        const bool bVault = Type == DemonStreetEvent::Vault;
         const bool bInVehicle = Cast<ADemonCar>(Pawn) != nullptr;
-        if (Dist <= (bNeedVehicle ? 340.0f : 280.0f) && (!bNeedVehicle || bInVehicle))
+        if (bVault)
         {
-            CompleteStreetEvent(PC);
-            return;
+            if (Dist <= 320.0f)
+            {
+                StreetEventHold += Dt;
+                if (StreetEventHold >= 6.0f)
+                {
+                    CompleteStreetEvent(PC);
+                    return;
+                }
+            }
+            else
+            {
+                StreetEventHold = FMath::Max(0.0f, StreetEventHold - Dt * 0.5f);
+            }
+            GS->StreetEventMarkerWorld = P;
+            GS->StreetEventText = FString::Printf(TEXT("STREET EVENT: VAULT CRACK - hold zone  %.0f m  %.0fs  %.0f%%"),
+                                                  Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft),
+                                                  FMath::Clamp(StreetEventHold / 6.0f, 0.0f, 1.0f) * 100.0f);
         }
-        GS->StreetEventMarkerWorld = P;
-        GS->StreetEventText = bNeedVehicle
-            ? FString::Printf(TEXT("STREET EVENT: HOT WHEELS - drop  %.0f m  %.0fs (vehicle)"),
-                              Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft))
-            : FString::Printf(TEXT("STREET EVENT: STASH DROP  %.0f m  %.0fs"),
-                              Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft));
+        else
+        {
+            if (Dist <= (bNeedVehicle ? 340.0f : 280.0f) && (!bNeedVehicle || bInVehicle))
+            {
+                CompleteStreetEvent(PC);
+                return;
+            }
+            GS->StreetEventMarkerWorld = P;
+            GS->StreetEventText = bNeedVehicle
+                ? FString::Printf(TEXT("STREET EVENT: HOT WHEELS - drop  %.0f m  %.0fs (vehicle)"),
+                                  Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft))
+                : FString::Printf(TEXT("STREET EVENT: STASH DROP  %.0f m  %.0fs"),
+                                  Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft));
+        }
     }
     else if (Type == DemonStreetEvent::Bounty)
     {
@@ -1472,11 +1505,14 @@ void ADemonGameMode::CompleteStreetEvent(APlayerController* PC)
         return;
     }
     const int32 Type = ActiveStreetEvent;
-    const int32 Reward = DemonStreetEvent::RewardMoney(Type);
-    const int32 RewardXP = DemonStreetEvent::RewardXP(Type);
-    const TCHAR* Tag = DemonStreetEvent::TagForType(Type);
     ADemonGameState* GS = GetGameState<ADemonGameState>();
+    // Skyline Penthouse perk: +10% cash and XP from street events.
+    const float PerkScale = (GS && GS->Campaign.OwnedProperties.Contains(2)) ? 1.10f : 1.0f;
+    const int32 Reward = FMath::RoundToInt(DemonStreetEvent::RewardMoney(Type) * PerkScale);
+    const int32 RewardXP = FMath::RoundToInt(DemonStreetEvent::RewardXP(Type) * PerkScale);
+    const TCHAR* Tag = DemonStreetEvent::TagForType(Type);
     CleanupStreetEventActors();
+    StreetEventHold = 0.0f;
     if (GS)
     {
         GS->Campaign.Money += Reward;
@@ -1504,6 +1540,7 @@ void ADemonGameMode::CompleteStreetEvent(APlayerController* PC)
     ActiveStreetEvent = DemonStreetEvent::None;
     StreetEventStage = 0;
     StreetEventTimeLeft = 0.0f;
+    StreetEventHold = 0.0f;
     StreetEventPoints.Reset();
     StreetEventCooldown = FMath::FRandRange(28.0f, 42.0f);
 }
@@ -1535,6 +1572,7 @@ void ADemonGameMode::FailStreetEvent(const TCHAR* Reason)
     ActiveStreetEvent = DemonStreetEvent::None;
     StreetEventStage = 0;
     StreetEventTimeLeft = 0.0f;
+    StreetEventHold = 0.0f;
     StreetEventPoints.Reset();
     StreetEventCooldown = FMath::FRandRange(22.0f, 32.0f);
 }

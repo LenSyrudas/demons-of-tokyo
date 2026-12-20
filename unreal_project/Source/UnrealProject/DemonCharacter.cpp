@@ -1594,7 +1594,18 @@ void ADemonCharacter::Respawn()
     }
     SetActorLocation(StartLoc);
     Health = MaxHealth;
-    Armor = FMath::Min(MaxArmor, 50.0f);
+    float RespawnArmor = 50.0f;
+    if (UWorld* RWorld = GetWorld())
+    {
+        if (ADemonGameState* RGS = RWorld->GetGameState<ADemonGameState>())
+        {
+            if (RGS->Campaign.OwnedProperties.Contains(0))
+            {
+                RespawnArmor = 75.0f;   // Neon Loft safehouse perk
+            }
+        }
+    }
+    Armor = FMath::Min(MaxArmor, RespawnArmor);
     Grenades = MaxGrenades;
     TimeSinceDamage = 0.0f;
     bWasInAir = false;

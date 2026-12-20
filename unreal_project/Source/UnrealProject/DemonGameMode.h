@@ -91,6 +91,7 @@ protected:
     float StreetEventTimeLeft = 0.0f;
     float StreetEventCooldown = 15.0f;
     float StreetEventLogTimer = 0.0f;
+    float StreetEventHold = 0.0f;
     UPROPERTY()
     TObjectPtr<class ADemonNPC> StreetEventTarget;
     UPROPERTY()

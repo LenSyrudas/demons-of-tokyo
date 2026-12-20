@@ -823,10 +823,11 @@ namespace DemonStreetEvent
         Stash = 1,      // reach a glowing stash crate
         Bounty = 2,     // eliminate a hostile target
         NeonRush = 3,   // hit three checkpoints in order
-        HotWheels = 4   // reach the drop-off in a vehicle
+        HotWheels = 4,  // reach the drop-off in a vehicle
+        Vault = 5       // hold the zone to crack a vault (6 s)
     };
 
-    inline constexpr int32 TypeCount = 4;
+    inline constexpr int32 TypeCount = 5;
     inline constexpr int32 RushCheckpoints = 3;
 
     inline const TCHAR* NameForType(int32 Type)
@@ -837,6 +838,7 @@ namespace DemonStreetEvent
         case Bounty: return TEXT("BOUNTY");
         case NeonRush: return TEXT("NEON RUSH");
         case HotWheels: return TEXT("HOT WHEELS");
+        case Vault: return TEXT("VAULT CRACK");
         default: return TEXT("STREET EVENT");
         }
     }
@@ -849,6 +851,7 @@ namespace DemonStreetEvent
         case Bounty: return TEXT("bounty");
         case NeonRush: return TEXT("rush");
         case HotWheels: return TEXT("hotwheels");
+        case Vault: return TEXT("vault");
         default: return TEXT("none");
         }
     }
@@ -861,6 +864,7 @@ namespace DemonStreetEvent
         case Bounty: return 1200;
         case NeonRush: return 1000;
         case HotWheels: return 1100;
+        case Vault: return 1400;
         default: return 0;
         }
     }
@@ -873,6 +877,7 @@ namespace DemonStreetEvent
         case Bounty: return 60;
         case NeonRush: return 50;
         case HotWheels: return 55;
+        case Vault: return 70;
         default: return 0;
         }
     }
@@ -885,6 +890,7 @@ namespace DemonStreetEvent
         case Bounty: return 90.0f;
         case NeonRush: return 60.0f;
         case HotWheels: return 70.0f;
+        case Vault: return 65.0f;
         default: return 0.0f;
         }
     }
@@ -1381,7 +1387,7 @@ namespace DemonShop
         case TraumaKit: return TraumaKitPrice;
         case VitalUpgrade: return C.VitalLevel >= MaxVitalLevel ? 0 : 4000 + C.VitalLevel * 4000;
         case GaragePass: return C.bOwnsGarage ? 0 : GaragePassPrice;
-        case RequestCar: return C.bOwnsGarage ? RequestCarPrice : 0;
+        case RequestCar: return C.bOwnsGarage ? (C.OwnedProperties.Contains(1) ? 0 : RequestCarPrice) : 0;
         case EngineTune: return VehicleUpgradePrice(C.VehicleEngineLevel, 3500);
         case HandlingKit: return VehicleUpgradePrice(C.VehicleHandlingLevel, 3000);
         case ArmorPlating: return VehicleUpgradePrice(C.VehicleArmorLevel, 2500);

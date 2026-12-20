@@ -247,6 +247,7 @@ def main():
           'collectibles runtime missing from game mode')
     check('HotWheels' in types_src and 'HotWheels' in gm_src, 'HotWheels street event missing')
     check('World_Cyber_' in gm_src, 'Cyber District actors not streamed with central world')
+    check('Vault' in types_src and 'StreetEventHold' in gm_src and 'Vault' in gm_src, 'vault street event missing')
     check('TryBuyProperty' in gm_src and 'UpdatePropertyIncome' in gm_src and 'DemonMenu::Properties' in gm_src,
           'properties menu/income runtime missing')
     gs_h_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGameState.h'),
@@ -283,6 +284,9 @@ def main():
     check('Cover' in types_src and 'ToggleCover' in char_src and 'TryDodgeRoll' in char_src
           and 'TryEnterCover' in char_src and 'bInCover' in char_src,
           'cover/dodge combat system missing')
+    check('OwnedProperties.Contains(0)' in char_src and 'OwnedProperties.Contains(1)' in types_src
+          and 'OwnedProperties.Contains(2)' in gm_src,
+          'property perks missing')
     check(os.path.isfile(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGrenade.cpp')),
           'DemonGrenade.cpp missing')
     check('ADemonHeli' in gm_src and 'SwatMesh' in gm_src and 'HeliMesh' in gm_src and 'VO_Police_Heli' in gm_src,

@@ -777,7 +777,7 @@ void ADemonHUD::DrawHUD()
         else if (Screen == DemonMenu::Properties)
         {
             Title = TEXT("PROPERTIES");
-            Subtitle = FString::Printf(TEXT("OWNED %d/%d  -  PASSIVE INCOME EVERY %ds"),
+            Subtitle = FString::Printf(TEXT("OWNED %d/%d  -  PASSIVE INCOME EVERY %ds  -  EACH PROPERTY INCLUDES A PERK"),
                                        C.OwnedProperties.Num(), DemonProperty::Count,
                                        DemonProperty::IncomeIntervalSeconds);
         }
@@ -1120,7 +1120,11 @@ void ADemonHUD::DrawHUD()
             {
                 const DemonProperty::FDef& Def = DemonProperty::Def(i);
                 const bool bOwned = C.OwnedProperties.Contains(i);
-                PLabels.Add(FString::Printf(TEXT("%s  -  %s"), Def.Name, Def.District));
+                static const TCHAR* PerkText[] = {
+                    TEXT("SAFEHOUSE  +25 RESPAWN ARMOR"),
+                    TEXT("INCLUDES GARAGE PASS  FREE CAR DELIVERY"),
+                    TEXT("+10% STREET EVENT & NEKO CASH")};
+                PLabels.Add(FString::Printf(TEXT("%s  -  %s"), Def.Name, PerkText[FMath::Clamp(i, 0, 2)]));
                 PValues.Add(bOwned
                     ? FString::Printf(TEXT("OWNED   +$%d / MIN"), Def.IncomePerMinute)
                     : FString::Printf(TEXT("$%d   +$%d / MIN"), Def.Price, Def.IncomePerMinute));
