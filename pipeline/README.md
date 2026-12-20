@@ -157,7 +157,7 @@ keep the same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **340** assertions across:
+`pipeline/verify_pipeline.py` currently checks **341** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
   real-world bounds (all six hero assets);
@@ -170,7 +170,7 @@ keep the same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=340 art=8 anim_clips=6 voice_lines=27
+PIPELINE VERIFY: PASS checks=341 art=8 anim_clips=6 voice_lines=27
 ```
 
 The Unreal rebuild log should contain:
@@ -278,6 +278,12 @@ hooks: `DEMON_PHOTO_MODE=1`, `DEMON_PHOTO_AUTOSHOT=1`.
 - **Melee combo**: `TryAttack` chains Jab (50) -> Cross (62) ->
   `Bespoke_Finisher` (95, range 310 cm, impact sparks, heavier sound) when
   attacks land within 1.25 s.
+- **Cover & dodge roll (v1.20.0)**: remappable `COVER` action (`C`, gamepad
+  right-stick left; 23 actions). `ToggleCover` traces 8 directions for a wall,
+  snaps 55 cm off it, switches idle to `Crouch_Idle_Loop`, blocks movement,
+  absorbs 45% damage, allows aimed and blind fire (6.5° cone) and auto-exits
+  when the wall is lost / jump / car entry / respawn. Sprint + Jump while moving
+  triggers a dodge roll (1100 cm/s burst, 0.45 s i-frames, 1.0 s cooldown).
 
 ### Dev photo hooks
 

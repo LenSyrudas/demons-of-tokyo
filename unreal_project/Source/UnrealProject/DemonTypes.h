@@ -279,6 +279,7 @@ namespace DemonInput
         Weapon3,
         Weapon4,
         ThrowGrenade,
+        Cover,
         Count
     };
 
@@ -315,6 +316,7 @@ namespace DemonInput
             {TEXT("WEAPON 3"), TEXT("Three")},
             {TEXT("WEAPON 4"), TEXT("Four")},
             {TEXT("THROW GRENADE"), TEXT("G")},
+            {TEXT("COVER"), TEXT("C")},
         };
         return Defs[FMath::Clamp(Action, 0, ActionCount - 1)];
     }
@@ -405,6 +407,7 @@ namespace DemonInput
         Set(Weapon3, EKeys::Gamepad_Special_Left);
         Set(Weapon4, EKeys::Gamepad_RightStick_Up);
         Set(ThrowGrenade, EKeys::Gamepad_RightStick_Down);
+        Set(Cover, EKeys::Gamepad_RightStick_Left);
         return Out;
     }
 

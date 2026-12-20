@@ -497,6 +497,13 @@ void ADemonHUD::DrawHUD()
             Text(W - 36.0f, WeaponY - 24.0f,
                  FString::Printf(TEXT("GRENADES %d/%d  [%s]"), Armed->GetGrenades(), Armed->GetMaxGrenades(), *GrenadeKey),
                  FLinearColor(1.0f, 0.62f, 0.20f, 0.95f), false, true);
+            if (Armed->IsInCover())
+            {
+                const FString CoverKey = DemonInput::KeyLabel(DemonInput::KeyFor(C.KeyBindings, DemonInput::Cover));
+                Text(W - 36.0f, WeaponY - 48.0f,
+                     FString::Printf(TEXT("IN COVER  -45%% DMG  [%s] exit"), *CoverKey),
+                     FLinearColor(0.35f, 1.0f, 0.55f, 0.98f), false, true);
+            }
             // Compact four-slot strip, current slot highlighted.
             float SlotX = W - 36.0f;
             for (int32 i = DemonWeaponCount() - 1; i >= 0; --i)
@@ -593,16 +600,16 @@ void ADemonHUD::DrawHUD()
         FString Hint;
         if (GS->bUsingGamepad)
         {
-            Hint = TEXT("LS move/drive  A jump/handbrake  LT aim  RT fire  B melee  Y reload  X interact  RS-DOWN grenade  R3 exit  D-LEFT shop  D-RIGHT jobs  D-UP map  START pause");
+            Hint = TEXT("LS move/drive  A jump/handbrake  LT aim  RT fire  B melee  Y reload  X interact  RS-DOWN grenade  RS-LEFT cover  R3 exit  D-LEFT shop  D-RIGHT jobs  D-UP map  START pause");
         }
         else
         {
             auto Bound = [&C](int32 Action) { return DemonInput::KeyLabel(DemonInput::KeyFor(C.KeyBindings, Action)); };
             Hint = FString::Printf(
-                TEXT("%s%s%s%s move/drive  %s jump/handbrake  %s aim  %s shoot/punch  %s melee  %s grenade  %s reload  %s%s enter/exit  %s shop  %s jobs  %s map  %s pause  F9 photo"),
+                TEXT("%s%s%s%s move/drive  %s jump/handbrake  %s aim  %s shoot/punch  %s melee  %s grenade  %s cover  %s reload  %s%s enter/exit  %s shop  %s jobs  %s map  %s pause  F9 photo"),
                 *Bound(DemonInput::Forward), *Bound(DemonInput::Back), *Bound(DemonInput::Left), *Bound(DemonInput::Right),
                 *Bound(DemonInput::Jump), *Bound(DemonInput::Aim), *Bound(DemonInput::Fire), *Bound(DemonInput::Melee),
-                *Bound(DemonInput::ThrowGrenade),
+                *Bound(DemonInput::ThrowGrenade), *Bound(DemonInput::Cover),
                 *Bound(DemonInput::Reload), *Bound(DemonInput::Interact), *Bound(DemonInput::ExitVehicle),
                 *Bound(DemonInput::Shop), *Bound(DemonInput::SideJobs), *Bound(DemonInput::CityMap), *Bound(DemonInput::Pause));
         }

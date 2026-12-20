@@ -253,6 +253,9 @@ def main():
           'combat depth (grenades/melee combo) missing')
     check('MenuAnimTime' in gs_h_src and 'MenuEase' in hud_src and 'SelPulse' in hud_src,
           'menu transition polish missing')
+    check('Cover' in types_src and 'ToggleCover' in char_src and 'TryDodgeRoll' in char_src
+          and 'TryEnterCover' in char_src and 'bInCover' in char_src,
+          'cover/dodge combat system missing')
     check(os.path.isfile(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGrenade.cpp')),
           'DemonGrenade.cpp missing')
     for vid in EXPECTED_VOICE:

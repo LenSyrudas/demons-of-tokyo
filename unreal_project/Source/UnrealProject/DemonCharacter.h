@@ -81,6 +81,11 @@ public:
 
     /** Throw a fragmentation grenade along the camera aim direction. */
     bool TryThrowGrenade();
+    /** Cover system: enter/exit wall cover, or dodge-roll in a world direction. */
+    bool ToggleCover();
+    bool TryDodgeRoll(const FVector& Dir);
+    bool IsInCover() const { return bInCover; }
+    bool IsDodging() const { return DodgeTimer > 0.0f; }
     int32 GetGrenades() const { return Grenades; }
     int32 GetMaxGrenades() const { return MaxGrenades; }
     int32 GetMeleeComboIndex() const { return MeleeComboIndex; }
@@ -140,6 +145,14 @@ private:
     float GrenadeCooldown = 0.0f;
     int32 MeleeComboIndex = 0;
     float MeleeComboTimer = 0.0f;
+    bool bInCover = false;
+    FVector CoverNormal = FVector::ZeroVector;
+    float CoverCheckTimer = 0.0f;
+    float DodgeTimer = 0.0f;
+    float DodgeCooldown = 0.0f;
+    FVector DodgeDir = FVector::ZeroVector;
+    bool TryEnterCover();
+    void ExitCover();
     float FootstepTimer = 0.0f;
     bool bDown = false;          // WASTED / BUSTED sequence running
     bool bDownBusted = false;

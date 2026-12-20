@@ -607,7 +607,7 @@ void ADemonCharacter::Tick(float DeltaSeconds)
             InputGS->bUsingGamepad = false;
         }
     }
-    if (FMath::Abs(Forward) > 0.0f || FMath::Abs(Right) > 0.0f)
+    if (!bInCover && (FMath::Abs(Forward) > 0.0f || FMath::Abs(Right) > 0.0f))
     {
         const FRotator ControlYaw(0.0f, PC->GetControlRotation().Yaw, 0.0f);
         const FRotationMatrix YawMat(ControlYaw);
@@ -632,11 +632,25 @@ void ADemonCharacter::Tick(float DeltaSeconds)
         SetActorRotation(FMath::RInterpTo(GetActorRotation(), Target, DeltaSeconds, 14.0f));
     }
 
-    // Jump on the bound jump key (hold for higher arc, release to cut).
+    // Jump / exit cover / dodge roll (sprint + jump while moving).
     if (DemonActionPressed(PC, InputOpt, DemonInput::Jump))
     {
-        Jump();
-        UE_LOG(LogTemp, Display, TEXT("DEMON INPUT: jump"));
+        if (bInCover)
+        {
+            ExitCover();
+        }
+        else if (bSprinting && !bAiming && DodgeCooldown <= 0.0f && (FMath::Abs(Forward) > 0.0f || FMath::Abs(Right) > 0.0f))
+        {
+            const FRotator ControlYaw(0.0f, PC->GetControlRotation().Yaw, 0.0f);
+            const FRotationMatrix DodgeMat(ControlYaw);
+            const FVector Dir = (DodgeMat.GetUnitAxis(EAxis::X) * Forward + DodgeMat.GetUnitAxis(EAxis::Y) * Right).GetSafeNormal2D();
+            TryDodgeRoll(Dir);
+        }
+        else
+        {
+            Jump();
+            UE_LOG(LogTemp, Display, TEXT("DEMON INPUT: jump"));
+        }
     }
     if (!DemonActionDown(PC, InputOpt, DemonInput::Jump))
     {
@@ -680,11 +694,32 @@ void ADemonCharacter::Tick(float DeltaSeconds)
             MeleeComboIndex = 0;
         }
     }
+    DodgeCooldown = FMath::Max(0.0f, DodgeCooldown - DeltaSeconds);
+    DodgeTimer = FMath::Max(0.0f, DodgeTimer - DeltaSeconds);
+    if (DemonActionPressed(PC, InputOpt, DemonInput::Cover))
+    {
+        ToggleCover();
+    }
+    if (bInCover)
+    {
+        CoverCheckTimer -= DeltaSeconds;
+        if (CoverCheckTimer <= 0.0f && GetWorld())
+        {
+            CoverCheckTimer = 0.25f;
+            FHitResult WallHit;
+            FCollisionQueryParams CoverParams(FName(TEXT("DemonCoverCheck")), false, this);
+            const FVector From = GetActorLocation() + FVector(0.0f, 0.0f, 40.0f);
+            if (!GetWorld()->LineTraceSingleByChannel(WallHit, From, From - CoverNormal * 230.0f, ECC_Visibility, CoverParams))
+            {
+                ExitCover();
+            }
+        }
+    }
     Weapon.Tick(DeltaSeconds);
     if (DemonActionPressed(PC, InputOpt, DemonInput::Fire))
     {
-        // GTA-style: fire key punches on foot; aim + fire shoots.
-        if (bAiming)
+        // GTA-style: fire key punches on foot; aim or cover + fire shoots.
+        if (bAiming || bInCover)
         {
             TryShoot();
         }
@@ -693,7 +728,7 @@ void ADemonCharacter::Tick(float DeltaSeconds)
             TryAttack();
         }
     }
-    else if (bAiming && DemonActionDown(PC, InputOpt, DemonInput::Fire) &&
+    else if ((bAiming || bInCover) && DemonActionDown(PC, InputOpt, DemonInput::Fire) &&
              GetDemonWeaponSpec(WeaponIndex).bAuto)
     {
         TryShoot();   // automatic weapons fire while the fire key is held
@@ -1004,8 +1039,131 @@ void ADemonCharacter::TryShoot()
         return;
     }
     const FVector CamLoc = Camera->GetComponentLocation();
-    const FVector CamFwd = Camera->GetForwardVector();
+    FVector CamFwd = Camera->GetForwardVector();
+    if (bInCover && !bAimingState)
+    {
+        // Blind fire from cover: wider cone.
+        CamFwd = FMath::VRandCone(CamFwd, FMath::DegreesToRadians(6.5f));
+    }
     FireCurrentWeapon(CamLoc, 120.0f, CamFwd, nullptr, false, GetActorLocation());
+}
+
+bool ADemonCharacter::ToggleCover()
+{
+    if (bInCover)
+    {
+        ExitCover();
+        return false;
+    }
+    return TryEnterCover();
+}
+
+bool ADemonCharacter::TryEnterCover()
+{
+    UWorld* World = GetWorld();
+    if (!World || bDown)
+    {
+        return false;
+    }
+    const FVector Origin = GetActorLocation() + FVector(0.0f, 0.0f, 40.0f);
+    const FVector Fwd = GetActorForwardVector();
+    const FVector Right = GetActorRightVector();
+    const FVector Dirs[] = {
+        Fwd, -Fwd, Right, -Right,
+        (Fwd + Right).GetSafeNormal(), (Fwd - Right).GetSafeNormal(),
+        (-Fwd + Right).GetSafeNormal(), (-Fwd - Right).GetSafeNormal()};
+    FCollisionQueryParams Params(FName(TEXT("DemonCover")), false, this);
+    float BestDist = 175.0f;
+    FHitResult BestHit;
+    bool bFound = false;
+    for (const FVector& Dir : Dirs)
+    {
+        FHitResult Hit;
+        if (!World->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 175.0f, ECC_Visibility, Params))
+        {
+            continue;
+        }
+        AActor* HitActor = Hit.GetActor();
+        if (!HitActor || HitActor == this || HitActor->IsA(ADemonNPC::StaticClass()) ||
+            HitActor->IsA(ADemonCharacter::StaticClass()))
+        {
+            continue;
+        }
+        if (FMath::Abs(Hit.ImpactNormal.Z) > 0.6f)
+        {
+            continue;   // floor/ceiling, not a wall
+        }
+        if (Hit.Distance < BestDist)
+        {
+            BestDist = Hit.Distance;
+            BestHit = Hit;
+            bFound = true;
+        }
+    }
+    if (!bFound)
+    {
+        DemonAudio::Play(this, TEXT("SW_Interact"), 0.3f, 0.55f);
+        UE_LOG(LogTemp, Display, TEXT("DEMON COVER: no cover nearby"));
+        return false;
+    }
+    FVector N = BestHit.ImpactNormal;
+    N.Z = 0.0f;
+    if (!N.Normalize())
+    {
+        return false;
+    }
+    CoverNormal = N;
+    bInCover = true;
+    CoverCheckTimer = 0.25f;
+    FVector Target = BestHit.ImpactPoint + N * 55.0f;
+    Target.Z = GetActorLocation().Z;
+    SetActorLocation(Target, false, nullptr, ETeleportType::TeleportPhysics);
+    if (UCharacterMovementComponent* Move = GetCharacterMovement())
+    {
+        Move->StopMovementImmediately();
+    }
+    SetActorRotation(FRotator(0.0f, N.Rotation().Yaw, 0.0f));
+    RealPose.SetIdleClip(TEXT("Crouch_Idle_Loop"));
+    RealPose.StopOneShot();
+    DemonAudio::Play(this, TEXT("SW_Interact"), 0.35f, 0.85f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON COVER: enter normal=(%.2f, %.2f) dist=%.0f pos=(%.0f, %.0f)"),
+           N.X, N.Y, BestDist, Target.X, Target.Y);
+    return true;
+}
+
+void ADemonCharacter::ExitCover()
+{
+    if (!bInCover)
+    {
+        return;
+    }
+    bInCover = false;
+    CoverNormal = FVector::ZeroVector;
+    RealPose.SetIdleClip(TEXT("Idle_Loop"));
+    DemonAudio::Play(this, TEXT("SW_Interact"), 0.3f, 0.7f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON COVER: exit"));
+}
+
+bool ADemonCharacter::TryDodgeRoll(const FVector& Dir)
+{
+    if (DodgeCooldown > 0.0f || bDown || bInCover)
+    {
+        return false;
+    }
+    FVector Flat = Dir;
+    Flat.Z = 0.0f;
+    if (!Flat.Normalize())
+    {
+        Flat = GetActorForwardVector();
+    }
+    DodgeDir = Flat;
+    DodgeCooldown = 1.0f;
+    DodgeTimer = 0.45f;
+    LaunchCharacter(Flat * 1100.0f + FVector(0.0f, 0.0f, 160.0f), true, true);
+    RealPose.PlayOneShot(TEXT("Crouch_Idle_Loop"), 0.45f);
+    DemonAudio::Play(this, TEXT("SW_Punch"), 0.45f, 1.35f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON COVER: dodge_roll dir=(%.2f, %.2f)"), Flat.X, Flat.Y);
+    return true;
 }
 
 bool ADemonCharacter::TryVehicleShoot(const FVector& MuzzleLocation, const FVector& AimDirection, AActor* IgnoreActor)
@@ -1101,9 +1259,13 @@ void ADemonCharacter::VehicleCycleWeapon()
 
 void ADemonCharacter::TakeHit(float Damage)
 {
-    if (Health <= 0.0f || bDown)
+    if (Health <= 0.0f || bDown || DodgeTimer > 0.0f)
     {
         return;
+    }
+    if (bInCover)
+    {
+        Damage *= 0.55f;   // wall cover absorbs 45% of incoming damage
     }
     const float BeforeTotal = Health + Armor;
     const ADemonGameState* DiffGS = GetWorld() ? GetWorld()->GetGameState<ADemonGameState>() : nullptr;
@@ -1406,6 +1568,12 @@ void ADemonCharacter::AddAmmoFromKill(int32 ChapterId)
 
 void ADemonCharacter::Respawn()
 {
+    if (bInCover)
+    {
+        ExitCover();
+    }
+    DodgeTimer = 0.0f;
+    DodgeCooldown = 0.0f;
     FVector StartLoc(0.0f, 0.0f, 200.0f);
     if (GetWorld())
     {
@@ -1442,6 +1610,10 @@ void ADemonCharacter::Respawn()
 
 void ADemonCharacter::TryEnterVehicle(float MaxDistCm)
 {
+    if (bInCover)
+    {
+        ExitCover();
+    }
     APlayerController* PC = Cast<APlayerController>(GetController());
     if (!PC || !GetWorld())
     {

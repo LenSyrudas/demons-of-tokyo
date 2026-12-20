@@ -31,11 +31,12 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Hot Wheels event & neon arcade (v1.17.0)** - fourth dynamic street event **HOT WHEELS**: reach the drop marker in a vehicle within 70 s for **+$1,100 / +55 XP** (on foot the HUD shows `(vehicle)` and the crate does not complete); magenta radar blip, scanner VO and 4-way event rotation. New bespoke `hero_arcade` cabinet (452 tris: red side panels, glowing cyan screen, pink/amber marquee, joystick + buttons, coin slot, side stripes) sits inside the flagship night-market shop. Pipeline verifier covers 339 checks / 8 hero art assets / 6 clips / 27 voice lines.
 - **Neural voice acting (v1.18.0)** - all 27 `VO_*` lines regenerated offline with **Piper neural TTS** using public-domain voices (`en_US-ljspeech-high` for dispatch/radio host, `en_US-norman-medium` for fixer/police/radio host), keeping the existing category DSP (dispatch/police/radio/clean), subtitles and runtime hooks. `pipeline/voice/generate_voice.py` defaults to `--provider auto` (Piper when installed, Windows SAPI fallback), auto-downloads voice models into git-ignored `pipeline/voice/models/`, and records the provider in `voice_manifest.json`. Voice set remains 27 lines; pipeline verifier covers 339 checks.
 - **Menu polish (v1.19.0)** - UMG-style menu transitions: screen changes animate a dim fade-in (`MenuAnimTime`), a gold sweep line draws under the header, selected rows pulse subtly, and the title screen reports the current version. Pipeline verifier covers 340 checks.
-- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.19.0 measures ~258 fps (zone 1) and ~379 fps (zone 5) at 1600×900 on the reference machine (v1.18.0: ~261 / ~389 fps; v1.17.0: ~262 / ~388 fps; v1.16.0: ~260 / ~389 fps; v1.15.0: ~261 / ~387 fps; v1.14.0: ~335 / ~497 fps; v1.13.0: ~264 / ~389 fps; v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
+- **Cover & dodge roll (v1.20.0)** - new remappable **COVER** action (`C`, gamepad right-stick left; 23 actions total). `ToggleCover` traces 8 directions up to 175 cm for a blocking wall/car, snaps the player 55 cm off the surface, faces outward and switches the idle to `Crouch_Idle_Loop`; cover blocks movement, absorbs **45%** of incoming damage, supports aimed shots and blind fire (6.5° cone), and auto-exits if the wall is lost, on jump, car entry or respawn. HUD shows `IN COVER -45% DMG [C] exit`. **Dodge roll** = Sprint + Jump while moving (LaunchCharacter burst 1100 cm/s, 0.45 s invulnerability window, 1.0 s cooldown, low-profile pose). Pipeline verifier covers 341 checks.
+- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.20.0 measures ~259 fps (zone 1) and ~387 fps (zone 5) at 1600×900 on the reference machine (v1.19.0: ~258 / ~379 fps; v1.18.0: ~261 / ~389 fps; v1.17.0: ~262 / ~388 fps; v1.16.0: ~260 / ~389 fps; v1.15.0: ~261 / ~387 fps; v1.14.0: ~335 / ~497 fps; v1.13.0: ~264 / ~389 fps; v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.19.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.19.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.20.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.20.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -60,6 +61,8 @@ Saves are written atomically with a previous-good `.bak` copy; if the primary is
 | Shoot / punch | `LMB` |
 | Melee combo | `Q` (Jab -> Cross -> Finisher within 1.25 s) |
 | Throw grenade | `G` (gamepad right-stick down); starts with 3, max 4 |
+| Cover / leave cover | `C` (gamepad right-stick left); absorbs 45% damage, blind-fire supported |
+| Dodge roll | `Shift` + `Space` while moving (0.45 s invulnerability, 1 s cooldown) |
 | Switch weapon | `1–4`, `Tab` |
 | Reload | `R` |
 | Zoom (on foot) / orbit camera (driving) | Mouse wheel / mouse |
@@ -100,7 +103,7 @@ Regenerate the bespoke art, animation and voice assets (optional; outputs are co
 
 ```bash
 python pipeline/run_pipeline.py            # art (Blender 5.1) -> anim -> voice -> verify
-python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=340 art=8 anim_clips=6 voice_lines=27
+python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=341 art=8 anim_clips=6 voice_lines=27
 ```
 
 See [pipeline/README.md](pipeline/README.md) for the stage details, asset catalogue and how to add hero meshes, clips and voice lines.
@@ -123,7 +126,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.19.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.20.0.zip` for distribution.
 
 ## Verification
 

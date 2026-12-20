@@ -1984,6 +1984,26 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             }
         }
     }
+    // Dev hooks: DEMON_COVER_TEST=1 toggles cover; DEMON_DODGE_TEST=1 rolls forward.
+    {
+        static bool bCoverEnvDone = false;
+        static bool bDodgeEnvDone = false;
+        if (ADemonCharacter* TestCh = Cast<ADemonCharacter>(Player))
+        {
+            if (!bCoverEnvDone && World->GetTimeSeconds() > 2.0f &&
+                !FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_COVER_TEST")).IsEmpty())
+            {
+                bCoverEnvDone = true;
+                TestCh->ToggleCover();
+            }
+            if (!bDodgeEnvDone && World->GetTimeSeconds() > 2.0f &&
+                !FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_DODGE_TEST")).IsEmpty())
+            {
+                bDodgeEnvDone = true;
+                TestCh->TryDodgeRoll(TestCh->GetActorForwardVector());
+            }
+        }
+    }
     UpdateCollectibles(Player, GS, DeltaSeconds);
     UpdateStreetEvent(Player, PC, DeltaSeconds);
 
@@ -4352,7 +4372,7 @@ void ADemonGameMode::DriveSettingsTest(APawn* Player, APlayerController* PC, flo
         if (GS && PC && Ch)
         {
             FDemonCampaign& C = GS->Campaign;
-            Check(DemonInput::ActionCount == 22, TEXT("action catalog has 22 actions"));
+            Check(DemonInput::ActionCount == 23, TEXT("action catalog has 23 actions"));
             Check(C.KeyBindings.Num() == DemonInput::ActionCount, TEXT("default binding count"));
             Check(DemonInput::KeyFor(C.KeyBindings, DemonInput::Forward) == EKeys::W, TEXT("default forward is W"));
             Check(DemonInput::KeyFor(C.KeyBindings, DemonInput::Fire) == EKeys::LeftMouseButton, TEXT("default fire is LMB"));
