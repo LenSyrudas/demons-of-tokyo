@@ -594,7 +594,33 @@ void ADemonGameMode::SpawnRuntimeActors()
                 ++AmbientZones;
             }
         }
-        UE_LOG(LogTemp, Display, TEXT("DEMON AMBIENT: peds=%d zones=%d"), AmbientPeds, AmbientZones);
+        // Bespoke-pipeline showcase pedestrians in Neo-Kyoto: a shopkeeper
+        // behind the night-market counter and a street dancer by the promenade.
+        if (const FVector* Zone1 = ZoneCenters.Find(1))
+        {
+            struct FBespokePed { FVector Loc; float Yaw; const TCHAR* Clip; };
+            const FBespokePed Extras[] = {
+                {FVector(Zone1->X + 8200.0f, Zone1->Y + 2530.0f, 22.0f), -90.0f, TEXT("Bespoke_Shopkeeper_Loop")},
+                {FVector(Zone1->X - 4300.0f, Zone1->Y + 640.0f, 2.0f), 0.0f, TEXT("Bespoke_Dance_Loop")},
+            };
+            for (const FBespokePed& E : Extras)
+            {
+                FActorSpawnParameters Params;
+                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                ADemonNPC* Npc = World->SpawnActor<ADemonNPC>(ADemonNPC::StaticClass(), E.Loc,
+                                                              FRotator(0.0f, E.Yaw, 0.0f), Params);
+                if (Npc)
+                {
+                    Npc->InitFromMarker(1, TEXT("civilian"), E.Loc);
+                    Npc->SetBodyMesh(CivilianMesh);
+                    Npc->SetBespokeIdle(E.Clip);
+                    ZoneRuntimeActors.FindOrAdd(1).Add(Npc);
+                    ++AmbientPeds;
+                    ++SpawnedNpcs;
+                }
+            }
+        }
+        UE_LOG(LogTemp, Display, TEXT("DEMON AMBIENT: peds=%d zones=%d bespoke=2"), AmbientPeds, AmbientZones);
     }
 
     // --- Ambient traffic: two cars cruising the central plaza promenade in
@@ -668,6 +694,25 @@ void ADemonGameMode::SpawnRuntimeActors()
            NpcDefs.Num(), CarDefs.Num(), SpawnedNpcs, SpawnedCars);
 }
 
+void ADemonGameMode::PlayMissionDispatchVoice(const FString& MissionType)
+{
+    const TCHAR* Voice = TEXT("VO_Dispatch_Start");
+    if (MissionType == TEXT("defeat_boss") || MissionType == TEXT("defeat_enemies") ||
+        MissionType == TEXT("defend_area") || MissionType == TEXT("escape_timer"))
+    {
+        Voice = TEXT("VO_Dispatch_Combat");
+    }
+    else if (MissionType == TEXT("deliver_vehicle") || MissionType == TEXT("race"))
+    {
+        Voice = TEXT("VO_Dispatch_Drive");
+    }
+    else if (MissionType == TEXT("hack_terminal") || MissionType == TEXT("gather_intel"))
+    {
+        Voice = TEXT("VO_Dispatch_Tech");
+    }
+    DemonAudio::Play(this, Voice, 0.95f);
+}
+
 void ADemonGameMode::PrepareActiveMission()
 {
     ADemonGameState* GS = GetGameState<ADemonGameState>();
@@ -729,6 +774,7 @@ void ADemonGameMode::PrepareActiveMission()
                 GS->ShowSubtitle(FString::Printf(TEXT("[DISPATCH] %s"), *M.Title),
                                  GetWorld()->GetRealTimeSeconds(), 5.0f);
             }
+            PlayMissionDispatchVoice(M.Type);
             return;
         }
     }
@@ -991,16 +1037,38 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     }
     if (SettingsTestPhase == 0 && TitleTestPhase == 0 && GS->MenuScreen == DemonMenu::None)
     {
-        // Subtitles: radio caption while driving with the option enabled.
-        if (GS->Campaign.bSubtitles && Cast<ADemonCar>(PC ? PC->GetPawn() : nullptr))
+        // Radio station ident on entering a car + rotating station captions.
+        ADemonCar* RadioCar = Cast<ADemonCar>(PC ? PC->GetPawn() : nullptr);
+        if (RadioCar)
         {
-            static float RadioCaptionTimer = 0.0f;
+            const int32 Station = RadioCar->GetRadioStationIndex();
+            const TCHAR* Caption = Station == 1
+                ? TEXT("[RADIO] KITSUNE WAVE 98.7 - SYNTHWAVE")
+                : TEXT("[RADIO] NEON RAIN FM - CITY POP");
+            if (Station != LastRadioStation)
+            {
+                LastRadioStation = Station;
+                RadioCaptionTimer = 10.0f;
+                if (GS->Campaign.bSubtitles)
+                {
+                    GS->ShowSubtitle(Caption, World->GetRealTimeSeconds(), 5.0f);
+                }
+                DemonAudio::Play(this, Station == 1 ? TEXT("VO_Radio_Station1") : TEXT("VO_Radio_Station0"), 0.85f);
+            }
             RadioCaptionTimer -= DeltaSeconds;
             if (RadioCaptionTimer <= 0.0f)
             {
-                RadioCaptionTimer = 7.0f;
-                GS->ShowSubtitle(TEXT("[RADIO] NEON RAIN FM - CITY POP"), World->GetRealTimeSeconds(), 5.0f);
+                RadioCaptionTimer = 12.0f;
+                if (GS->Campaign.bSubtitles)
+                {
+                    GS->ShowSubtitle(Caption, World->GetRealTimeSeconds(), 5.0f);
+                }
             }
+        }
+        else
+        {
+            LastRadioStation = -1;
+            RadioCaptionTimer = 0.0f;
         }
     }
     HandleMenuInput(PC, DeltaSeconds);
@@ -1014,6 +1082,36 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     }
     APawn* Player = PC ? PC->GetPawn() : nullptr;
     ApplyPlayerProgressionIfNeeded(Player, GS);
+
+    // Dev/photo hook: DEMON_PHOTO_POS="X,Y,Z,Yaw,Pitch" pins the player at a
+    // viewpoint (location once, view rotation every tick so the camera holds).
+    {
+        static bool bPhotoTeleported = false;
+        if (Player)
+        {
+            const FString PhotoPos = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_PHOTO_POS"));
+            if (!PhotoPos.IsEmpty())
+            {
+                TArray<FString> P;
+                PhotoPos.ParseIntoArray(P, TEXT(","), true);
+                if (P.Num() >= 4)
+                {
+                    const FVector Loc(FCString::Atof(*P[0]), FCString::Atof(*P[1]), FCString::Atof(*P[2]));
+                    const float Yaw = FCString::Atof(*P[3]);
+                    const float Pitch = P.Num() >= 5 ? FCString::Atof(*P[4]) : 0.0f;
+                    if (!bPhotoTeleported)
+                    {
+                        Player->SetActorLocation(Loc, false, nullptr, ETeleportType::TeleportPhysics);
+                        bPhotoTeleported = true;
+                    }
+                    if (PC)
+                    {
+                        PC->SetControlRotation(FRotator(Pitch, Yaw, 0.0f));
+                    }
+                }
+            }
+        }
+    }
 
     if (PerfPhase > 0)
     {
@@ -1140,9 +1238,11 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             }
             DemonAudio::Play(this, TEXT("SW_MissionPass"), 0.85f);
             DemonAudio::Play(this, TEXT("SW_Cash"), 0.5f);
+            DemonAudio::Play(this, TEXT("VO_Dispatch_Pass"), 0.95f);
             if (ADemonCharacter* RewardChar = Cast<ADemonCharacter>(Player))
             {
                 RewardChar->AddAmmoFromKill(ActiveChapter + 1);
+                RewardChar->PlayBespokePose(TEXT("Bespoke_Victory_Loop"), 2.2f);
             }
             else if (ADemonCar* RewardCar = Cast<ADemonCar>(Player))
             {
@@ -1505,11 +1605,13 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
         {
             GS->ShowSubtitle(FString::Printf(TEXT("[POLICE] WANTED LEVEL %d - UNITS DISPATCHED"), WantedNow),
                              GetWorld()->GetRealTimeSeconds(), 4.0f);
+            DemonAudio::Play(this, FString::Printf(TEXT("VO_Police_Wanted%d"), WantedNow), 0.95f);
         }
         else if (WantedNow == 0 && LastWantedAnnounced > 0)
         {
             GS->ShowSubtitle(TEXT("[POLICE] SUSPECT LOST - UNITS STAND DOWN"),
                              GetWorld()->GetRealTimeSeconds(), 4.0f);
+            DemonAudio::Play(this, TEXT("VO_Police_Lost"), 0.95f);
         }
         LastWantedAnnounced = WantedNow;
     }
@@ -2450,6 +2552,7 @@ bool ADemonGameMode::StartSideJob(int32 Kind, APlayerController* PC)
         GS->ShowSubtitle(FString::Printf(TEXT("[FIXER] Side job started: %s"), DemonSideJob::NameForKind(Kind)),
                          GetWorld()->GetRealTimeSeconds(), 4.5f);
     }
+    DemonAudio::Play(this, TEXT("VO_Fixer_Start"), 0.95f);
     UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB: started kind=%d name=%s at (%.0f, %.0f) time=%.0f npcs=%d"),
            Kind, DemonSideJob::NameForKind(Kind), Loc.X, Loc.Y, SideJobTimeLeft, SideJobNpcs.Num());
     return true;
@@ -2517,6 +2620,7 @@ void ADemonGameMode::CompleteSideJob(APlayerController* PC)
     }
     DemonAudio::Play(this, TEXT("SW_MissionPass"), 0.8f);
     DemonAudio::Play(this, TEXT("SW_Cash"), 0.45f);
+    DemonAudio::Play(this, TEXT("VO_Fixer_Pass"), 0.95f);
     ActiveSideJob = DemonSideJob::None;
     SideJobStage = 0;
     SideJobKills = 0;

@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "description": "Bespoke voice-over script for Demons of Tokyo. IDs are imported as /Game/Audio/<id> and played by ADemonGameMode. Edit text here, then run pipeline/voice/generate_voice.py.",
+  "speakers": {
+    "dispatch": {
+      "voice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "category": "dispatch"
+    },
+    "fixer": {
+      "voice": "Microsoft David Desktop",
+      "rate": 0,
+      "category": "clean"
+    },
+    "police": {
+      "voice": "Microsoft David Desktop",
+      "rate": 2,
+      "category": "police"
+    },
+    "radio0": {
+      "voice": "Microsoft Zira Desktop",
+      "rate": 0,
+      "category": "radio"
+    },
+    "radio1": {
+      "voice": "Microsoft David Desktop",
+      "rate": 1,
+      "category": "radio"
+    }
+  },
+  "lines": [
+    {
+      "id": "VO_Dispatch_Start",
+      "speaker": "dispatch",
+      "text": "Dispatch to operative. New contract incoming. Check your tracker.",
+      "subtitle": "[DISPATCH] New contract incoming.",
+      "seconds": 4.5
+    },
+    {
+      "id": "VO_Dispatch_Combat",
+      "speaker": "dispatch",
+      "text": "Dispatch to operative. Contract is hot. Weapons free.",
+      "subtitle": "[DISPATCH] Contract is hot. Weapons free.",
+      "seconds": 4.0
+    },
+    {
+      "id": "VO_Dispatch_Drive",
+      "speaker": "dispatch",
+      "text": "Dispatch to driver. Wheels up. Keep the package moving.",
+      "subtitle": "[DISPATCH] Wheels up. Keep the package moving.",
+      "seconds": 4.0
+    },
+    {
+      "id": "VO_Dispatch_Tech",
+      "speaker": "dispatch",
+      "text": "Dispatch to operative. We need that data. Hit the terminal and stay mobile.",
+      "subtitle": "[DISPATCH] Hit the terminal and stay mobile.",
+      "seconds": 4.8
+    },
+    {
+      "id": "VO_Dispatch_Pass",
+      "speaker": "dispatch",
+      "text": "Contract confirmed. Payment wired. Outstanding work.",
+      "subtitle": "[DISPATCH] Contract confirmed. Payment wired.",
+      "seconds": 4.5
+    },
+    {
+      "id": "VO_Fixer_Start",
+      "speaker": "fixer",
+      "text": "Fixer here. I've got work. Don't make me regret it.",
+      "subtitle": "[FIXER] I've got work. Don't make me regret it.",
+      "seconds": 4.5
+    },
+    {
+      "id": "VO_Fixer_Pass",
+      "speaker": "fixer",
+      "text": "Clean work. Your cut just landed.",
+      "subtitle": "[FIXER] Clean work. Your cut just landed.",
+      "seconds": 4.0
+    },
+    {
+      "id": "VO_Police_Wanted1",
+      "speaker": "police",
+      "text": "All units. Suspect on the move. Keep it quiet.",
+      "subtitle": "[POLICE] WANTED LEVEL 1 - UNITS DISPATCHED",
+      "seconds": 4.0
+    },
+    {
+      "id": "VO_Police_Wanted2",
+      "speaker": "police",
+      "text": "Suspect escalating. Additional units responding.",
+      "subtitle": "[POLICE] WANTED LEVEL 2 - UNITS DISPATCHED",
+      "seconds": 4.0
+    },
+    {
+      "id": "VO_Police_Wanted3",
+      "speaker": "police",
+      "text": "Suspect is armed and dangerous. All units engage.",
+      "subtitle": "[POLICE] WANTED LEVEL 3 - UNITS DISPATCHED",
+      "seconds": 4.0
+    },
+    {
+      "id": "VO_Police_Wanted4",
+      "speaker": "police",
+      "text": "Suspect is highly dangerous. Road units, close the net.",
+      "subtitle": "[POLICE] WANTED LEVEL 4 - UNITS DISPATCHED",
+      "seconds": 4.2
+    },
+    {
+      "id": "VO_Police_Wanted5",
+      "speaker": "police",
+      "text": "Maximum response. Every unit, take the suspect down.",
+      "subtitle": "[POLICE] WANTED LEVEL 5 - UNITS DISPATCHED",
+      "seconds": 4.2
+    },
+    {
+      "id": "VO_Police_Lost",
+      "speaker": "police",
+      "text": "Suspect lost. Units stand down.",
+      "subtitle": "[POLICE] SUSPECT LOST - UNITS STAND DOWN",
+      "seconds": 4.0
+    },
+    {
+      "id": "VO_Radio_Station0",
+      "speaker": "radio0",
+      "text": "You're listening to Neon Rain FM. City pop for the midnight drive.",
+      "subtitle": "[RADIO] NEON RAIN FM - CITY POP",
+      "seconds": 5.0
+    },
+    {
+      "id": "VO_Radio_Station1",
+      "speaker": "radio1",
+      "text": "Kitsune Wave, ninety eight point seven. Synthwave, all night long.",
+      "subtitle": "[RADIO] KITSUNE WAVE 98.7 - SYNTHWAVE",
+      "seconds": 5.0
+    }
+  ]
+}

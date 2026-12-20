@@ -1,0 +1,226 @@
+"""Deterministic verification for the bespoke art/animation/voice pipeline.
+
+Checks:
+  * art manifest + FBX files exist, have expected assets/bounds/materials and
+    every material slot maps to a build_unreal kit key;
+  * animation binary parses as DRNA v1, has all expected Bespoke_* clips, every
+    clip uses the same 80 Bip01 bones as the real mocap library and valid
+    quaternion / pelvis data;
+  * voice manifest + WAV files exist for every scripted line, are 22.05 kHz
+    mono 16-bit, non-silent and referenced by the C++ runtime;
+  * runtime/build wiring mentions the pipeline outputs.
+
+Run: python pipeline/verify_pipeline.py
+"""
+import array
+import json
+import math
+import os
+import struct
+import sys
+import wave
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.environ.get('SWARM_WORKSPACE_ROOT') or os.path.abspath(os.path.join(HERE, '..'))
+
+ART_MANIFEST = os.path.join(ROOT, 'pipeline', 'art', 'export', 'bespoke_manifest.json')
+ANIM_BIN = os.path.join(ROOT, 'unreal_project', 'Content', 'Anim', 'demon_bespoke_anims.bin')
+REAL_BIN = os.path.join(ROOT, 'unreal_project', 'Content', 'Anim', 'demon_real_anims.bin')
+VOICE_MANIFEST = os.path.join(ROOT, 'pipeline', 'voice', 'voice_manifest.json')
+VOICE_SCRIPT = os.path.join(ROOT, 'pipeline', 'voice', 'voice_lines.json')
+VOICE_DIR = os.path.join(ROOT, 'audio', 'voice')
+BUILD_UNREAL = os.path.join(ROOT, 'build_unreal.py')
+GAME_MODE = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGameMode.cpp')
+GAME_MODE_H = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGameMode.h')
+POSE_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonProceduralPose.cpp')
+NPC_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonNPC.cpp')
+CHAR_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonCharacter.cpp')
+
+EXPECTED_ART = ('hero_pagoda', 'hero_ramen_stall', 'hero_vending')
+EXPECTED_CLIPS = ('Bespoke_Victory_Loop', 'Bespoke_Dance_Loop', 'Bespoke_Bow',
+                  'Bespoke_Shopkeeper_Loop', 'Bespoke_Boss_Loop')
+EXPECTED_VOICE = (
+    'VO_Dispatch_Start', 'VO_Dispatch_Combat', 'VO_Dispatch_Drive', 'VO_Dispatch_Tech',
+    'VO_Dispatch_Pass', 'VO_Fixer_Start', 'VO_Fixer_Pass',
+    'VO_Police_Wanted1', 'VO_Police_Wanted2', 'VO_Police_Wanted3', 'VO_Police_Wanted4',
+    'VO_Police_Wanted5', 'VO_Police_Lost', 'VO_Radio_Station0', 'VO_Radio_Station1',
+)
+KIT_KEYS = (
+    'm_concrete', 'm_glass', 'm_roof', 'm_wood', 'm_metal', 'm_asphalt', 'm_sidewalk',
+    'm_water', 'm_grass', 'm_rock', 'm_accentred', 'm_accentyellow', 'm_accentblue',
+    'm_bodyblue', 'm_bodyred', 'm_bodywhite', 'm_tyre', 'm_headlight', 'm_skin',
+    'm_clotha', 'm_clothb', 'm_clothc', 'm_clothd', 'm_hair', 'm_bossrobe', 'm_pants',
+    'm_shoes', 'm_eyewhite', 'm_eyedark', 'm_lips', 'm_tie', 'm_suit', 'm_roadline',
+    'm_accentgreen', 'm_leaves', 'm_trunk', 'm_lamp', 'm_glass_teal', 'm_glass_bronze',
+    'm_concrete_dark', 'm_concrete_stone', 'm_grass_world', 'm_asphalt_world',
+    'm_sidewalk_world', 'm_water_world', 'm_rock_world', 'm_glass_lit_warm',
+    'm_glass_lit_cool', 'm_neon_pink', 'm_neon_cyan', 'm_neon_amber', 'm_neon_red',
+    'm_neon_green', 'm_neon_warm', 'm_neon_board', 'm_puddle',
+)
+
+
+def read_drna(path):
+    data = open(path, 'rb').read()
+    if data[:4] != b'DRNA':
+        raise ValueError('bad magic in %s' % path)
+    off = 4
+    version, fps, count = struct.unpack_from('<III', data, off)
+    off += 12
+    if version != 1:
+        raise ValueError('unsupported DRNA version %d' % version)
+    clips = []
+    for _ in range(count):
+        n = struct.unpack_from('<H', data, off)[0]
+        off += 2
+        name = data[off:off + n].decode('ascii')
+        off += n
+        frames, loop, bone_count = struct.unpack_from('<IBI', data, off)
+        off += 9
+        bones = []
+        for _b in range(bone_count):
+            bl = struct.unpack_from('<H', data, off)[0]
+            off += 2
+            bones.append(data[off:off + bl].decode('ascii'))
+            off += bl
+        clip = {'name': name, 'frames': frames, 'loop': bool(loop), 'bones': bones, 'data': []}
+        for _f in range(frames):
+            pelvis = struct.unpack_from('<3f', data, off)
+            off += 12
+            quats = []
+            for _b in range(bone_count):
+                quats.append(struct.unpack_from('<4f', data, off))
+                off += 16
+            clip['data'].append((pelvis, quats))
+        clips.append(clip)
+    if off != len(data):
+        raise ValueError('trailing bytes in %s' % path)
+    return fps, clips
+
+
+def main():
+    checks = 0
+    failures = []
+
+    def check(cond, msg):
+        nonlocal checks
+        checks += 1
+        if not cond:
+            failures.append(msg)
+
+    # ---- Art ----
+    check(os.path.isfile(ART_MANIFEST), 'art manifest missing')
+    if os.path.isfile(ART_MANIFEST):
+        art = json.load(open(ART_MANIFEST, encoding='utf-8'))
+        assets = art.get('assets', {})
+        for name in EXPECTED_ART:
+            check(name in assets, 'art asset missing from manifest: %s' % name)
+            info = assets.get(name, {})
+            fbx = os.path.join(ROOT, info.get('file', ''))
+            check(os.path.isfile(fbx) and os.path.getsize(fbx) > 5000, 'FBX missing/empty: %s' % name)
+            check(info.get('triangle_count', 0) >= 400, 'art asset too low-poly: %s' % name)
+            mats = info.get('materials', [])
+            check(len(mats) >= 5, 'art asset has too few material slots: %s' % name)
+            for mat in mats:
+                check(mat in KIT_KEYS, 'art material not in kit: %s (%s)' % (mat, name))
+            b = info.get('bounds_m', {})
+            mn, mx = b.get('min', [0, 0, 0]), b.get('max', [0, 0, 0])
+            size = [mx[i] - mn[i] for i in range(3)]
+            if name == 'hero_pagoda':
+                check(size[2] > 18.0, 'pagoda too short: %.1f m' % size[2])
+                check(size[0] > 12.0 and size[1] > 12.0, 'pagoda footprint too small')
+            elif name == 'hero_ramen_stall':
+                check(size[0] > 4.5 and size[1] > 2.8 and size[2] > 3.2, 'ramen stall bounds wrong')
+            elif name == 'hero_vending':
+                check(size[0] > 1.0 and size[2] > 1.9, 'vending bounds wrong')
+
+    # ---- Animation ----
+    check(os.path.isfile(REAL_BIN), 'real mocap library missing')
+    check(os.path.isfile(ANIM_BIN), 'bespoke animation binary missing')
+    if os.path.isfile(REAL_BIN) and os.path.isfile(ANIM_BIN):
+        real_fps, real_clips = read_drna(REAL_BIN)
+        fps, clips = read_drna(ANIM_BIN)
+        real_bones = set(real_clips[0]['bones'])
+        by_name = {c['name']: c for c in clips}
+        check(fps == real_fps, 'bespoke fps %s != real fps %s' % (fps, real_fps))
+        for name in EXPECTED_CLIPS:
+            check(name in by_name, 'bespoke clip missing: %s' % name)
+            clip = by_name.get(name)
+            if not clip:
+                continue
+            check(clip['frames'] >= 30, 'clip too short: %s' % name)
+            check(set(clip['bones']) == real_bones and len(clip['bones']) == 80,
+                  'clip bone set differs from 80-bone Bip01 rig: %s' % name)
+            bad_q = 0
+            max_pelvis = 0.0
+            for pelvis, quats in clip['data']:
+                max_pelvis = max(max_pelvis, max(abs(v) for v in pelvis))
+                for q in quats:
+                    n = math.sqrt(sum(v * v for v in q))
+                    if abs(n - 1.0) > 0.02:
+                        bad_q += 1
+            check(bad_q == 0, 'non-unit quaternions in %s (%d)' % (name, bad_q))
+            check(max_pelvis < 0.2, 'pelvis delta out of range in %s' % name)
+        check(by_name.get('Bespoke_Victory_Loop', {}).get('loop') is True, 'victory clip should loop')
+        check(by_name.get('Bespoke_Bow', {}).get('loop') is False, 'bow clip should be one-shot')
+
+    # ---- Voice ----
+    check(os.path.isfile(VOICE_MANIFEST), 'voice manifest missing')
+    check(os.path.isfile(VOICE_SCRIPT), 'voice script missing')
+    if os.path.isfile(VOICE_MANIFEST):
+        vm = json.load(open(VOICE_MANIFEST, encoding='utf-8'))
+        by_id = {l['id']: l for l in vm.get('lines', [])}
+        for vid in EXPECTED_VOICE:
+            check(vid in by_id, 'voice line missing from manifest: %s' % vid)
+            info = by_id.get(vid, {})
+            wav = os.path.join(ROOT, info.get('file', ''))
+            check(os.path.isfile(wav), 'voice WAV missing: %s' % vid)
+            if os.path.isfile(wav):
+                with wave.open(wav, 'rb') as wf:
+                    ok_fmt = (wf.getnchannels() == 1 and wf.getsampwidth() == 2 and wf.getframerate() == 22050)
+                    n = wf.getnframes()
+                    raw = wf.readframes(n)
+                check(ok_fmt, 'voice WAV format wrong (22.05k mono 16-bit): %s' % vid)
+                pcm = array.array('h')
+                pcm.frombytes(raw)
+                peak = max(abs(v) for v in pcm) / 32768.0 if pcm else 0.0
+                secs = n / 22050.0
+                check(secs >= 0.8, 'voice WAV too short (%.2fs): %s' % (secs, vid))
+                check(peak >= 0.45, 'voice WAV too quiet (peak %.2f): %s' % (peak, vid))
+
+    # ---- Runtime wiring ----
+    build_src = open(BUILD_UNREAL, encoding='utf-8').read() if os.path.isfile(BUILD_UNREAL) else ''
+    check('ensure_bespoke_art' in build_src and 'ensure_voice_audio' in build_src,
+          'build_unreal.py missing bespoke art/voice importers')
+    check('spawn_flagship_district' in build_src and 'hero_ramen_stall' in build_src,
+          'build_unreal.py missing flagship bespoke spawning')
+    pose_src = open(POSE_CPP, encoding='utf-8').read() if os.path.isfile(POSE_CPP) else ''
+    check('demon_bespoke_anims.bin' in pose_src and 'MergeAnimLibraryFile' in pose_src,
+          'DemonProceduralPose.cpp does not merge the bespoke animation library')
+    gm_src = open(GAME_MODE, encoding='utf-8').read() if os.path.isfile(GAME_MODE) else ''
+    gm_h = open(GAME_MODE_H, encoding='utf-8').read() if os.path.isfile(GAME_MODE_H) else ''
+    npc_src = open(NPC_CPP, encoding='utf-8').read() if os.path.isfile(NPC_CPP) else ''
+    char_src = open(CHAR_CPP, encoding='utf-8').read() if os.path.isfile(CHAR_CPP) else ''
+    for vid in EXPECTED_VOICE:
+        referenced = vid in gm_src or (vid.startswith('VO_Police_Wanted') and 'VO_Police_Wanted%d' in gm_src)
+        check(referenced, 'voice line not referenced by game mode: %s' % vid)
+    check('PlayMissionDispatchVoice' in gm_src and 'PlayMissionDispatchVoice' in gm_h,
+          'mission dispatch voice helper missing')
+    for clip in ('Bespoke_Shopkeeper_Loop', 'Bespoke_Dance_Loop'):
+        check(clip in gm_src, 'game mode does not spawn bespoke idle: %s' % clip)
+    check('Bespoke_Boss_Loop' in npc_src and 'SetBespokeIdle' in npc_src,
+          'NPC does not use bespoke boss/shopkeeper clips')
+    check('PlayBespokePose' in char_src and 'Bespoke_Victory_Loop' in gm_src,
+          'player victory bespoke pose not wired')
+
+    for f in failures:
+        print('PIPELINE VERIFY FAIL: %s' % f)
+    if failures:
+        print('PIPELINE VERIFY: FAIL checks=%d failures=%d' % (checks, len(failures)))
+        return 1
+    print('PIPELINE VERIFY: PASS checks=%d art=%d anim_clips=%d voice_lines=%d'
+          % (checks, len(EXPECTED_ART), len(EXPECTED_CLIPS), len(EXPECTED_VOICE)))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

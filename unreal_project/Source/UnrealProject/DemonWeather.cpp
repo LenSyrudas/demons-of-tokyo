@@ -301,6 +301,13 @@ void ADemonWeather::Tick(float DeltaSeconds)
     {
         DayPhase -= 1.0f;
     }
+    // Dev/photo hook: DEMON_PHOTO_PHASE=0.75 pins the time of day (0 golden,
+    // 0.25 night, 0.5 dawn, 0.75 noon).
+    const FString PhotoPhase = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_PHOTO_PHASE"));
+    if (!PhotoPhase.IsEmpty())
+    {
+        DayPhase = FMath::Clamp(FCString::Atof(*PhotoPhase), 0.0f, 0.999f);
+    }
     if (LightningFlash <= 0.0f && FMath::Abs(DayPhase - LastLightPhase) > 0.002f)
     {
         LastLightPhase = DayPhase;

@@ -76,6 +76,9 @@ public:
     /** Apply incoming damage (armor absorbs 60%); respawns at 0 health. */
     void TakeHit(float Damage);
 
+    /** Play a bespoke one-shot pose clip on the real avatar (e.g. mission-pass victory). */
+    void PlayBespokePose(const FString& ClipName, float Duration);
+
     /** Drive-by combat: fire the current weapon from a vehicle window with
      *  soft auto-aim toward the nearest hostile in the camera cone. */
     bool TryVehicleShoot(const FVector& MuzzleLocation, const FVector& AimDirection, AActor* IgnoreActor);

@@ -201,6 +201,16 @@ void ADemonNPC::InitFromMarker(int32 InChapterId, const FString& InArchetype, co
     SetupSkeletalMesh();
 }
 
+void ADemonNPC::SetBespokeIdle(const FString& ClipName)
+{
+    if (bUsingReal && !ClipName.IsEmpty())
+    {
+        RealPose.SetIdleClip(ClipName);
+        RealPose.StopOneShot();
+        UE_LOG(LogTemp, Display, TEXT("DEMON ANIM: npc bespoke idle=%s arch=%s"), *ClipName, *Archetype);
+    }
+}
+
 void ADemonNPC::SetupSkeletalMesh()
 {
     // Real Rocketbox GLB avatar per archetype (procedural Bip01 pose). Falls
@@ -226,7 +236,11 @@ void ADemonNPC::SetupSkeletalMesh()
         {
             RealPose.Reset();
             const TCHAR* IdleChoice = TEXT("Idle_Loop");
-            if (Archetype == TEXT("yakuza") || Archetype == TEXT("boss") || Archetype == TEXT("final_boss"))
+            if (Archetype == TEXT("boss") || Archetype == TEXT("final_boss"))
+            {
+                IdleChoice = TEXT("Bespoke_Boss_Loop");
+            }
+            else if (Archetype == TEXT("yakuza"))
             {
                 IdleChoice = TEXT("Idle_FoldArms_Loop");
             }

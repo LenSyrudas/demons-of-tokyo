@@ -77,6 +77,79 @@ namespace
         }
     };
 
+    /** Merge an extra DRNA v1 clip file (e.g. the bespoke pipeline output)
+     *  into the global library.  Clips with the same name replace earlier ones;
+     *  a missing file is non-fatal. */
+    void MergeAnimLibraryFile(FDemonAnimLibrary& Lib, const FString& Path)
+    {
+        TArray<uint8> Raw;
+        if (!FFileHelper::LoadFileToArray(Raw, *Path))
+        {
+            UE_LOG(LogTemp, Display, TEXT("DEMON ANIM: no optional clip library at %s"), *Path);
+            return;
+        }
+        FBinReader R{Raw.GetData(), Raw.Num(), 0};
+        if (!(R.U8() == 'D' && R.U8() == 'R' && R.U8() == 'N' && R.U8() == 'A'))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("DEMON ANIM: bad magic in %s"), *Path);
+            return;
+        }
+        const uint32 Version = R.U32();
+        const float FileFps = static_cast<float>(R.U32());
+        const uint32 ClipCount = R.U32();
+        if (Version != 1 || FileFps <= 0.0f)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("DEMON ANIM: unsupported version %u in %s"), Version, *Path);
+            return;
+        }
+        if (Lib.Fps <= 0.0f)
+        {
+            Lib.Fps = FileFps;
+        }
+        int32 Added = 0;
+        for (uint32 c = 0; c < ClipCount; ++c)
+        {
+            FDemonAnimClip Clip;
+            Clip.Name = R.Str();
+            Clip.Frames = static_cast<int32>(R.U32());
+            Clip.bLoop = R.U8() != 0;
+            Clip.BoneCount = static_cast<int32>(R.U32());
+            if (Clip.Frames <= 0 || Clip.BoneCount <= 0 || Clip.Frames > 100000 || Clip.BoneCount > 512)
+            {
+                break;
+            }
+            Clip.BoneNames.Reserve(Clip.BoneCount);
+            for (int32 b = 0; b < Clip.BoneCount; ++b)
+            {
+                Clip.BoneNames.Add(FName(*R.Str()));
+            }
+            Clip.BoneDeltas.SetNumUninitialized(Clip.Frames * Clip.BoneCount);
+            Clip.PelvisDeltas.SetNumUninitialized(Clip.Frames);
+            for (int32 f = 0; f < Clip.Frames; ++f)
+            {
+                const float PX = R.F32();
+                const float PY = R.F32();
+                const float PZ = R.F32();
+                Clip.PelvisDeltas[f] = FVector(PX, PY, PZ);
+                const int32 Base = f * Clip.BoneCount;
+                for (int32 b = 0; b < Clip.BoneCount; ++b)
+                {
+                    const float QX = R.F32();
+                    const float QY = R.F32();
+                    const float QZ = R.F32();
+                    const float QW = R.F32();
+                    Clip.BoneDeltas[Base + b] = FQuat(QX, QY, QZ, QW);
+                }
+            }
+            Lib.TotalFrames += Clip.Frames;
+            const FString Key = Clip.Name;
+            Lib.Clips.Add(Key, MoveTemp(Clip));
+            ++Added;
+        }
+        UE_LOG(LogTemp, Display, TEXT("DEMON ANIM: merged %d bespoke clips from %s (fps=%.0f)"),
+               Added, *Path, FileFps);
+    }
+
     FDemonAnimLibrary& LoadAnimLibrary()
     {
         if (GAnimLibrary.bLoaded)
@@ -145,6 +218,11 @@ namespace
         }
         UE_LOG(LogTemp, Display, TEXT("DEMON ANIM: loaded %d real mocap clips (%d frames, %.0f fps) from %s"),
                GAnimLibrary.Clips.Num(), GAnimLibrary.TotalFrames, GAnimLibrary.Fps, *Path);
+        // Merge the bespoke pipeline clips (Bespoke_Victory_Loop, Bespoke_Dance_Loop,
+        // Bespoke_Bow, Bespoke_Shopkeeper_Loop, Bespoke_Boss_Loop).
+        MergeAnimLibraryFile(GAnimLibrary, FPaths::ProjectContentDir() / TEXT("Anim/demon_bespoke_anims.bin"));
+        UE_LOG(LogTemp, Display, TEXT("DEMON ANIM: %d total clips after bespoke merge (%d frames)"),
+               GAnimLibrary.Clips.Num(), GAnimLibrary.TotalFrames);
         return GAnimLibrary;
     }
 }

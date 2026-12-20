@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "generated_by": "pipeline/art/blender_bespoke_assets.py",
+  "blender_version": "5.1.0",
+  "assets": {
+    "hero_pagoda": {
+      "file": "pipeline/art/export/hero_pagoda.fbx",
+      "object": "Hero_Pagoda",
+      "vertex_count": 5110,
+      "triangle_count": 8588,
+      "materials": [
+        "m_concrete_stone",
+        "m_wood",
+        "m_accentred",
+        "m_roof",
+        "m_lamp",
+        "m_accentyellow",
+        "m_metal"
+      ],
+      "bounds_m": {
+        "min": [
+          -7.46,
+          -7.46,
+          0.0
+        ],
+        "max": [
+          7.46,
+          7.46,
+          21.98
+        ]
+      }
+    },
+    "hero_ramen_stall": {
+      "file": "pipeline/art/export/hero_ramen_stall.fbx",
+      "object": "Hero_RamenStall",
+      "vertex_count": 1768,
+      "triangle_count": 2984,
+      "materials": [
+        "m_wood",
+        "m_concrete_dark",
+        "m_roof",
+        "m_neon_green",
+        "m_metal",
+        "m_neon_amber",
+        "m_neon_cyan",
+        "m_accentred",
+        "m_neon_board",
+        "m_neon_pink",
+        "m_concrete_stone",
+        "m_bodywhite",
+        "m_accentyellow",
+        "m_clothc",
+        "m_lamp"
+      ],
+      "bounds_m": {
+        "min": [
+          -2.72,
+          -2.13,
+          0.0
+        ],
+        "max": [
+          2.72,
+          1.7,
+          3.8
+        ]
+      }
+    },
+    "hero_vending": {
+      "file": "pipeline/art/export/hero_vending.fbx",
+      "object": "Hero_Vending",
+      "vertex_count": 396,
+      "triangle_count": 600,
+      "materials": [
+        "m_metal",
+        "m_bodywhite",
+        "m_accentred",
+        "m_neon_cyan",
+        "m_neon_board",
+        "m_neon_amber",
+        "m_neon_pink",
+        "m_neon_green",
+        "m_lamp"
+      ],
+      "bounds_m": {
+        "min": [
+          -0.59,
+          -0.5,
+          0.0
+        ],
+        "max": [
+          0.59,
+          0.43,
+          2.24
+        ]
+      }
+    }
+  }
+}

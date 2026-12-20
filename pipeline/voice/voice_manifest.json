@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "provider": "windows-sapi",
+  "sample_rate": 22050,
+  "script": "pipeline/voice/voice_lines.json",
+  "lines": [
+    {
+      "id": "VO_Dispatch_Start",
+      "speaker": "dispatch",
+      "category": "dispatch",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "text": "Dispatch to operative. New contract incoming. Check your tracker.",
+      "subtitle": "[DISPATCH] New contract incoming.",
+      "seconds": 4.785,
+      "file": "audio/voice/VO_Dispatch_Start.wav"
+    },
+    {
+      "id": "VO_Dispatch_Combat",
+      "speaker": "dispatch",
+      "category": "dispatch",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "text": "Dispatch to operative. Contract is hot. Weapons free.",
+      "subtitle": "[DISPATCH] Contract is hot. Weapons free.",
+      "seconds": 4.301,
+      "file": "audio/voice/VO_Dispatch_Combat.wav"
+    },
+    {
+      "id": "VO_Dispatch_Drive",
+      "speaker": "dispatch",
+      "category": "dispatch",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "text": "Dispatch to driver. Wheels up. Keep the package moving.",
+      "subtitle": "[DISPATCH] Wheels up. Keep the package moving.",
+      "seconds": 4.171,
+      "file": "audio/voice/VO_Dispatch_Drive.wav"
+    },
+    {
+      "id": "VO_Dispatch_Tech",
+      "speaker": "dispatch",
+      "category": "dispatch",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "text": "Dispatch to operative. We need that data. Hit the terminal and stay mobile.",
+      "subtitle": "[DISPATCH] Hit the terminal and stay mobile.",
+      "seconds": 4.856,
+      "file": "audio/voice/VO_Dispatch_Tech.wav"
+    },
+    {
+      "id": "VO_Dispatch_Pass",
+      "speaker": "dispatch",
+      "category": "dispatch",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "text": "Contract confirmed. Payment wired. Outstanding work.",
+      "subtitle": "[DISPATCH] Contract confirmed. Payment wired.",
+      "seconds": 4.283,
+      "file": "audio/voice/VO_Dispatch_Pass.wav"
+    },
+    {
+      "id": "VO_Fixer_Start",
+      "speaker": "fixer",
+      "category": "clean",
+      "voice": "Microsoft David Desktop",
+      "rate": 0,
+      "text": "Fixer here. I've got work. Don't make me regret it.",
+      "subtitle": "[FIXER] I've got work. Don't make me regret it.",
+      "seconds": 4.411,
+      "file": "audio/voice/VO_Fixer_Start.wav"
+    },
+    {
+      "id": "VO_Fixer_Pass",
+      "speaker": "fixer",
+      "category": "clean",
+      "voice": "Microsoft David Desktop",
+      "rate": 0,
+      "text": "Clean work. Your cut just landed.",
+      "subtitle": "[FIXER] Clean work. Your cut just landed.",
+      "seconds": 2.765,
+      "file": "audio/voice/VO_Fixer_Pass.wav"
+    },
+    {
+      "id": "VO_Police_Wanted1",
+      "speaker": "police",
+      "category": "police",
+      "voice": "Microsoft David Desktop",
+      "rate": 2,
+      "text": "All units. Suspect on the move. Keep it quiet.",
+      "subtitle": "[POLICE] WANTED LEVEL 1 - UNITS DISPATCHED",
+      "seconds": 3.44,
+      "file": "audio/voice/VO_Police_Wanted1.wav"
+    },
+    {
+      "id": "VO_Police_Wanted2",
+      "speaker": "police",
+      "category": "police",
+      "voice": "Microsoft David Desktop",
+      "rate": 2,
+      "text": "Suspect escalating. Additional units responding.",
+      "subtitle": "[POLICE] WANTED LEVEL 2 - UNITS DISPATCHED",
+      "seconds": 2.867,
+      "file": "audio/voice/VO_Police_Wanted2.wav"
+    },
+    {
+      "id": "VO_Police_Wanted3",
+      "speaker": "police",
+      "category": "police",
+      "voice": "Microsoft David Desktop",
+      "rate": 2,
+      "text": "Suspect is armed and dangerous. All units engage.",
+      "subtitle": "[POLICE] WANTED LEVEL 3 - UNITS DISPATCHED",
+      "seconds": 3.042,
+      "file": "audio/voice/VO_Police_Wanted3.wav"
+    },
+    {
+      "id": "VO_Police_Wanted4",
+      "speaker": "police",
+      "category": "police",
+      "voice": "Microsoft David Desktop",
+      "rate": 2,
+      "text": "Suspect is highly dangerous. Road units, close the net.",
+      "subtitle": "[POLICE] WANTED LEVEL 4 - UNITS DISPATCHED",
+      "seconds": 3.522,
+      "file": "audio/voice/VO_Police_Wanted4.wav"
+    },
+    {
+      "id": "VO_Police_Wanted5",
+      "speaker": "police",
+      "category": "police",
+      "voice": "Microsoft David Desktop",
+      "rate": 2,
+      "text": "Maximum response. Every unit, take the suspect down.",
+      "subtitle": "[POLICE] WANTED LEVEL 5 - UNITS DISPATCHED",
+      "seconds": 3.574,
+      "file": "audio/voice/VO_Police_Wanted5.wav"
+    },
+    {
+      "id": "VO_Police_Lost",
+      "speaker": "police",
+      "category": "police",
+      "voice": "Microsoft David Desktop",
+      "rate": 2,
+      "text": "Suspect lost. Units stand down.",
+      "subtitle": "[POLICE] SUSPECT LOST - UNITS STAND DOWN",
+      "seconds": 2.36,
+      "file": "audio/voice/VO_Police_Lost.wav"
+    },
+    {
+      "id": "VO_Radio_Station0",
+      "speaker": "radio0",
+      "category": "radio",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 0,
+      "text": "You're listening to Neon Rain FM. City pop for the midnight drive.",
+      "subtitle": "[RADIO] NEON RAIN FM - CITY POP",
+      "seconds": 3.638,
+      "file": "audio/voice/VO_Radio_Station0.wav"
+    },
+    {
+      "id": "VO_Radio_Station1",
+      "speaker": "radio1",
+      "category": "radio",
+      "voice": "Microsoft David Desktop",
+      "rate": 1,
+      "text": "Kitsune Wave, ninety eight point seven. Synthwave, all night long.",
+      "subtitle": "[RADIO] KITSUNE WAVE 98.7 - SYNTHWAVE",
+      "seconds": 4.835,
+      "file": "audio/voice/VO_Radio_Station1.wav"
+    }
+  ]
+}

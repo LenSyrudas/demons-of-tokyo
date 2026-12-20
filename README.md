@@ -21,11 +21,12 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **City-wide realism & gameplay feel (v1.7.0)** — removed the baked low-poly ellipsoid trees from the Blender city meshes; planted 96 real far-LOD Poly Haven trees plus 144 real street props (benches, bins, lamps, mailboxes) around all 8 district plazas; added 655 rooftop AC/vent boxes and antenna masts across the skyline; weapon recoil and bullet impact sparks on firing. Rain splashes, umbrellas and tyre spray make the weather reactive across the whole city.
 - **Flagship Neo-Kyoto, day/night, cinematic cards & adaptive score (v1.8.0)** — 5-tier pagoda landmark, open-front enterable night-market shop with solid walls/counter, 4 food stalls with lanterns/awnings and a holographic billboard tower around the spawn promenade; 10-minute day/night cycle (golden hour → night → dawn → day) driving sun pitch/colour, skylight, fog and the sky-dome MID tint; cinematic letterbox mission briefing cards with dispatch subtitles; 26 ambient pedestrians in Neo-Kyoto; and an adaptive `SW_Combat` music layer that fades in during wanted/combat/boss fights.
 - **District interiors, radio variety, police dispatch & side-job cards (v1.9.0)** — one enterable open-front shop interior in every district plaza (solid walls/counter, shelves, neon sign, warm light); second radio station `SW_Radio2` alternating between cars; side-job start/complete briefing cards and `[FIXER]` subtitles; `[POLICE]` dispatch subtitles and escalated wanted response (4 units at wanted 3, 5 at wanted 4+); subtle NPC height variation.
-- **Performance pass** — district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.9.0 measures ~149 fps (zone 1) and ~221 fps (zone 5) at 1600×900 on the reference machine (v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
+- **Bespoke art / animation / voice pipeline (v1.10.0)** - new `pipeline/` toolchain with one-command runner and 178-check verifier: a Blender 5.1 procedural hero-art author (`hero_pagoda` 8.6k tris with curved upturned roofs and lanterns, `hero_ramen_stall` with counter/noren/pots/menu board, `hero_vending` with lit products) imported into `/Game/Bespoke` and spawned in Neo-Kyoto; an analytic 80-bone additive animation compiler producing `Bespoke_Victory_Loop`, `Bespoke_Dance_Loop`, `Bespoke_Bow`, `Bespoke_Shopkeeper_Loop` and `Bespoke_Boss_Loop` in `demon_bespoke_anims.bin` (merged at runtime to 31 clips), used by a street dancer, a shopkeeper, bosses and the player's mission-pass victory pose; and an offline Windows SAPI voice-over pipeline with category DSP, 15 `VO_*` lines imported as SoundWaves and played with subtitles for mission-type dispatch briefings, mission pass, fixer start/pass, police wanted 1-5/lost and both radio station idents. See [pipeline/README.md](pipeline/README.md).
+- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.10.0 measures ~149 fps (zone 1) and ~223 fps (zone 5) at 1600×900 on the reference machine (v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.9.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.9.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.10.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.10.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -84,6 +85,15 @@ Compile the C++ module:
   -WaitMutex -NoHotReload
 ```
 
+Regenerate the bespoke art, animation and voice assets (optional; outputs are committed):
+
+```bash
+python pipeline/run_pipeline.py            # art (Blender 5.1) -> anim -> voice -> verify
+python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=178 ...
+```
+
+See [pipeline/README.md](pipeline/README.md) for the stage details, asset catalogue and how to add hero meshes, clips and voice lines.
+
 Rebuild the level (`MainMap`) with the seven engine entrypoints only — in particular `build_unreal.py`:
 
 ```bash
@@ -102,7 +112,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.9.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.10.0.zip` for distribution.
 
 ## Verification
 

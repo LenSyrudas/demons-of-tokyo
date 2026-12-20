@@ -28,6 +28,10 @@ public:
     /** Copy the imported mesh from the NPC_ marker onto this actor. */
     void SetBodyMesh(UStaticMesh* Mesh);
 
+    /** Override the real-avatar idle clip with a bespoke pipeline clip
+     *  (e.g. Bespoke_Shopkeeper_Loop / Bespoke_Dance_Loop). */
+    void SetBespokeIdle(const FString& ClipName);
+
     /** Player attack: damages the NPC; kills notify the game mode. */
     void TakeHit(float Damage);
 

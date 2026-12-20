@@ -52,6 +52,8 @@ public:
      *  soft auto-aim. Used by the player input path and the headless test. */
     bool FireDriveBy();
     bool IsDriveAiming() const { return bDriveAiming; }
+    /** Which radio station this car plays (0 = Neon Rain FM, 1 = Kitsune Wave). */
+    int32 GetRadioStationIndex() const { return (GetUniqueID() & 1) ? 1 : 0; }
 
     UPROPERTY(VisibleAnywhere, Category = "Demons")
     TObjectPtr<UStaticMeshComponent> Body;

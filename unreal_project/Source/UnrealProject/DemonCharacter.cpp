@@ -295,6 +295,15 @@ void ADemonCharacter::SetupRealAvatar(USkeletalMesh* InMesh)
            *InMesh->GetName(), bAttached ? 1 : 0, *MatNames);
 }
 
+void ADemonCharacter::PlayBespokePose(const FString& ClipName, float Duration)
+{
+    if (bRealAvatar && !ClipName.IsEmpty() && Duration > 0.0f)
+    {
+        RealPose.PlayOneShot(ClipName, Duration);
+        UE_LOG(LogTemp, Display, TEXT("DEMON ANIM: player bespoke pose=%s dur=%.2f"), *ClipName, Duration);
+    }
+}
+
 void ADemonCharacter::UpdateRealAvatarPose(float Dt)
 {
     if (!RealMesh || !bRealAvatar)

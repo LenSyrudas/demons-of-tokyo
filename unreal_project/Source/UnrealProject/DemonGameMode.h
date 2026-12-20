@@ -73,6 +73,8 @@ protected:
     bool bHasActiveMission = false;
     int32 KillsThisTick = 0;
     int32 LastWantedAnnounced = 0;
+    int32 LastRadioStation = -1;
+    float RadioCaptionTimer = 0.0f;
     float WantedDecayTimer = 0.0f;
     TArray<FPendingRespawn> PendingRespawns;
     UPROPERTY()
@@ -206,6 +208,8 @@ protected:
     void UpdateSideJob(class APawn* Player, class APlayerController* PC, float Dt);
     void CompleteSideJob(class APlayerController* PC);
     void FailSideJob(const TCHAR* Reason);
+    /** Play the mission-type-appropriate recorded dispatch briefing line. */
+    void PlayMissionDispatchVoice(const FString& MissionType);
     void CleanupSideJobNpcs();
     FVector2D SideJobClamp(const FVector2D& P) const;
     class ADemonNPC* SpawnSideJobNpc(int32 Chapter, const FString& Arch, const FVector2D& Pos);

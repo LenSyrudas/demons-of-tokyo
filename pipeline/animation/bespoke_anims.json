@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "fps": 30,
+  "source": "unreal_project/Content/Anim/demon_real_anims.bin",
+  "clips": [
+    {
+      "name": "Bespoke_Victory_Loop",
+      "loop": true,
+      "frames": 75,
+      "seconds": 2.5,
+      "base_clip": "Idle_Loop",
+      "description": "Victory celebration: arms overhead pumping twice with a chest lift and bounce."
+    },
+    {
+      "name": "Bespoke_Dance_Loop",
+      "loop": true,
+      "frames": 150,
+      "seconds": 5.0,
+      "base_clip": "Idle_Loop",
+      "description": "Night-market club two-step: hip sway, torso twist, alternating arm pumps."
+    },
+    {
+      "name": "Bespoke_Bow",
+      "loop": false,
+      "frames": 75,
+      "seconds": 2.5,
+      "base_clip": "Idle_Loop",
+      "description": "Respectful bow: spine bends forward, holds, then returns to idle."
+    },
+    {
+      "name": "Bespoke_Shopkeeper_Loop",
+      "loop": true,
+      "frames": 176,
+      "seconds": 5.867,
+      "base_clip": "Idle_Talking_Loop",
+      "description": "Shopkeeper idle: talks, raises and waves right hand, bows once per loop."
+    },
+    {
+      "name": "Bespoke_Boss_Loop",
+      "loop": true,
+      "frames": 150,
+      "seconds": 5.0,
+      "base_clip": "Idle_FoldArms_Loop",
+      "description": "Boss folded-arms idle: slow torso scan, heavy head nod, shoulder roll."
+    }
+  ]
+}
