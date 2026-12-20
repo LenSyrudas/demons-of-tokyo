@@ -32,6 +32,11 @@ public:
      *  (e.g. Bespoke_Shopkeeper_Loop / Bespoke_Dance_Loop). */
     void SetBespokeIdle(const FString& ClipName);
 
+    /** Nightlife-only pedestrian: hidden + non-ticking outside district hours. */
+    void SetNightlifeActive(bool bActive);
+    bool IsNightlife() const { return bNightlife; }
+    bool IsNightlifeActive() const { return bNightlifeActive; }
+
     /** Player attack: damages the NPC; kills notify the game mode. */
     void TakeHit(float Damage);
 
@@ -93,6 +98,8 @@ private:
 
     bool bUsingSkeletal = false;
     bool bUsingReal = false;
+    bool bNightlife = false;
+    bool bNightlifeActive = false;
     float DeathTimer = 0.0f;
     FRealAvatarPose RealPose;
 

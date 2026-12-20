@@ -377,6 +377,24 @@ void ADemonNPC::UpdateSkeletalAnim(const FVector2D& PrevPos, const FVector2D& Ne
     }
 }
 
+void ADemonNPC::SetNightlifeActive(bool bActive)
+{
+    bNightlife = true;
+    if (bDead)
+    {
+        bNightlifeActive = false;
+        return;
+    }
+    if (bNightlifeActive == bActive && IsActorTickEnabled() == bActive && IsHidden() == !bActive)
+    {
+        return;
+    }
+    bNightlifeActive = bActive;
+    SetActorHiddenInGame(!bActive);
+    SetActorTickEnabled(bActive);
+    SetActorEnableCollision(bActive);
+}
+
 void ADemonNPC::TakeHit(float Damage)
 {
     if (bDead)

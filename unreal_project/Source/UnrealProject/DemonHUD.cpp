@@ -182,12 +182,17 @@ void ADemonHUD::DrawHUD()
                                                 GS->ActiveMarkerWorld) / 100.0f;
         ObjLine += FString::Printf(TEXT("   [%.0f m]"), DistM);
     }
-    Text(36.0f, 82.0f, ObjLine, FLinearColor(0.98f, 0.92f, 0.55f, 1.0f));
+    if (!GS->ScheduleText.IsEmpty())
+    {
+        Text(36.0f, 78.0f, GS->ScheduleText,
+             GS->bNightlifeOpen ? FLinearColor(1.0f, 0.42f, 0.92f, 1.0f) : FLinearColor(0.62f, 0.70f, 0.84f, 0.9f));
+    }
+    Text(36.0f, 106.0f, ObjLine, FLinearColor(0.98f, 0.92f, 0.55f, 1.0f));
     if (!GS->SideJobText.IsEmpty())
     {
-        Text(36.0f, 110.0f, GS->SideJobText, FLinearColor(1.0f, 0.62f, 0.16f, 1.0f));
+        Text(36.0f, 134.0f, GS->SideJobText, FLinearColor(1.0f, 0.62f, 0.16f, 1.0f));
     }
-    float NextHudY = 138.0f;
+    float NextHudY = 162.0f;
     if (!GS->StreetEventText.IsEmpty())
     {
         Text(36.0f, NextHudY, GS->StreetEventText, FLinearColor(1.0f, 0.36f, 0.88f, 1.0f));
@@ -784,7 +789,7 @@ void ADemonHUD::DrawHUD()
         else if (Screen == DemonMenu::Title)
         {
             Title = TEXT("DEMONS OF TOKYO");
-            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.26.0"), GS->ActiveSaveSlot);
+            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.27.0"), GS->ActiveSaveSlot);
         }
         else if (Screen == DemonMenu::SaveSlots)
         {

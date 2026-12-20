@@ -164,7 +164,7 @@ keep the same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **438** assertions across:
+`pipeline/verify_pipeline.py` currently checks **441** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
   real-world bounds (all six hero assets);
@@ -177,7 +177,7 @@ keep the same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=438 art=14 anim_clips=6 voice_lines=28
+PIPELINE VERIFY: PASS checks=441 art=14 anim_clips=6 voice_lines=28
 ```
 
 The Unreal rebuild log should contain:

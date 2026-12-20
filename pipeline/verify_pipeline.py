@@ -265,6 +265,9 @@ def main():
           'AI street race rival missing')
     check('TrafficSpeedCap' in car_src and 'TrafficScheduleTimer' in gm_src and 'GetDayPhase' in gm_src,
           'time-of-day traffic schedule missing')
+    check('DemonDistrictSchedule' in types_src and 'DemonDistrictSchedule::TrafficCapFor' in gm_src
+          and 'NightlifeOpen' in gm_src and 'NightlifeNpcs' in gm_src and 'ScheduleText' in gs_h_src,
+          'district schedules/nightlife missing')
     check('StartMissionReplay' in gm_src and 'DemonMenu::Missions' in gm_src and 'MissionBestSeconds' in gm_src
           and 'bReplayingMission' in gm_src,
           'mission replay runtime missing')
@@ -274,6 +277,7 @@ def main():
           and 'bPhotoMode' in gs_h_src and 'PHOTO MODE' in hud_src,
           'photo mode runtime missing')
     check('DemonMenu::Properties' in hud_src and 'PROPS %d/%d' in hud_src, 'properties screen missing from HUD')
+    check('ScheduleText' in hud_src and 'bNightlifeOpen' in hud_src, 'district schedule HUD line missing')
     npc_src = open(NPC_CPP, encoding='utf-8').read() if os.path.isfile(NPC_CPP) else ''
     char_src = open(CHAR_CPP, encoding='utf-8').read() if os.path.isfile(CHAR_CPP) else ''
     check('ThrowGrenade' in types_src and 'TryThrowGrenade' in char_src and 'ADemonGrenade' in char_src
@@ -307,6 +311,8 @@ def main():
         check(clip in gm_src, 'game mode does not spawn bespoke idle: %s' % clip)
     check('Bespoke_Boss_Loop' in npc_src and 'SetBespokeIdle' in npc_src,
           'NPC does not use bespoke boss/shopkeeper clips')
+    check('SetNightlifeActive' in npc_src and 'NightlifeOpen' in gm_src and 'NightlifeNpcs' in gm_src,
+          'nightlife pedestrians not wired')
     check('PlayBespokePose' in char_src and 'Bespoke_Victory_Loop' in gm_src,
           'player victory bespoke pose not wired')
 

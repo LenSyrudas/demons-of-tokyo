@@ -292,6 +292,16 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("request car costs $250 normally"), DemonShop::PriceForItem(DemonShop::RequestCar, PerkCamp), 250);
         PerkCamp.OwnedProperties = {1};
         TestEqual(TEXT("dockside garage makes car delivery free"), DemonShop::PriceForItem(DemonShop::RequestCar, PerkCamp), 0);
+        // District schedules + nightlife windows.
+        TestEqual(TEXT("eight district schedules"), DemonDistrictSchedule::Count, 8);
+        TestTrue(TEXT("neo-kyoto night market"), FString(DemonDistrictSchedule::Def(1).NightlifeName) == TEXT("NIGHT MARKET"));
+        TestTrue(TEXT("nightlife open at night"), DemonDistrictSchedule::NightlifeOpen(1, 0.25f));
+        TestTrue(TEXT("nightlife closed at noon"), !DemonDistrictSchedule::NightlifeOpen(1, 0.75f));
+        TestTrue(TEXT("cyber synthwave hours"), DemonDistrictSchedule::NightlifeOpen(7, 0.30f) && !DemonDistrictSchedule::NightlifeOpen(7, 0.15f));
+        TestTrue(TEXT("per-district night traffic"), FMath::IsNearlyEqual(DemonDistrictSchedule::TrafficCapFor(1, 0.25f), 1000.0f, 0.01f) && FMath::IsNearlyEqual(DemonDistrictSchedule::TrafficCapFor(6, 0.25f), 850.0f, 0.01f));
+        TestTrue(TEXT("per-district rush traffic"), FMath::IsNearlyEqual(DemonDistrictSchedule::TrafficCapFor(3, 0.05f), 1350.0f, 0.01f));
+        TestTrue(TEXT("per-district day traffic"), FMath::IsNearlyEqual(DemonDistrictSchedule::TrafficCapFor(1, 0.75f), 1150.0f, 0.01f));
+        TestTrue(TEXT("phase labels"), FString(DemonDistrictSchedule::PhaseLabel(0.25f)) == TEXT("NIGHT") && FString(DemonDistrictSchedule::PhaseLabel(0.50f)) == TEXT("RUSH HOUR") && FString(DemonDistrictSchedule::PhaseLabel(0.75f)) == TEXT("DAY") && FString(DemonDistrictSchedule::PhaseLabel(0.40f)) == TEXT("DAWN"));
         // Slate menu shell routing.
         TestTrue(TEXT("slate renders pause"), SDemonMenuWidget::IsSlateScreen(DemonMenu::Pause));
         TestTrue(TEXT("slate renders title"), SDemonMenuWidget::IsSlateScreen(DemonMenu::Title));

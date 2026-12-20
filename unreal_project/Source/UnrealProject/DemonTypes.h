@@ -896,6 +896,81 @@ namespace DemonStreetEvent
     }
 }
 
+/** District schedules (v1.27.0): time-of-day nightlife windows and
+ *  per-district traffic pace driven by ADemonWeather::GetDayPhase().
+ *  Phase 0.00 golden hour, 0.25 night, 0.50 dawn, 0.75 noon. */
+namespace DemonDistrictSchedule
+{
+    inline constexpr int32 Count = 8;
+
+    struct FDef
+    {
+        const TCHAR* NightlifeName;
+        float OpenPhase;
+        float ClosePhase;
+        float NightTraffic;
+        float RushTraffic;
+        float NormalTraffic;
+    };
+
+    inline const FDef& Def(int32 District)
+    {
+        static const FDef Defs[Count] = {
+            {TEXT("NIGHT MARKET"), 0.18f, 0.34f, 1000.0f, 1300.0f, 1150.0f},
+            {TEXT("IZAKAYA ROW"), 0.20f, 0.36f, 900.0f, 1150.0f, 1000.0f},
+            {TEXT("STREET MEET"), 0.22f, 0.38f, 1150.0f, 1350.0f, 1200.0f},
+            {TEXT("ROOFTOP LOUNGE"), 0.19f, 0.33f, 950.0f, 1250.0f, 1100.0f},
+            {TEXT("DOCK PARTY"), 0.18f, 0.35f, 900.0f, 1100.0f, 1000.0f},
+            {TEXT("ONSEN HOUR"), 0.17f, 0.32f, 850.0f, 1050.0f, 950.0f},
+            {TEXT("SYNTHWAVE CLUB"), 0.21f, 0.39f, 1050.0f, 1300.0f, 1150.0f},
+            {TEXT("LAST CALL"), 0.23f, 0.37f, 1000.0f, 1250.0f, 1100.0f},
+        };
+        return Defs[FMath::Clamp(District - 1, 0, Count - 1)];
+    }
+
+    inline bool IsNightPhase(float Phase)
+    {
+        return Phase >= 0.18f && Phase < 0.36f;
+    }
+
+    inline bool IsRushPhase(float Phase)
+    {
+        return Phase < 0.10f || (Phase >= 0.45f && Phase < 0.55f);
+    }
+
+    inline bool NightlifeOpen(int32 District, float Phase)
+    {
+        const FDef& D = Def(District);
+        if (D.OpenPhase <= D.ClosePhase)
+        {
+            return Phase >= D.OpenPhase && Phase < D.ClosePhase;
+        }
+        return Phase >= D.OpenPhase || Phase < D.ClosePhase;
+    }
+
+    inline float TrafficCapFor(int32 District, float Phase)
+    {
+        const FDef& D = Def(District);
+        if (IsRushPhase(Phase))
+        {
+            return D.RushTraffic;
+        }
+        if (IsNightPhase(Phase))
+        {
+            return D.NightTraffic;
+        }
+        return D.NormalTraffic;
+    }
+
+    inline const TCHAR* PhaseLabel(float Phase)
+    {
+        if (IsNightPhase(Phase)) return TEXT("NIGHT");
+        if (IsRushPhase(Phase)) return TEXT("RUSH HOUR");
+        if (Phase >= 0.36f && Phase < 0.45f) return TEXT("DAWN");
+        return TEXT("DAY");
+    }
+}
+
 /** Passive-income properties sold from the Pause -> PROPERTIES screen. */
 namespace DemonProperty
 {

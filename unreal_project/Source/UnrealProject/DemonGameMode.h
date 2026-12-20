@@ -127,6 +127,12 @@ protected:
     UPROPERTY()
     TObjectPtr<class ADemonCar> SideJobRivalCar;
     float TrafficScheduleTimer = 3.0f;
+    /** Nightlife-only pedestrians (2 per district), toggled by district hours. */
+    UPROPERTY()
+    TArray<TObjectPtr<class ADemonNPC>> NightlifeNpcs;
+    int32 NightlifeActiveCount = -1;
+    int32 LastScheduleDistrict = 0;
+    bool bLastNightlifeOpen = false;
     TArray<FPendingRespawn> PendingRespawns;
     UPROPERTY()
     TObjectPtr<class ADemonCar> FirstCar;

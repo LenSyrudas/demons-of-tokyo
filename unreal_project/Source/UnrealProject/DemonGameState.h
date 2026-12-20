@@ -34,6 +34,10 @@ public:
     FString PhotoNotice;
     float PhotoNoticeUntil = 0.0f;
 
+    /** District schedule HUD line (phase + nightlife open/closed). */
+    FString ScheduleText;
+    bool bNightlifeOpen = false;
+
     /** Runtime overlay for the active repeatable side job. */
     FString SideJobText;
     FVector2D SideJobMarkerWorld = FVector2D(0.0f, 0.0f);

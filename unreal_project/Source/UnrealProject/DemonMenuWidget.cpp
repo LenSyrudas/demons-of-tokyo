@@ -93,7 +93,7 @@ TSharedRef<SWidget> SDemonMenuWidget::BuildContent()
     else if (Screen == DemonMenu::Title)
     {
         Title = TEXT("DEMONS OF TOKYO");
-        Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.26.0"), GS->ActiveSaveSlot);
+        Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.27.0"), GS->ActiveSaveSlot);
         const int32 SlotIdx = FMath::Clamp(GS->ActiveSaveSlot, 1, 3) - 1;
         const bool bHasSave = GS->SaveSlotSummaries[SlotIdx] != TEXT("EMPTY");
         Labels = {TEXT("CONTINUE"), TEXT("NEW GAME"), TEXT("SAVE SLOTS"), TEXT("SETTINGS"), TEXT("CONTROLS"), TEXT("QUIT TO DESKTOP")};

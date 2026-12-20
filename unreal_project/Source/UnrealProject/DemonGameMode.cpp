@@ -677,7 +677,37 @@ void ADemonGameMode::SpawnRuntimeActors()
                 }
             }
         }
+        // District nightlife crowd: two extra pedestrians per district that
+        // only appear while that district's nightlife window is open.
+        int32 NightlifeSpawned = 0;
+        for (int32 Zone = 1; Zone <= 8; ++Zone)
+        {
+            const FVector* ZoneLoc = ZoneCenters.Find(Zone);
+            if (!ZoneLoc)
+            {
+                continue;
+            }
+            for (int32 i = 0; i < 2; ++i)
+            {
+                const float Ang = (Zone * 1.7f) + i * PI;
+                const float R = 3400.0f + i * 1500.0f;
+                const FVector Loc(ZoneLoc->X + FMath::Cos(Ang) * R, ZoneLoc->Y + FMath::Sin(Ang) * R, 2.0f);
+                FActorSpawnParameters Params;
+                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                ADemonNPC* Npc = World->SpawnActor<ADemonNPC>(ADemonNPC::StaticClass(), Loc, FRotator::ZeroRotator, Params);
+                if (Npc)
+                {
+                    Npc->InitFromMarker(Zone, TEXT("civilian"), Loc);
+                    Npc->SetBodyMesh(CivilianMesh);
+                    Npc->SetNightlifeActive(false);
+                    NightlifeNpcs.Add(Npc);
+                    ++NightlifeSpawned;
+                    ++SpawnedNpcs;
+                }
+            }
+        }
         UE_LOG(LogTemp, Display, TEXT("DEMON AMBIENT: peds=%d zones=%d bespoke=2"), AmbientPeds, AmbientZones);
+        UE_LOG(LogTemp, Display, TEXT("DEMON SCHEDULE: nightlife_peds=%d districts=8"), NightlifeSpawned);
     }
 
     // --- Ambient traffic: two cars cruising the central plaza promenade in
@@ -2152,15 +2182,15 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             }
         }
     }
-    // Time-of-day traffic schedule: night = calmer, rush hours = faster.
+    // District schedule: per-district traffic pace + nightlife windows from
+    // the day/night phase (night market, izakaya row, rooftop lounge, ...).
     TrafficScheduleTimer -= DeltaSeconds;
     if (TrafficScheduleTimer <= 0.0f && WeatherActor)
     {
         TrafficScheduleTimer = 5.0f;
         const float Phase = WeatherActor->GetDayPhase();
-        const bool bNight = Phase > 0.18f && Phase < 0.35f;
-        const bool bRush = Phase < 0.10f || (Phase > 0.45f && Phase < 0.55f);
-        const float Cap = bNight ? 950.0f : (bRush ? 1250.0f : 1100.0f);
+        const int32 District = GS ? FMath::Clamp(GS->Campaign.CurrentChapter, 1, 8) : 1;
+        const float Cap = DemonDistrictSchedule::TrafficCapFor(District, Phase);
         int32 Scheduled = 0;
         for (TActorIterator<ADemonCar> It(World); It; ++It)
         {
@@ -2169,6 +2199,45 @@ void ADemonGameMode::Tick(float DeltaSeconds)
                 It->SetTrafficSpeedCap(Cap);
                 ++Scheduled;
             }
+        }
+        int32 ActiveNightlife = 0;
+        for (ADemonNPC* Npc : NightlifeNpcs)
+        {
+            if (!Npc)
+            {
+                continue;
+            }
+            const bool bOpen = DemonDistrictSchedule::NightlifeOpen(Npc->ChapterId, Phase);
+            Npc->SetNightlifeActive(bOpen);
+            if (bOpen)
+            {
+                ++ActiveNightlife;
+            }
+        }
+        const bool bOpenHere = DemonDistrictSchedule::NightlifeOpen(District, Phase);
+        if (GS)
+        {
+            const DemonDistrictSchedule::FDef& SD = DemonDistrictSchedule::Def(District);
+            GS->bNightlifeOpen = bOpenHere;
+            GS->ScheduleText = FString::Printf(TEXT("%s  -  %s %s"),
+                                               DemonDistrictSchedule::PhaseLabel(Phase),
+                                               SD.NightlifeName,
+                                               bOpenHere ? TEXT("OPEN") : TEXT("CLOSED"));
+            if (District != LastScheduleDistrict || bOpenHere != bLastNightlifeOpen)
+            {
+                LastScheduleDistrict = District;
+                bLastNightlifeOpen = bOpenHere;
+                UE_LOG(LogTemp, Display,
+                       TEXT("DEMON SCHEDULE: district=%d phase=%s(%.2f) traffic_cap=%.0f cars=%d nightlife=%s open_npcs=%d/%d"),
+                       District, DemonDistrictSchedule::PhaseLabel(Phase), Phase, Cap, Scheduled,
+                       SD.NightlifeName, ActiveNightlife, NightlifeNpcs.Num());
+            }
+        }
+        if (ActiveNightlife != NightlifeActiveCount)
+        {
+            NightlifeActiveCount = ActiveNightlife;
+            UE_LOG(LogTemp, Display, TEXT("DEMON SCHEDULE: nightlife active=%d/%d phase=%.2f"),
+                   ActiveNightlife, NightlifeNpcs.Num(), Phase);
         }
     }
     UpdatePropertyIncome(PC, DeltaSeconds);
