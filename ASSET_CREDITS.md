@@ -250,9 +250,10 @@ project itself:
   performances layered on the CC0 Quaternius UAL base clips listed above; the
   upstream UAL licence/attribution files remain applicable to the underlying
   base motion.
-- **Voice-over lines** (`pipeline/voice/generate_voice.py` -> 23 `VO_*` lines in
+- **Voice-over lines** (`pipeline/voice/generate_voice.py` -> 26 `VO_*` lines in
   `audio/voice/VO_*.wav`, including v1.11.0 boss dispatch, shop, travel,
-  collectible and radio DJ chatter lines): original script and DSP processing rendered offline
+  collectible and radio DJ chatter lines plus v1.12.0 street-event scanner
+  lines): original script and DSP processing rendered offline
   with the locally installed Windows SAPI desktop voices (Microsoft David
   Desktop / Microsoft Zira Desktop) through `System.Speech`. No third-party
   voice recordings or cloud TTS services are used. See

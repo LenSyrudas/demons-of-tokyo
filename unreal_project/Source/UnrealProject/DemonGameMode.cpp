@@ -16,6 +16,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInterface.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -254,6 +255,10 @@ void ADemonGameMode::BeginPlay()
         TitleTestPhase = 1;     // headless title/save-slot self-test
         TitleTestTimer = 2.5f;
         UE_LOG(LogTemp, Display, TEXT("DEMON TITLE TEST: armed"));
+    }
+    if (FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_STREET_EVENT_NOW")).Len() > 0)
+    {
+        StreetEventCooldown = 0.5f;   // dev hook: trigger a street event quickly
     }
 }
 
@@ -844,6 +849,382 @@ void ADemonGameMode::UpdateCollectibles(APawn* Player, ADemonGameState* GS, floa
     }
 }
 
+void ADemonGameMode::CleanupStreetEventActors()
+{
+    if (StreetEventProp)
+    {
+        StreetEventProp->Destroy();
+        StreetEventProp = nullptr;
+    }
+    if (StreetEventTarget)
+    {
+        if (!StreetEventTarget->bDead)
+        {
+            StreetEventTarget->SetActorHiddenInGame(true);
+            StreetEventTarget->SetActorTickEnabled(false);
+            StreetEventTarget->SetActorEnableCollision(false);
+            StreetEventTarget->bDead = true;
+        }
+        StreetEventTarget = nullptr;
+    }
+}
+
+void ADemonGameMode::TryStartStreetEvent(APlayerController* PC)
+{
+    UWorld* World = GetWorld();
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (!World || !GS || !Pawn || ActiveStreetEvent != DemonStreetEvent::None)
+    {
+        return;
+    }
+    if (ActiveSideJob != DemonSideJob::None)
+    {
+        return;
+    }
+    int32 Type = FMath::RandRange(1, DemonStreetEvent::TypeCount);
+    const FString TypeEnv = FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_STREET_EVENT_TYPE"));
+    if (!TypeEnv.IsEmpty())
+    {
+        Type = FMath::Clamp(FCString::Atoi(*TypeEnv), 1, DemonStreetEvent::TypeCount);
+    }
+    // Pick the nearest unlocked district, with a 30% chance of another district.
+    const FVector PLoc = Pawn->GetActorLocation();
+    const FVector2D P2D(PLoc.X, PLoc.Y);
+    int32 NearestZone = 1;
+    float BestDist = 1.0e12f;
+    TArray<int32> UnlockedZones;
+    for (const auto& Pair : ZoneCenters)
+    {
+        if (Pair.Key > GS->Campaign.UnlockedChapter)
+        {
+            continue;
+        }
+        UnlockedZones.Add(Pair.Key);
+        const float D = FVector2D::Distance(P2D, FVector2D(Pair.Value.X, Pair.Value.Y));
+        if (D < BestDist)
+        {
+            BestDist = D;
+            NearestZone = Pair.Key;
+        }
+    }
+    int32 Zone = NearestZone;
+    if (UnlockedZones.Num() > 1 && FMath::FRand() < 0.30f)
+    {
+        Zone = UnlockedZones[FMath::RandRange(0, UnlockedZones.Num() - 1)];
+    }
+    const FVector* ZoneLoc = ZoneCenters.Find(Zone);
+    if (!ZoneLoc)
+    {
+        Zone = 1;
+        ZoneLoc = ZoneCenters.Find(1);
+    }
+    if (!ZoneLoc)
+    {
+        return;
+    }
+    FVector Fwd = Pawn->GetActorForwardVector();
+    Fwd.Z = 0.0f;
+    if (!Fwd.Normalize())
+    {
+        Fwd = FVector(1.0f, 0.0f, 0.0f);
+    }
+    const FVector2D F2D(Fwd.X, Fwd.Y);
+    const bool bNear = !FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_STREET_EVENT_NEAR")).IsEmpty();
+    const bool bClose = !FPlatformMisc::GetEnvironmentVariable(TEXT("DEMON_STREET_EVENT_CLOSE")).IsEmpty();
+    const float NearDist = bClose ? 150.0f : 480.0f;
+    FVector2D Origin;
+    if (bNear)
+    {
+        Origin = P2D + F2D * NearDist;
+    }
+    else
+    {
+        const float Ang = FMath::FRandRange(0.0f, 2.0f * PI);
+        const float Rad = FMath::FRandRange(2600.0f, 9000.0f);
+        Origin = FVector2D(ZoneLoc->X + FMath::Cos(Ang) * Rad, ZoneLoc->Y + FMath::Sin(Ang) * Rad);
+    }
+
+    CleanupStreetEventActors();
+    ActiveStreetEvent = Type;
+    StreetEventDistrict = Zone;
+    StreetEventStage = 0;
+    StreetEventTimeLeft = DemonStreetEvent::DurationSeconds(Type);
+    StreetEventLogTimer = 0.0f;
+    StreetEventPoints.Reset();
+
+    if (Type == DemonStreetEvent::Stash)
+    {
+        StreetEventPoints.Add(Origin);
+        UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+        if (Cube)
+        {
+            FActorSpawnParameters Params;
+            Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            AStaticMeshActor* Prop = World->SpawnActor<AStaticMeshActor>(
+                AStaticMeshActor::StaticClass(), FVector(Origin.X, Origin.Y, 85.0f), FRotator(0.0f, 45.0f, 0.0f), Params);
+            if (Prop)
+            {
+                if (UStaticMeshComponent* SM = Prop->GetStaticMeshComponent())
+                {
+                    SM->SetMobility(EComponentMobility::Movable);
+                    SM->SetStaticMesh(Cube);
+                    SM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                    SM->SetRelativeScale3D(FVector(0.65f, 0.65f, 0.65f));
+                    if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(
+                            nullptr, TEXT("/Game/Materials/M_NeonAmber.M_NeonAmber")))
+                    {
+                        SM->SetMaterial(0, Mat);
+                    }
+                }
+                StreetEventProp = Prop;
+            }
+        }
+    }
+    else if (Type == DemonStreetEvent::Bounty)
+    {
+        const TCHAR* Arch = (Zone % 3 == 1) ? TEXT("yakuza") : ((Zone % 3 == 2) ? TEXT("racer") : TEXT("corporate_spy"));
+        ADemonNPC* Target = SpawnSideJobNpc(Zone, Arch, Origin);
+        if (!Target)
+        {
+            ActiveStreetEvent = DemonStreetEvent::None;
+            return;
+        }
+        Target->MaxHealth = 160.0f;
+        Target->Health = 160.0f;
+        Target->bIsBoss = false;
+        StreetEventTarget = Target;
+        StreetEventPoints.Add(Origin);
+    }
+    else if (Type == DemonStreetEvent::NeonRush)
+    {
+        if (bNear)
+        {
+            StreetEventPoints.Add(Origin);
+            StreetEventPoints.Add(Origin + F2D * 900.0f);
+            StreetEventPoints.Add(Origin + F2D * 1800.0f);
+        }
+        else
+        {
+            StreetEventPoints.Add(Origin);
+            StreetEventPoints.Add(Origin + FVector2D(4200.0f, 2600.0f));
+            StreetEventPoints.Add(Origin + FVector2D(-1800.0f, 6200.0f));
+        }
+    }
+
+    if (StreetEventPoints.Num() == 0)
+    {
+        ActiveStreetEvent = DemonStreetEvent::None;
+        CleanupStreetEventActors();
+        return;
+    }
+    GS->StreetEventMarkerWorld = StreetEventPoints[0];
+    const float Dist = FVector2D::Distance(P2D, StreetEventPoints[0]);
+    const TCHAR* Name = DemonStreetEvent::NameForType(Type);
+    GS->StreetEventText = FString::Printf(TEXT("STREET EVENT: %s  %.0f m  %.0fs"),
+                                          Name, Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft));
+    GS->ShowBanner(FString::Printf(TEXT("STREET EVENT: %s"), Name), 0, 2.6f);
+    GS->ShowSubtitle(FString::Printf(TEXT("[SCANNER] Street event: %s"), Name),
+                     World->GetRealTimeSeconds(), 4.5f);
+    DemonAudio::Play(this, TEXT("VO_Event_Start"), 0.9f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON EVENT: started type=%d name=%s district=%d at (%.0f, %.0f) time=%.0f reward=%d xp=%d"),
+           Type, DemonStreetEvent::TagForType(Type), Zone, Origin.X, Origin.Y,
+           StreetEventTimeLeft, DemonStreetEvent::RewardMoney(Type), DemonStreetEvent::RewardXP(Type));
+}
+
+void ADemonGameMode::UpdateStreetEvent(APawn* Player, APlayerController* PC, float Dt)
+{
+    UWorld* World = GetWorld();
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    if (!World || !GS)
+    {
+        return;
+    }
+    // Never auto-spawn events during scripted headless self-tests or perf runs.
+    const bool bTestRunning = DriveTestPhase || StreamTestPhase || PoliceTestPhase || CarBombTestPhase ||
+        CarAudioTestPhase || CombatTestPhase || DriveByTestPhase || CampaignTestPhase || ShopTestPhase ||
+        SideJobTestPhase || TravelTestPhase || TitleTestPhase || SettingsTestPhase || PerfPhase != 0;
+    if (bTestRunning)
+    {
+        return;
+    }
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (!Pawn)
+    {
+        Pawn = Player;
+    }
+    if (ActiveStreetEvent == DemonStreetEvent::None)
+    {
+        GS->StreetEventText.Reset();
+        GS->StreetEventMarkerWorld = FVector2D(0.0f, 0.0f);
+        if (Pawn && ActiveSideJob == DemonSideJob::None)
+        {
+            StreetEventCooldown -= Dt;
+            if (StreetEventCooldown <= 0.0f)
+            {
+                StreetEventCooldown = FMath::FRandRange(26.0f, 42.0f);
+                TryStartStreetEvent(PC);
+            }
+        }
+        return;
+    }
+    if (!Pawn)
+    {
+        return;
+    }
+    StreetEventTimeLeft -= Dt;
+    StreetEventLogTimer -= Dt;
+    if (StreetEventTimeLeft <= 0.0f)
+    {
+        FailStreetEvent(TEXT("time expired"));
+        return;
+    }
+    const FVector PLoc = Pawn->GetActorLocation();
+    const FVector2D P2D(PLoc.X, PLoc.Y);
+    const int32 Type = ActiveStreetEvent;
+    const float Now = World->GetTimeSeconds();
+
+    if (Type == DemonStreetEvent::Stash)
+    {
+        const FVector2D P = StreetEventPoints[0];
+        if (StreetEventProp)
+        {
+            StreetEventProp->SetActorLocation(FVector(P.X, P.Y, 90.0f + 12.0f * FMath::Sin(Now * 3.0f)));
+            StreetEventProp->SetActorRotation(FRotator(0.0f, Now * 80.0f, 45.0f));
+        }
+        const float Dist = FVector2D::Distance(P2D, P);
+        if (Dist <= 280.0f)
+        {
+            CompleteStreetEvent(PC);
+            return;
+        }
+        GS->StreetEventMarkerWorld = P;
+        GS->StreetEventText = FString::Printf(TEXT("STREET EVENT: STASH DROP  %.0f m  %.0fs"),
+                                              Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft));
+    }
+    else if (Type == DemonStreetEvent::Bounty)
+    {
+        if (!StreetEventTarget || StreetEventTarget->bDead)
+        {
+            CompleteStreetEvent(PC);
+            return;
+        }
+        const FVector TL = StreetEventTarget->GetActorLocation();
+        const FVector2D P(TL.X, TL.Y);
+        const float Dist = FVector2D::Distance(P2D, P);
+        GS->StreetEventMarkerWorld = P;
+        GS->StreetEventText = FString::Printf(TEXT("STREET EVENT: BOUNTY  %.0f m  %.0fs"),
+                                              Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft));
+    }
+    else if (Type == DemonStreetEvent::NeonRush)
+    {
+        if (!StreetEventPoints.IsValidIndex(StreetEventStage))
+        {
+            FailStreetEvent(TEXT("bad route"));
+            return;
+        }
+        if (FVector2D::Distance(P2D, StreetEventPoints[StreetEventStage]) <= 600.0f)
+        {
+            ++StreetEventStage;
+            if (StreetEventStage >= StreetEventPoints.Num())
+            {
+                CompleteStreetEvent(PC);
+                return;
+            }
+            GS->StreetEventMarkerWorld = StreetEventPoints[StreetEventStage];
+            DemonAudio::Play(this, TEXT("SW_Interact"), 0.5f, 1.15f);
+            UE_LOG(LogTemp, Display, TEXT("DEMON EVENT: rush checkpoint=%d/%d at (%.0f, %.0f)"),
+                   StreetEventStage, StreetEventPoints.Num(), PLoc.X, PLoc.Y);
+        }
+        const FVector2D Cur = StreetEventPoints[StreetEventStage];
+        const float Dist = FVector2D::Distance(P2D, Cur);
+        GS->StreetEventMarkerWorld = Cur;
+        GS->StreetEventText = FString::Printf(TEXT("STREET EVENT: NEON RUSH - checkpoint %d/%d  %.0f m  %.0fs"),
+                                              StreetEventStage + 1, StreetEventPoints.Num(),
+                                              Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft));
+    }
+    if (StreetEventLogTimer <= 0.0f)
+    {
+        StreetEventLogTimer = 2.0f;
+        UE_LOG(LogTemp, Display, TEXT("DEMON EVENT: progress type=%d stage=%d time=%.1f text=%s"),
+               Type, StreetEventStage, StreetEventTimeLeft, *GS->StreetEventText);
+    }
+}
+
+void ADemonGameMode::CompleteStreetEvent(APlayerController* PC)
+{
+    if (ActiveStreetEvent == DemonStreetEvent::None)
+    {
+        return;
+    }
+    const int32 Type = ActiveStreetEvent;
+    const int32 Reward = DemonStreetEvent::RewardMoney(Type);
+    const int32 RewardXP = DemonStreetEvent::RewardXP(Type);
+    const TCHAR* Tag = DemonStreetEvent::TagForType(Type);
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    CleanupStreetEventActors();
+    if (GS)
+    {
+        GS->Campaign.Money += Reward;
+        GS->Campaign.XP += RewardXP;
+        if (ADemonCharacter* Ch = GetShopCharacter(PC))
+        {
+            SyncProgression(Ch, GS);
+        }
+        const bool bSaved = GS->SaveCampaign();
+        GS->StreetEventText.Reset();
+        GS->StreetEventMarkerWorld = FVector2D(0.0f, 0.0f);
+        GS->ShowBanner(FString::Printf(TEXT("STREET EVENT COMPLETE!   +$%d   +%d XP"), Reward, RewardXP), 0, 3.0f);
+        if (GetWorld())
+        {
+            GS->ShowSubtitle(FString::Printf(TEXT("[SCANNER] %s complete. +$%d"),
+                                             DemonStreetEvent::NameForType(Type), Reward),
+                             GetWorld()->GetRealTimeSeconds(), 4.5f);
+        }
+        UE_LOG(LogTemp, Display, TEXT("DEMON EVENT: complete type=%d name=%s district=%d reward=%d xp=%d money=%d saved=%d"),
+               Type, Tag, StreetEventDistrict, Reward, RewardXP, GS->Campaign.Money, bSaved ? 1 : 0);
+    }
+    DemonAudio::Play(this, TEXT("SW_MissionPass"), 0.8f);
+    DemonAudio::Play(this, TEXT("SW_Cash"), 0.45f);
+    DemonAudio::Play(this, TEXT("VO_Event_Pass"), 0.95f);
+    ActiveStreetEvent = DemonStreetEvent::None;
+    StreetEventStage = 0;
+    StreetEventTimeLeft = 0.0f;
+    StreetEventPoints.Reset();
+    StreetEventCooldown = FMath::FRandRange(28.0f, 42.0f);
+}
+
+void ADemonGameMode::FailStreetEvent(const TCHAR* Reason)
+{
+    if (ActiveStreetEvent == DemonStreetEvent::None)
+    {
+        return;
+    }
+    const int32 Type = ActiveStreetEvent;
+    const int32 District = StreetEventDistrict;
+    ADemonGameState* GS = GetGameState<ADemonGameState>();
+    CleanupStreetEventActors();
+    if (GS)
+    {
+        GS->StreetEventText.Reset();
+        GS->StreetEventMarkerWorld = FVector2D(0.0f, 0.0f);
+        GS->ShowBanner(TEXT("STREET EVENT FAILED"), 1, 2.5f);
+        if (GetWorld())
+        {
+            GS->ShowSubtitle(TEXT("[SCANNER] Street event expired."), GetWorld()->GetRealTimeSeconds(), 4.0f);
+        }
+    }
+    DemonAudio::Play(this, TEXT("SW_Interact"), 0.4f, 0.55f);
+    DemonAudio::Play(this, TEXT("VO_Event_Fail"), 0.9f);
+    UE_LOG(LogTemp, Display, TEXT("DEMON EVENT: failed type=%d name=%s district=%d reason=%s"),
+           Type, DemonStreetEvent::TagForType(Type), District, Reason);
+    ActiveStreetEvent = DemonStreetEvent::None;
+    StreetEventStage = 0;
+    StreetEventTimeLeft = 0.0f;
+    StreetEventPoints.Reset();
+    StreetEventCooldown = FMath::FRandRange(22.0f, 32.0f);
+}
+
 void ADemonGameMode::PrepareActiveMission()
 {
     ADemonGameState* GS = GetGameState<ADemonGameState>();
@@ -1233,6 +1614,7 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     APawn* Player = PC ? PC->GetPawn() : nullptr;
     ApplyPlayerProgressionIfNeeded(Player, GS);
     UpdateCollectibles(Player, GS, DeltaSeconds);
+    UpdateStreetEvent(Player, PC, DeltaSeconds);
 
     // Dev/photo hook: DEMON_PHOTO_POS="X,Y,Z,Yaw,Pitch" pins the player at a
     // viewpoint (location once, view rotation every tick so the camera holds).
@@ -1718,6 +2100,10 @@ void ADemonGameMode::NotifyPlayerDied()
     if (ActiveSideJob != DemonSideJob::None)
     {
         FailSideJob(TEXT("player down"));
+    }
+    if (ActiveStreetEvent != DemonStreetEvent::None)
+    {
+        FailStreetEvent(TEXT("player down"));
     }
     if (ADemonGameState* GS = GetGameState<ADemonGameState>())
     {

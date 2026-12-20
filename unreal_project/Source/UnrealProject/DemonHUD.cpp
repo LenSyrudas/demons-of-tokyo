@@ -154,11 +154,17 @@ void ADemonHUD::DrawHUD()
     {
         Text(36.0f, 110.0f, GS->SideJobText, FLinearColor(1.0f, 0.62f, 0.16f, 1.0f));
     }
+    float NextHudY = 138.0f;
+    if (!GS->StreetEventText.IsEmpty())
+    {
+        Text(36.0f, NextHudY, GS->StreetEventText, FLinearColor(1.0f, 0.36f, 0.88f, 1.0f));
+        NextHudY += 28.0f;
+    }
     if (GS->bHasWaypoint)
     {
         const float WpDist = FVector2D::Distance(FVector2D(PlayerLoc.X, PlayerLoc.Y), GS->WaypointWorld);
         const FString CleanWp = GS->WaypointName.Replace(TEXT("_"), TEXT(" ")).ToUpper();
-        Text(36.0f, 138.0f, FString::Printf(TEXT("WAYPOINT: %s  %.0f m"), *CleanWp, WpDist / 100.0f),
+        Text(36.0f, NextHudY, FString::Printf(TEXT("WAYPOINT: %s  %.0f m"), *CleanWp, WpDist / 100.0f),
              FLinearColor(0.25f, 0.9f, 1.0f, 1.0f));
     }
 
@@ -284,6 +290,15 @@ void ADemonHUD::DrawHUD()
     if (!GS->SideJobText.IsEmpty())
     {
         Blip(GS->SideJobMarkerWorld, FLinearColor(1.0f, 0.55f, 0.1f, 1.0f), 10.0f, true);
+    }
+    if (!GS->StreetEventText.IsEmpty())
+    {
+        FVector2D Ep;
+        if (RadarPoint(GS->StreetEventMarkerWorld, true, Ep))
+        {
+            DrawRect(FLinearColor(0.05f, 0.0f, 0.04f, 0.95f), Ep.X - 7.0f, Ep.Y - 7.0f, 14.0f, 14.0f);
+            DrawRect(FLinearColor(1.0f, 0.30f, 0.85f, 1.0f), Ep.X - 5.0f, Ep.Y - 5.0f, 10.0f, 10.0f);
+        }
     }
     if (GS->bHasWaypoint)
     {

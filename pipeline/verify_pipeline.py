@@ -47,6 +47,7 @@ EXPECTED_VOICE = (
     'VO_Police_Wanted5', 'VO_Police_Lost', 'VO_Radio_Station0', 'VO_Radio_Station1',
     'VO_Radio_DJ1', 'VO_Radio_DJ2', 'VO_Collectible', 'VO_Collectible_All',
     'VO_Shop_Buy', 'VO_Shop_Deny', 'VO_Travel_Arrive',
+    'VO_Event_Start', 'VO_Event_Pass', 'VO_Event_Fail',
 )
 KIT_KEYS = (
     'm_concrete', 'm_glass', 'm_roof', 'm_wood', 'm_metal', 'm_asphalt', 'm_sidewalk',
@@ -216,6 +217,11 @@ def main():
     gm_h = open(GAME_MODE_H, encoding='utf-8').read() if os.path.isfile(GAME_MODE_H) else ''
     check('UpdateCollectibles' in gm_src and 'hero_neko' in gm_src and 'CollectibleMarkers' in gm_src,
           'collectibles runtime missing from game mode')
+    gs_h_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGameState.h'),
+                    encoding='utf-8').read()
+    check('DemonStreetEvent' in types_src and 'TryStartStreetEvent' in gm_src and 'UpdateStreetEvent' in gm_src
+          and 'StreetEventText' in gm_src and 'StreetEventText' in gs_h_src,
+          'dynamic street event runtime missing')
     npc_src = open(NPC_CPP, encoding='utf-8').read() if os.path.isfile(NPC_CPP) else ''
     char_src = open(CHAR_CPP, encoding='utf-8').read() if os.path.isfile(CHAR_CPP) else ''
     for vid in EXPECTED_VOICE:

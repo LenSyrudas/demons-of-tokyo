@@ -22,6 +22,10 @@ public:
     /** Uncollected Neon Neko statues (radar gold blips). */
     TArray<FVector2D> CollectibleMarkers;
 
+    /** Runtime overlay for the active dynamic street event. */
+    FString StreetEventText;
+    FVector2D StreetEventMarkerWorld = FVector2D(0.0f, 0.0f);
+
     /** Runtime overlay for the active repeatable side job. */
     FString SideJobText;
     FVector2D SideJobMarkerWorld = FVector2D(0.0f, 0.0f);

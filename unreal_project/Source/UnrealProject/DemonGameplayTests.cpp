@@ -262,6 +262,13 @@ bool FDemonPersistenceTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("hit contract reward"), DemonSideJob::RewardMoney(DemonSideJob::HitContract), 3000);
         TestEqual(TEXT("item to side job mapping"), DemonSideJob::KindForItem(4), DemonSideJob::Rampage);
         TestTrue(TEXT("side job names populated"), FString(DemonSideJob::NameForKind(DemonSideJob::Courier)) == TEXT("COURIER RUN"));
+        // Dynamic street event catalog.
+        TestEqual(TEXT("three street event types"), DemonStreetEvent::TypeCount, 3);
+        TestTrue(TEXT("stash event name"), FString(DemonStreetEvent::NameForType(DemonStreetEvent::Stash)) == TEXT("STASH DROP"));
+        TestEqual(TEXT("bounty reward"), DemonStreetEvent::RewardMoney(DemonStreetEvent::Bounty), 1200);
+        TestEqual(TEXT("neon rush xp"), DemonStreetEvent::RewardXP(DemonStreetEvent::NeonRush), 50);
+        TestTrue(TEXT("stash duration"), FMath::IsNearlyEqual(DemonStreetEvent::DurationSeconds(DemonStreetEvent::Stash), 55.0f, 0.01f));
+        TestTrue(TEXT("event tags"), FString(DemonStreetEvent::TagForType(DemonStreetEvent::NeonRush)) == TEXT("rush"));
     }
     // v3 progression fields round-trip.
     {

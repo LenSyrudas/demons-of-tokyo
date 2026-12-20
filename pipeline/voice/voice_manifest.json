@@ -256,6 +256,39 @@
       "subtitle": "[RADIO] DJ: Another night in the neon district. Stay sharp.",
       "seconds": 3.349,
       "file": "audio/voice/VO_Radio_DJ2.wav"
+    },
+    {
+      "id": "VO_Event_Start",
+      "speaker": "dispatch",
+      "category": "dispatch",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "text": "Scanner picked up a street event. Check your radar.",
+      "subtitle": "[SCANNER] Street event detected. Check your radar.",
+      "seconds": 3.125,
+      "file": "audio/voice/VO_Event_Start.wav"
+    },
+    {
+      "id": "VO_Event_Pass",
+      "speaker": "fixer",
+      "category": "clean",
+      "voice": "Microsoft David Desktop",
+      "rate": 0,
+      "text": "Street event handled. Payment sent.",
+      "subtitle": "[SCANNER] Street event complete. Payment sent.",
+      "seconds": 2.939,
+      "file": "audio/voice/VO_Event_Pass.wav"
+    },
+    {
+      "id": "VO_Event_Fail",
+      "speaker": "dispatch",
+      "category": "dispatch",
+      "voice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "text": "Street event went cold. Stay on the move.",
+      "subtitle": "[SCANNER] Street event expired.",
+      "seconds": 2.843,
+      "file": "audio/voice/VO_Event_Fail.wav"
     }
   ]
 }

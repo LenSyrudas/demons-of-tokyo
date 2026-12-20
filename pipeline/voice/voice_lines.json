@@ -189,6 +189,27 @@
       "text": "Another night in the neon district. Stay sharp out there.",
       "subtitle": "[RADIO] DJ: Another night in the neon district. Stay sharp.",
       "seconds": 4.5
+    },
+    {
+      "id": "VO_Event_Start",
+      "speaker": "dispatch",
+      "text": "Scanner picked up a street event. Check your radar.",
+      "subtitle": "[SCANNER] Street event detected. Check your radar.",
+      "seconds": 4.0
+    },
+    {
+      "id": "VO_Event_Pass",
+      "speaker": "fixer",
+      "text": "Street event handled. Payment sent.",
+      "subtitle": "[SCANNER] Street event complete. Payment sent.",
+      "seconds": 3.6
+    },
+    {
+      "id": "VO_Event_Fail",
+      "speaker": "dispatch",
+      "text": "Street event went cold. Stay on the move.",
+      "subtitle": "[SCANNER] Street event expired.",
+      "seconds": 3.8
     }
   ]
 }

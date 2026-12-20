@@ -83,6 +83,18 @@ protected:
     TArray<TObjectPtr<AActor>> CollectibleActors;
     TArray<FVector> CollectibleLocations;
     TArray<FString> CollectibleKeys;
+    /** Dynamic street event state (free-roam timed encounters). */
+    int32 ActiveStreetEvent = 0;
+    int32 StreetEventDistrict = 1;
+    TArray<FVector2D> StreetEventPoints;
+    int32 StreetEventStage = 0;
+    float StreetEventTimeLeft = 0.0f;
+    float StreetEventCooldown = 15.0f;
+    float StreetEventLogTimer = 0.0f;
+    UPROPERTY()
+    TObjectPtr<class ADemonNPC> StreetEventTarget;
+    UPROPERTY()
+    TObjectPtr<class AActor> StreetEventProp;
     TArray<FPendingRespawn> PendingRespawns;
     UPROPERTY()
     TObjectPtr<class ADemonCar> FirstCar;
@@ -219,6 +231,12 @@ protected:
     void PlayMissionDispatchVoice(const FString& MissionType);
     /** Animate and collect Neon Neko statues near the player. */
     void UpdateCollectibles(class APawn* Player, class ADemonGameState* GS, float Dt);
+    /** Dynamic free-roam street events: spawn timer, objective tracking, cleanup. */
+    void TryStartStreetEvent(class APlayerController* PC);
+    void UpdateStreetEvent(class APawn* Player, class APlayerController* PC, float Dt);
+    void CompleteStreetEvent(class APlayerController* PC);
+    void FailStreetEvent(const TCHAR* Reason);
+    void CleanupStreetEventActors();
     void CleanupSideJobNpcs();
     FVector2D SideJobClamp(const FVector2D& P) const;
     class ADemonNPC* SpawnSideJobNpc(int32 Chapter, const FString& Arch, const FVector2D& Pos);

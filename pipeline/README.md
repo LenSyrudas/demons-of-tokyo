@@ -119,10 +119,11 @@ HUD subtitle. `generate_voice.py`:
 3. normalises, fades edges, writes `audio/voice/<id>.wav`, and records actual
    durations/text/subtitles in `pipeline/voice/voice_manifest.json`.
 
-Current script (23 lines): 5 mission-type dispatch briefings (default, combat,
+Current script (26 lines): 5 mission-type dispatch briefings (default, combat,
 drive, tech, boss) + mission-pass, fixer start/pass, shop buy/deny, collectible
 pickup + all-found, fast-travel arrival, police wanted levels 1–5 + suspect-lost,
-two radio station idents and two radio DJ chatter lines.
+two radio station idents, two radio DJ chatter lines and three dynamic street
+event scanner lines (start / pass / fail).
 
 `ensure_voice_audio()` in `build_unreal.py` imports every WAV as a non-looping
 `/Game/Audio/VO_*` SoundWave. `ADemonGameMode` plays them with subtitles:
@@ -136,7 +137,9 @@ two radio station idents and two radio DJ chatter lines.
 - `VO_Police_Wanted1..5` / `VO_Police_Lost` when the wanted level changes;
 - `VO_Radio_Station0/1` when entering a car, matching the car's radio station
   (`ADemonCar::GetRadioStationIndex()`), plus rotating station captions and
-  `VO_Radio_DJ1/2` chatter every ~26 s while driving.
+  `VO_Radio_DJ1/2` chatter every ~26 s while driving;
+- `VO_Event_Start` / `VO_Event_Pass` / `VO_Event_Fail` for dynamic street
+  events (stash drop, bounty, neon rush).
 
 To add or change a line: edit `voice_lines.json`, run
 `python pipeline/run_pipeline.py --stage voice`, then `build_unreal.py`.
@@ -145,7 +148,7 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **269** assertions across:
+`pipeline/verify_pipeline.py` currently checks **288** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
   real-world bounds (all six hero assets);
@@ -158,13 +161,13 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=269 art=6 anim_clips=5 voice_lines=23
+PIPELINE VERIFY: PASS checks=288 art=6 anim_clips=5 voice_lines=26
 ```
 
 The Unreal rebuild log should contain:
 
 ```
-Voice ready: 23/23 VO lines
+Voice ready: 26/26 VO lines
 Bespoke art ready: ['hero_gt', 'hero_neko', 'hero_pagoda', 'hero_ramen_stall', 'hero_torii', 'hero_vending']
 Spawned landmark torii gates: 8
 Spawned flagship district actors: 43 (bespoke=[...])
@@ -192,6 +195,26 @@ saves the campaign (save version 8, `collectibles_found` array), plays
 `SW_Pickup` + `SW_Cash` + `VO_Collectible`, shows a gold banner and keeps the
 HUD `NEKO n/16` counter and radar gold blips in sync. Old v7 saves migrate with
 an empty collection.
+
+### Dynamic street events
+
+`DemonStreetEvent` in `DemonTypes.h` defines three free-roam event types that
+spawn on a 26–42 s cooldown when no side job is active and no scripted test is
+running:
+
+- **Stash Drop** — reach a glowing spinning crate (55 s, +$700 / +35 XP)
+- **Bounty** — eliminate a hostile yakuza/racer/corporate spy target (90 s, +$1,200 / +60 XP)
+- **Neon Rush** — hit three checkpoints in order (60 s, +$1,000 / +50 XP)
+
+`ADemonGameMode::TryStartStreetEvent` picks the player's nearest unlocked
+district (30% chance another district), spawns the prop/NPC/checkpoints, shows a
+`STREET EVENT: ...` HUD line + magenta radar blip + banner/subtitle, and plays
+`VO_Event_Start`. `UpdateStreetEvent` tracks progress and timer; completing
+awards money/XP, saves, shows a completion banner and plays `VO_Event_Pass`;
+expiry or player death fails the event with `VO_Event_Fail`. Dev hooks:
+`DEMON_STREET_EVENT_NOW=1` (fast first spawn), `DEMON_STREET_EVENT_TYPE=1|2|3`,
+`DEMON_STREET_EVENT_NEAR=1` (spawn 480 cm ahead), `DEMON_STREET_EVENT_CLOSE=1`
+(spawn 150 cm ahead for stash auto-pickup tests).
 
 ### Dev photo hooks
 

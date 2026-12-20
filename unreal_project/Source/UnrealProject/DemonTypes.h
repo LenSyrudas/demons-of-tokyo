@@ -804,6 +804,76 @@ namespace DemonCollectible
     }
 }
 
+/** Dynamic free-roam street events that appear on a timer while exploring. */
+namespace DemonStreetEvent
+{
+    enum EType : int32
+    {
+        None = 0,
+        Stash = 1,      // reach a glowing stash crate
+        Bounty = 2,     // eliminate a hostile target
+        NeonRush = 3    // hit three checkpoints in order
+    };
+
+    inline constexpr int32 TypeCount = 3;
+    inline constexpr int32 RushCheckpoints = 3;
+
+    inline const TCHAR* NameForType(int32 Type)
+    {
+        switch (Type)
+        {
+        case Stash: return TEXT("STASH DROP");
+        case Bounty: return TEXT("BOUNTY");
+        case NeonRush: return TEXT("NEON RUSH");
+        default: return TEXT("STREET EVENT");
+        }
+    }
+
+    inline const TCHAR* TagForType(int32 Type)
+    {
+        switch (Type)
+        {
+        case Stash: return TEXT("stash");
+        case Bounty: return TEXT("bounty");
+        case NeonRush: return TEXT("rush");
+        default: return TEXT("none");
+        }
+    }
+
+    inline int32 RewardMoney(int32 Type)
+    {
+        switch (Type)
+        {
+        case Stash: return 700;
+        case Bounty: return 1200;
+        case NeonRush: return 1000;
+        default: return 0;
+        }
+    }
+
+    inline int32 RewardXP(int32 Type)
+    {
+        switch (Type)
+        {
+        case Stash: return 35;
+        case Bounty: return 60;
+        case NeonRush: return 50;
+        default: return 0;
+        }
+    }
+
+    inline float DurationSeconds(int32 Type)
+    {
+        switch (Type)
+        {
+        case Stash: return 55.0f;
+        case Bounty: return 90.0f;
+        case NeonRush: return 60.0f;
+        default: return 0.0f;
+        }
+    }
+}
+
 /** Chapter / mission campaign state loaded from Content/Data/chapters.json
  *  (written by unreal/chapter_system_unreal.py) with an embedded fallback. */
 struct FDemonCampaign
