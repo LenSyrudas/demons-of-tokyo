@@ -251,6 +251,8 @@ def main():
     check('ThrowGrenade' in types_src and 'TryThrowGrenade' in char_src and 'ADemonGrenade' in char_src
           and 'Bespoke_Finisher' in char_src and 'MeleeComboIndex' in char_src,
           'combat depth (grenades/melee combo) missing')
+    check('MenuAnimTime' in gs_h_src and 'MenuEase' in hud_src and 'SelPulse' in hud_src,
+          'menu transition polish missing')
     check(os.path.isfile(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGrenade.cpp')),
           'DemonGrenade.cpp missing')
     for vid in EXPECTED_VOICE:

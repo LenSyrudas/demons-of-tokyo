@@ -681,8 +681,11 @@ void ADemonHUD::DrawHUD()
             Canvas->DrawItem(Item);
         };
 
+        // UMG-style menu transition: eased fade/rise, pulsing selection, gold sweep line.
+        const float MenuEase = 1.0f - FMath::Square(1.0f - FMath::Clamp(GS->MenuAnimTime / 0.16f, 0.0f, 1.0f));
+        const float SelPulse = 0.80f + 0.20f * FMath::Sin(World->GetRealTimeSeconds() * 5.0f);
         // Dim the world behind the panel; panel with dark fill + gold accents.
-        const float DimAlpha = (Screen == DemonMenu::Title || Screen == DemonMenu::SaveSlots) ? 0.88f : 0.74f;
+        const float DimAlpha = ((Screen == DemonMenu::Title || Screen == DemonMenu::SaveSlots) ? 0.88f : 0.74f) * (0.35f + 0.65f * MenuEase);
         DrawRect(FLinearColor(0.01f, 0.014f, 0.028f, DimAlpha), 0.0f, 0.0f, W, H);
         DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.55f), P.X + 7.0f, P.Y + 9.0f, P.W, P.H);
         DrawRect(FLinearColor(0.03f, 0.042f, 0.072f, 0.98f), P.X, P.Y, P.W, P.H);
@@ -765,7 +768,7 @@ void ADemonHUD::DrawHUD()
         else if (Screen == DemonMenu::Title)
         {
             Title = TEXT("DEMONS OF TOKYO");
-            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.13.0"), GS->ActiveSaveSlot);
+            Subtitle = FString::Printf(TEXT("NEO-KYOTO OPEN WORLD  -  SLOT %d  -  v1.19.0"), GS->ActiveSaveSlot);
         }
         else if (Screen == DemonMenu::SaveSlots)
         {
@@ -775,6 +778,8 @@ void ADemonHUD::DrawHUD()
         MText(W * 0.5f, P.Y + 18.0f, Title, FLinearColor(1.0f, 0.84f, 0.22f, 1.0f), 1.9f, true);
         MText(W * 0.5f, P.Y + 76.0f, Subtitle, FLinearColor(0.72f, 0.80f, 0.92f, 0.95f), 0.88f, true);
         DrawRect(FLinearColor(0.35f, 0.42f, 0.55f, 0.55f), P.X + 36.0f, P.Y + 108.0f, P.W - 72.0f, 1.5f);
+        DrawRect(FLinearColor(1.0f, 0.78f, 0.18f, 0.85f * MenuEase), P.X + 36.0f, P.Y + 107.5f,
+                 (P.W - 72.0f) * MenuEase, 2.0f);
 
         TArray<FString> Labels;
         TArray<FString> Values;
@@ -1097,7 +1102,7 @@ void ADemonHUD::DrawHUD()
         {
             const DemonMenu::FRect R = DemonMenu::ItemRect(W, H, Screen, i);
             const bool bSel = GS->MenuIndex == i;
-            DrawRect(bSel ? FLinearColor(0.95f, 0.72f, 0.15f, 0.24f) : FLinearColor(0.065f, 0.085f, 0.13f, 0.78f),
+            DrawRect(bSel ? FLinearColor(0.95f, 0.72f, 0.15f, 0.24f * SelPulse) : FLinearColor(0.065f, 0.085f, 0.13f, 0.78f),
                      R.X, R.Y, R.W, R.H);
             if (bSel)
             {

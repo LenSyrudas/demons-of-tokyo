@@ -53,6 +53,9 @@ public:
     bool bHitMarkerKill = false;
     float HurtFlashTimer = 0.0f;
 
+    /** Menu transition animation timer (seconds since the screen changed). */
+    float MenuAnimTime = 1.0f;
+    int32 PrevMenuScreen = 0;
     /** Pause/settings menu state (0 = gameplay, 1 = pause, 2 = settings, 3 = controls). */
     int32 MenuScreen = 0;
     int32 MenuIndex = 0;

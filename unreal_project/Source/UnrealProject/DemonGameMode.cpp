@@ -1835,6 +1835,12 @@ void ADemonGameMode::Tick(float DeltaSeconds)
         return;
     }
     GS->EnsureLoaded();
+    if (GS->MenuScreen != GS->PrevMenuScreen)
+    {
+        GS->PrevMenuScreen = GS->MenuScreen;
+        GS->MenuAnimTime = 0.0f;
+    }
+    GS->MenuAnimTime = FMath::Min(1.0f, GS->MenuAnimTime + DeltaSeconds);
     GS->BannerTimer = FMath::Max(0.0f, GS->BannerTimer - DeltaSeconds);
     GS->HitMarkerTimer = FMath::Max(0.0f, GS->HitMarkerTimer - DeltaSeconds);
     GS->HurtFlashTimer = FMath::Max(0.0f, GS->HurtFlashTimer - DeltaSeconds);
