@@ -72,6 +72,7 @@ protected:
     FVector2D ActiveMarker = FVector2D(0.0f, 0.0f);
     bool bHasActiveMission = false;
     int32 KillsThisTick = 0;
+    int32 LastWantedAnnounced = 0;
     float WantedDecayTimer = 0.0f;
     TArray<FPendingRespawn> PendingRespawns;
     UPROPERTY()

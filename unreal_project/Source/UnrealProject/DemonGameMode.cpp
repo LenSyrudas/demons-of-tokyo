@@ -397,7 +397,8 @@ void ADemonGameMode::SpawnRuntimeActors()
             // only streamed while the player is near the central plaza.
             if (Label.StartsWith(TEXT("World_ShopSign_")) || Label.StartsWith(TEXT("World_BladeSign_")) ||
                 Label.StartsWith(TEXT("World_Torii_")) || Label.StartsWith(TEXT("World_DistrictTree_")) ||
-                Label.StartsWith(TEXT("World_DistrictProp_")) || Label.StartsWith(TEXT("World_RoofUnit_")))
+                Label.StartsWith(TEXT("World_DistrictProp_")) || Label.StartsWith(TEXT("World_RoofUnit_")) ||
+                Label.StartsWith(TEXT("World_DistrictShop_")))
             {
                 TArray<FString> Parts;
                 Label.ParseIntoArray(Parts, TEXT("_"));
@@ -1497,7 +1498,23 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
         return;
     }
     PoliceCars.RemoveAll([](const TObjectPtr<ADemonCar>& C) { return !IsValid(C) || C->IsHidden(); });
-    const int32 WantCops = FMath::Clamp(GS->Campaign.WantedLevel, 0, 3);
+    const int32 WantedNow = FMath::Clamp(GS->Campaign.WantedLevel, 0, 5);
+    if (WantedNow != LastWantedAnnounced)
+    {
+        if (WantedNow > LastWantedAnnounced && WantedNow > 0)
+        {
+            GS->ShowSubtitle(FString::Printf(TEXT("[POLICE] WANTED LEVEL %d - UNITS DISPATCHED"), WantedNow),
+                             GetWorld()->GetRealTimeSeconds(), 4.0f);
+        }
+        else if (WantedNow == 0 && LastWantedAnnounced > 0)
+        {
+            GS->ShowSubtitle(TEXT("[POLICE] SUSPECT LOST - UNITS STAND DOWN"),
+                             GetWorld()->GetRealTimeSeconds(), 4.0f);
+        }
+        LastWantedAnnounced = WantedNow;
+    }
+    // Escalating response: 1..5 units (extra units at wanted 3+).
+    const int32 WantCops = WantedNow <= 2 ? WantedNow : (WantedNow == 3 ? 4 : 5);
     if (WantCops == 0)
     {
         if (PoliceCars.Num() > 0)
@@ -1520,7 +1537,7 @@ void ADemonGameMode::UpdatePolice(APawn* Player, float Dt)
     }
     // Spawn missing units in a ring around the player.
     int32 Guard = 0;
-    while (PoliceCars.Num() < WantCops && Guard++ < 4)
+    while (PoliceCars.Num() < WantCops && Guard++ < 8)
     {
         const FVector PL = Player->GetActorLocation();
         const int32 Idx = PoliceCars.Num();
@@ -2424,6 +2441,15 @@ bool ADemonGameMode::StartSideJob(int32 Kind, APlayerController* PC)
 
     GS->SideJobMarkerWorld = Marker;
     GS->SideJobText = FString::Printf(TEXT("SIDE JOB: %s"), DemonSideJob::NameForKind(Kind));
+    GS->MissionIntroTitle = DemonSideJob::NameForKind(Kind);
+    GS->MissionIntroSub = FString::Printf(TEXT("SIDE JOB  -  REWARD $%d  +%d XP"),
+                                          DemonSideJob::RewardMoney(Kind), DemonSideJob::RewardXP(Kind));
+    GS->MissionIntroTimer = 3.8f;
+    if (GetWorld())
+    {
+        GS->ShowSubtitle(FString::Printf(TEXT("[FIXER] Side job started: %s"), DemonSideJob::NameForKind(Kind)),
+                         GetWorld()->GetRealTimeSeconds(), 4.5f);
+    }
     UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB: started kind=%d name=%s at (%.0f, %.0f) time=%.0f npcs=%d"),
            Kind, DemonSideJob::NameForKind(Kind), Loc.X, Loc.Y, SideJobTimeLeft, SideJobNpcs.Num());
     return true;
@@ -2478,6 +2504,12 @@ void ADemonGameMode::CompleteSideJob(APlayerController* PC)
         GS->SideJobText.Reset();
         GS->SideJobMarkerWorld = FVector2D(0.0f, 0.0f);
         GS->ShowBanner(FString::Printf(TEXT("SIDE JOB COMPLETE!   +$%d   +%d XP"), Reward, RewardXp), 0, 3.0f);
+        if (GetWorld())
+        {
+            GS->ShowSubtitle(FString::Printf(TEXT("[FIXER] Side job complete: %s  +$%d"),
+                                             DemonSideJob::NameForKind(Kind), Reward),
+                             GetWorld()->GetRealTimeSeconds(), 4.5f);
+        }
         UE_LOG(LogTemp, Display,
                TEXT("DEMON SIDEJOB: complete kind=%d name=%s reward=%d xp=%d total=%d money=%d saved=%d"),
                Kind, DemonSideJob::NameForKind(Kind), Reward, RewardXp, GS->Campaign.SideJobsCompleted,

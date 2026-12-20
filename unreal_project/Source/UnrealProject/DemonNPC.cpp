@@ -249,7 +249,10 @@ void ADemonNPC::SetupSkeletalMesh()
             RealMesh->SetSkinnedAssetAndUpdate(RealSkel, true);
             RealMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));
             RealMesh->SetRelativeRotation(FRotator(0.0f, 0.0f, 0.0f));
-            RealMesh->SetRelativeScale3D(FVector(1.0f, 1.0f, 1.0f));
+            const float BodyScale = (Archetype == TEXT("final_boss") || Archetype == TEXT("boss"))
+                                        ? 1.06f
+                                        : FMath::FRandRange(0.95f, 1.04f);
+            RealMesh->SetRelativeScale3D(FVector(BodyScale, BodyScale, BodyScale));
             RealMesh->SetVisibility(true);
             RealMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             if (Body)

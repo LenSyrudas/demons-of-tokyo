@@ -188,9 +188,9 @@ AUDIO_SOUNDS = (
     'SW_ShotPistol', 'SW_ShotSmg', 'SW_Punch', 'SW_HitFlesh', 'SW_Reload',
     'SW_Footstep', 'SW_Explosion', 'SW_Siren', 'SW_CarEngine', 'SW_Skid',
     'SW_AmbCity', 'SW_Radio', 'SW_MissionPass', 'SW_Wasted', 'SW_Cash',
-    'SW_Pickup', 'SW_Interact', 'SW_Rain', 'SW_Thunder', 'SW_Combat',
+    'SW_Pickup', 'SW_Interact', 'SW_Rain', 'SW_Thunder', 'SW_Combat', 'SW_Radio2',
 )
-AUDIO_LOOPS = ('SW_Siren', 'SW_CarEngine', 'SW_Skid', 'SW_AmbCity', 'SW_Radio', 'SW_Rain', 'SW_Combat')
+AUDIO_LOOPS = ('SW_Siren', 'SW_CarEngine', 'SW_Skid', 'SW_AmbCity', 'SW_Radio', 'SW_Radio2', 'SW_Rain', 'SW_Combat')
 
 
 def _write_wav(path, samples):
@@ -364,6 +364,31 @@ def _gen_sound(name):
             crackle = rnd2.uniform(-1, 1) * math.exp(-t * 5.0) * (0.5 if (t < 0.35 and rnd2.random() < 0.05) else 0.0)
             out.append((lp * 2.4 + lp2 * 0.8 + crackle) * env)
         return _norm(out, 0.85)
+    if name == 'SW_Radio2':
+        dur = 8.0
+        n = int(dur * sr)
+        buf = [0.0] * n
+        rnd2 = random.Random('radio2')
+        beat = 0.5
+        arp = [220.0, 261.63, 329.63, 392.0, 329.63, 261.63, 293.66, 349.23]
+        for b in range(16):
+            t0 = b * beat
+            s0 = int(t0 * sr)
+            for i in range(int(0.42 * sr)):
+                if s0 + i < n:
+                    t = i / sr
+                    f = arp[b % len(arp)]
+                    v = (math.sin(2 * math.pi * f * t) + 0.4 * math.sin(4 * math.pi * f * t)) * math.exp(-t * 5.0) * 0.32
+                    if b % 2 == 0:
+                        v += math.sin(2 * math.pi * 55.0 * t) * math.exp(-t * 10.0) * 0.55
+                    buf[s0 + i] += v
+            # off-beat pad
+            s1 = int((t0 + 0.25) * sr)
+            for i in range(int(0.20 * sr)):
+                if s1 + i < n:
+                    t = i / sr
+                    buf[s1 + i] += rnd2.uniform(-1, 1) * math.exp(-t * 50.0) * 0.12
+        return _norm(_loopify(buf, 0.25), 0.8)
     if name == 'SW_Combat':
         dur = 8.0
         n = int(dur * sr)
@@ -3215,6 +3240,55 @@ def spawn_flagship_district(kit, props) -> int:
     return count
 
 
+def spawn_district_shops(kit, props) -> int:
+    """One enterable open-front shop interior in every district plaza (solid
+    back/side walls + counter, shelves, neon sign, interior point light)."""
+    if not kit:
+        return 0
+    count = 0
+
+    def dbox(x, y, z, w, d, h, mat_key, label, solid=False):
+        nonlocal count
+        a = _art_cube(kit, x, y, z, w, d, h, mat_key, 0.0, label)
+        if a is not None:
+            if solid:
+                try:
+                    set_actor_collision_profile(a, 'BlockAll')
+                except Exception:
+                    pass
+            count += 1
+        return a
+
+    for ch in CHAPTER_ZONES:
+        zid = ch['id']
+        cx, cy = ch['x'] * CM_PER_KM, ch['y'] * CM_PER_KM
+        sx, sy = cx + 13500.0, cy - 6500.0
+        base = f'World_DistrictShop_{zid}'
+        dbox(sx, sy, 16.0, 860.0, 660.0, 10.0, 'm_sidewalk_world', base + '_Floor')
+        # Open front faces +Y (toward district centre); solid back/side walls.
+        dbox(sx, sy - 325.0, 180.0, 860.0, 26.0, 330.0, 'm_concrete_dark', base + '_Back', True)
+        dbox(sx - 420.0, sy, 180.0, 26.0, 630.0, 330.0, 'm_concrete_dark', base + '_Left', True)
+        dbox(sx + 420.0, sy, 180.0, 26.0, 630.0, 330.0, 'm_concrete_dark', base + '_Right', True)
+        dbox(sx, sy, 352.0, 940.0, 740.0, 24.0, 'm_roof', base + '_Roof')
+        dbox(sx, sy + 245.0, 68.0, 580.0, 80.0, 120.0, 'm_wood', base + '_Counter', True)
+        dbox(sx, sy - 300.0, 190.0, 660.0, 22.0, 220.0, 'm_wood', base + '_Shelves')
+        for row in range(3):
+            dbox(sx, sy - 282.0, 100.0 + row * 72.0, 610.0, 8.0, 10.0, 'm_neon_amber',
+                 base + f'_ShelfGlow{row}')
+        dbox(sx, sy + 385.0, 332.0, 720.0, 16.0, 78.0, 'm_neon_board', base + '_SignBoard')
+        dbox(sx, sy + 396.0, 345.0, 520.0, 8.0, 14.0, 'm_neon_cyan', base + '_SignNeon')
+        dbox(sx - 250.0, sy + 396.0, 318.0, 130.0, 8.0, 9.0, 'm_neon_pink', base + '_SignNeon2')
+        _spawn_point_light(sx, sy, 290.0, (255, 190, 120), 820.0, 850.0, base + '_Light')
+        if props and props.get('public_trash_can') is not None:
+            a = spawn_static_mesh_actor(sx + 560.0, sy + 240.0, 14.0, props['public_trash_can'],
+                                        label=base + '_Bin', yaw=0.0)
+            if a is not None:
+                set_actor_collision_profile(a, 'NoCollision')
+                count += 1
+    unreal.log(f'Spawned district shop interiors: zones={len(CHAPTER_ZONES)} actors={count}')
+    return count
+
+
 def spawn_gameplay_content(assets, manifest):
     """Spawn world, environment, buildings and all gameplay markers."""
     kit = assets['materials']
@@ -3272,6 +3346,7 @@ def spawn_gameplay_content(assets, manifest):
     spawn_district_realism(manifest, assets.get('real_trees', {}),
                            assets.get('real_props', {}), assets.get('materials', {}))
     spawn_flagship_district(assets.get('materials', {}), assets.get('real_props', {}))
+    spawn_district_shops(assets.get('materials', {}), assets.get('real_props', {}))
 
     # UI widget blueprint (the UIManager contract asset)
     ensure_directory('/Game/UI')

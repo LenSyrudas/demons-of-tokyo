@@ -252,7 +252,9 @@ void ADemonCar::UpdateAudio()
     {
         EngineAudio = DemonAudio::CreateLoop(this, GetRootComponent(), TEXT("SW_CarEngine"), 0.3f, 4500.0f);
         SirenAudio = DemonAudio::CreateLoop(this, GetRootComponent(), TEXT("SW_Siren"), 0.95f, 9000.0f);
-        RadioAudio = DemonAudio::CreateLoop(this, GetRootComponent(), TEXT("SW_Radio"), 0.22f, 900.0f);
+        // Two radio stations alternate between cars for variety.
+        const TCHAR* RadioTrack = (GetUniqueID() & 1) ? TEXT("SW_Radio2") : TEXT("SW_Radio");
+        RadioAudio = DemonAudio::CreateLoop(this, GetRootComponent(), RadioTrack, 0.22f, 900.0f);
     }
     const bool bEngineWant = bActive && !bWrecked && !bExploded;
     if (EngineAudio)
