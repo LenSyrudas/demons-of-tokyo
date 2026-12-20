@@ -260,6 +260,10 @@ def main():
                    encoding='utf-8').read()
     check('ApplyVehicleTuningToCars' in gm_src and 'ApplyVehicleTuning' in car_src and 'ApplyPaintMaterial' in car_src,
           'vehicle tuning runtime missing')
+    check('ConfigureRacePath' in car_src and 'SideJobRivalCar' in gm_src and 'RIVAL %d/%d' in gm_src,
+          'AI street race rival missing')
+    check('TrafficSpeedCap' in car_src and 'TrafficScheduleTimer' in gm_src and 'GetDayPhase' in gm_src,
+          'time-of-day traffic schedule missing')
     check('StartMissionReplay' in gm_src and 'DemonMenu::Missions' in gm_src and 'MissionBestSeconds' in gm_src
           and 'bReplayingMission' in gm_src,
           'mission replay runtime missing')

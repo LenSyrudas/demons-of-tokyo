@@ -2096,6 +2096,25 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             }
         }
     }
+    // Time-of-day traffic schedule: night = calmer, rush hours = faster.
+    TrafficScheduleTimer -= DeltaSeconds;
+    if (TrafficScheduleTimer <= 0.0f && WeatherActor)
+    {
+        TrafficScheduleTimer = 5.0f;
+        const float Phase = WeatherActor->GetDayPhase();
+        const bool bNight = Phase > 0.18f && Phase < 0.35f;
+        const bool bRush = Phase < 0.10f || (Phase > 0.45f && Phase < 0.55f);
+        const float Cap = bNight ? 950.0f : (bRush ? 1250.0f : 1100.0f);
+        int32 Scheduled = 0;
+        for (TActorIterator<ADemonCar> It(World); It; ++It)
+        {
+            if (It->IsAmbientTraffic())
+            {
+                It->SetTrafficSpeedCap(Cap);
+                ++Scheduled;
+            }
+        }
+    }
     UpdatePropertyIncome(PC, DeltaSeconds);
     UpdateCollectibles(Player, GS, DeltaSeconds);
     UpdateStreetEvent(Player, PC, DeltaSeconds);
@@ -3712,6 +3731,11 @@ ADemonNPC* ADemonGameMode::SpawnSideJobNpc(int32 Chapter, const FString& Arch, c
 
 void ADemonGameMode::CleanupSideJobNpcs()
 {
+    if (SideJobRivalCar)
+    {
+        SideJobRivalCar->Destroy();
+        SideJobRivalCar = nullptr;
+    }
     for (ADemonNPC* Npc : SideJobNpcs)
     {
         if (Npc && !Npc->bDead)
@@ -3795,6 +3819,27 @@ bool ADemonGameMode::StartSideJob(int32 Kind, APlayerController* PC)
         SideJobPoints.Add(Pt(-900.0f, 100.0f));
         SideJobTimeLeft = 55.0f;
         Marker = SideJobPoints[0];
+        // Spawn an AI rival car that races the same checkpoint route.
+        UStaticMesh* RivalMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Bespoke/hero_taxi.hero_taxi"));
+        if (!RivalMesh)
+        {
+            RivalMesh = DeliveryCarMesh;
+        }
+        if (RivalMesh)
+        {
+            const FVector RLoc(SideJobBase.X + Right.X * 420.0f - Fwd.X * 520.0f,
+                               SideJobBase.Y + Right.Y * 420.0f - Fwd.Y * 520.0f, 50.0f);
+            FActorSpawnParameters RParams;
+            RParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            SideJobRivalCar = World->SpawnActor<ADemonCar>(
+                ADemonCar::StaticClass(), RLoc, FRotator(0.0f, Fwd.Rotation().Yaw, 0.0f), RParams);
+            if (SideJobRivalCar)
+            {
+                SideJobRivalCar->SetBodyMesh(RivalMesh);
+                SideJobRivalCar->ConfigureRacePath(SideJobPoints, 1150.0f);
+                UE_LOG(LogTemp, Display, TEXT("DEMON SIDEJOB: street race rival spawned mesh=%s"), *RivalMesh->GetName());
+            }
+        }
     }
     else if (Kind == DemonSideJob::HitContract)
     {
@@ -4029,8 +4074,10 @@ void ADemonGameMode::UpdateSideJob(APawn* Player, APlayerController* PC, float D
                    SideJobStage, SideJobPoints.Num(), Loc.X, Loc.Y);
         }
         MarkerDist = FVector2D::Distance(PlayerPos, SideJobPoints[SideJobStage]);
-        GS->SideJobText = FString::Printf(TEXT("SIDE JOB: STREET RACE - checkpoint %d/%d  %.0f m  %.0fs"),
-                                           SideJobStage + 1, SideJobPoints.Num(), MarkerDist / 100.0f, FMath::Max(0.0f, SideJobTimeLeft));
+        const int32 RivalCp = SideJobRivalCar ? FMath::Min(SideJobRivalCar->GetRaceIndex(), SideJobPoints.Num()) : 0;
+        GS->SideJobText = FString::Printf(TEXT("SIDE JOB: STREET RACE - checkpoint %d/%d  %.0f m  %.0fs  RIVAL %d/%d"),
+                                           SideJobStage + 1, SideJobPoints.Num(), MarkerDist / 100.0f,
+                                           FMath::Max(0.0f, SideJobTimeLeft), RivalCp, SideJobPoints.Num());
     }
     else if (Kind == DemonSideJob::HitContract)
     {

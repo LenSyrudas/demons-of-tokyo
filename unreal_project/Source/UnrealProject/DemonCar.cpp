@@ -237,6 +237,20 @@ void ADemonCar::ApplyVehicleTuning(int32 EngineLevel, int32 HandlingLevel, int32
            MaxHealth, Health);
 }
 
+void ADemonCar::ConfigureRacePath(const TArray<FVector2D>& Points, float SpeedCm)
+{
+    RacePoints = Points;
+    RaceIndex = 0;
+    RaceSpeed = FMath::Max(400.0f, SpeedCm);
+    bRaceMode = RacePoints.Num() > 0;
+    bRaceFinished = false;
+    bTrafficLoop = false;
+    bPoliceChase = false;
+    State.MaxSpeedScale = 1.15f;
+    State.AccelScale = 1.25f;
+    State.SteerScale = 1.1f;
+}
+
 void ADemonCar::TakeHit(float Damage)
 {
     if (bWrecked || bExploded)
@@ -762,6 +776,41 @@ void ADemonCar::Tick(float DeltaSeconds)
         }
     }
 
+    // Street-race rival AI: drive through the checkpoint list at race pace.
+    if (bRaceMode && !PC && !bRaceFinished && RacePoints.Num() > 0)
+    {
+        const FVector PLoc = GetActorLocation();
+        if (RaceIndex >= RacePoints.Num())
+        {
+            bRaceFinished = true;
+            Throttle = 0.0f;
+            Brake = 1.0f;
+        }
+        else
+        {
+            const FVector2D& CP = RacePoints[RaceIndex];
+            const FVector2D D(CP.X - PLoc.X, CP.Y - PLoc.Y);
+            if (D.Size() < 800.0f)
+            {
+                ++RaceIndex;
+                if (RaceIndex >= RacePoints.Num())
+                {
+                    bRaceFinished = true;
+                    UE_LOG(LogTemp, Display, TEXT("DEMON RACE: rival %s finished"), *GetName());
+                }
+            }
+            if (!bRaceFinished)
+            {
+                const float DesiredYaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
+                const float Diff = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, DesiredYaw);
+                Steer = FMath::Clamp(Diff / 32.0f, -1.0f, 1.0f);
+                Throttle = State.Speed < RaceSpeed ? 1.0f : 0.0f;
+                Brake = 0.0f;
+                Handbrake = (FMath::Abs(Diff) > 65.0f && State.Speed > 1050.0f) ? 1.0f : 0.0f;
+            }
+        }
+    }
+
     // Police AI: steer toward the chase target, brake at close range and apply
     // contact damage to the player (or their car's driver).
     if (bPoliceChase && !PC)
@@ -819,8 +868,8 @@ void ADemonCar::Tick(float DeltaSeconds)
     State.Step(Throttle, Steer, Brake, Handbrake, DeltaSeconds);
     if (bTrafficLoop)
     {
-        // Ambient cars cruise gently instead of accelerating to top speed.
-        State.Speed = FMath::Clamp(State.Speed, 0.0f, 1150.0f);
+        // Ambient cars cruise gently; the cap follows the time-of-day schedule.
+        State.Speed = FMath::Clamp(State.Speed, 0.0f, TrafficSpeedCap);
     }
     SetActorRotation(FRotator(0.0f, State.YawDeg, 0.0f));
     ApplyPhysicsDrive(Throttle, Steer, Brake, Handbrake, DeltaSeconds);

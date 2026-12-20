@@ -44,6 +44,13 @@ public:
      *  carjacks it. */
     void ConfigurePoliceChase(AActor* Target);
 
+    /** Street-race rival: drives through a list of world-space checkpoints. */
+    void ConfigureRacePath(const TArray<FVector2D>& Points, float SpeedCm);
+    int32 GetRaceIndex() const { return RaceIndex; }
+    bool IsRaceFinished() const { return bRaceFinished; }
+    /** Ambient traffic speed cap (time-of-day schedule). */
+    void SetTrafficSpeedCap(float Cap) { TrafficSpeedCap = FMath::Clamp(Cap, 400.0f, 1600.0f); }
+
     /** Gunfire damage: wrecks a driven car, or blows up an empty one with a
      *  AoE that hurts nearby characters and pedestrians. */
     void TakeHit(float Damage);
@@ -95,6 +102,12 @@ private:
     float CamDist = 900.0f;
     float LookIdleTimer = 0.0f;
     bool bTrafficLoop = false;
+    float TrafficSpeedCap = 1150.0f;
+    bool bRaceMode = false;
+    bool bRaceFinished = false;
+    TArray<FVector2D> RacePoints;
+    int32 RaceIndex = 0;
+    float RaceSpeed = 1150.0f;
     FVector TrafficHome = FVector::ZeroVector;
     float TrafficYawDeg = 0.0f;
     float TrafficSpanCm = 0.0f;

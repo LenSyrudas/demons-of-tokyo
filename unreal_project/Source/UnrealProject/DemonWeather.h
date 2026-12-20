@@ -25,6 +25,7 @@ public:
 
     void ApplyWeatherMode(int32 Mode);
     int32 GetWeatherMode() const { return CurrentMode; }
+    float GetDayPhase() const { return DayPhase; }
 
 private:
     UPROPERTY()

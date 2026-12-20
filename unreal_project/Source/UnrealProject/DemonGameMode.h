@@ -120,6 +120,10 @@ protected:
     float PhotoModeStartReal = 0.0f;
     /** Passive property income timer (seconds until next payout). */
     float PropertyIncomeTimer = 60.0f;
+    /** Street-race rival car + time-of-day traffic schedule timer. */
+    UPROPERTY()
+    TObjectPtr<class ADemonCar> SideJobRivalCar;
+    float TrafficScheduleTimer = 3.0f;
     TArray<FPendingRespawn> PendingRespawns;
     UPROPERTY()
     TObjectPtr<class ADemonCar> FirstCar;
