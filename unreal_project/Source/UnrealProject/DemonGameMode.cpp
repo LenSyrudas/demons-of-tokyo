@@ -152,6 +152,20 @@ void ADemonGameMode::BeginPlay()
             UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO loop_start=rain"));
         }
     }
+    // Adaptive combat score (fades in while wanted/in combat).
+    CombatAudio = NewObject<UAudioComponent>(this);
+    if (CombatAudio)
+    {
+        CombatAudio->bAutoActivate = false;
+        CombatAudio->SetSound(DemonAudio::Get(TEXT("SW_Combat")));
+        CombatAudio->RegisterComponent();
+        CombatAudio->SetVolumeMultiplier(0.0f);
+        if (CombatAudio->Sound)
+        {
+            CombatAudio->Play();
+            UE_LOG(LogTemp, Display, TEXT("DEMON AUDIO loop_start=combat"));
+        }
+    }
     if (ADemonGameState* GS = GetGameState<ADemonGameState>())
     {
         ApplyWeatherSettings(GS->Campaign);
@@ -396,7 +410,8 @@ void ADemonGameMode::SpawnRuntimeActors()
             else if (Label.StartsWith(TEXT("World_City_")) || Label.StartsWith(TEXT("World_Promenade")) ||
                      Label.StartsWith(TEXT("World_Crosswalk_")) || Label.StartsWith(TEXT("World_RealTree_")) ||
                      Label.StartsWith(TEXT("World_RealProp_")) || Label.StartsWith(TEXT("World_Park")) ||
-                     Label.StartsWith(TEXT("World_Kiosk_")) || Label.StartsWith(TEXT("World_NeonArch_")))
+                     Label.StartsWith(TEXT("World_Kiosk_")) || Label.StartsWith(TEXT("World_NeonArch_")) ||
+                     Label.StartsWith(TEXT("World_Flagship_")))
             {
                 CentralWorldActors.Add(Actor);
             }
@@ -540,7 +555,7 @@ void ADemonGameMode::SpawnRuntimeActors()
             {
                 continue;
             }
-            const int32 Count = (Zone == 1) ? 16 : 8;
+            const int32 Count = (Zone == 1) ? 26 : 8;
             int32 SpawnedHere = 0;
             for (int32 i = 0; i < Count; ++i)
             {
@@ -702,6 +717,17 @@ void ADemonGameMode::PrepareActiveMission()
             bHasActiveMission = true;
             GS->ActiveMissionText = Tracker.ProgressText();
             GS->ActiveMarkerWorld = ActiveMarker;
+            // Cinematic mission briefing card + dispatch subtitle.
+            GS->MissionIntroTitle = M.Title;
+            GS->MissionIntroSub = FString::Printf(TEXT("CHAPTER %d  -  %s    [%s]    REWARD $%d  +%d XP"),
+                                                  Ch.Id, *Ch.Name.Replace(TEXT("_"), TEXT(" ")).ToUpper(),
+                                                  *M.Type.ToUpper(), M.Money, M.XP);
+            GS->MissionIntroTimer = 4.8f;
+            if (GetWorld())
+            {
+                GS->ShowSubtitle(FString::Printf(TEXT("[DISPATCH] %s"), *M.Title),
+                                 GetWorld()->GetRealTimeSeconds(), 5.0f);
+            }
             return;
         }
     }
@@ -946,6 +972,7 @@ void ADemonGameMode::Tick(float DeltaSeconds)
     GS->BannerTimer = FMath::Max(0.0f, GS->BannerTimer - DeltaSeconds);
     GS->HitMarkerTimer = FMath::Max(0.0f, GS->HitMarkerTimer - DeltaSeconds);
     GS->HurtFlashTimer = FMath::Max(0.0f, GS->HurtFlashTimer - DeltaSeconds);
+    GS->MissionIntroTimer = FMath::Max(0.0f, GS->MissionIntroTimer - DeltaSeconds);
     if (World->GetRealTimeSeconds() > GS->SubtitleUntil)
     {
         GS->SubtitleText.Reset();
@@ -1105,6 +1132,11 @@ void ADemonGameMode::Tick(float DeltaSeconds)
             const int32 GainedMoney = GS->Campaign.Money - MoneyBefore;
             const int32 GainedXP = GS->Campaign.XP - XPBefore;
             GS->ShowBanner(FString::Printf(TEXT("MISSION PASSED!   +$%d   +%d XP"), GainedMoney, GainedXP), 0, 3.5f);
+            if (World && !GS->MissionIntroTitle.IsEmpty())
+            {
+                GS->ShowSubtitle(FString::Printf(TEXT("[DISPATCH] Mission passed: %s"), *GS->MissionIntroTitle),
+                                 World->GetRealTimeSeconds(), 5.0f);
+            }
             DemonAudio::Play(this, TEXT("SW_MissionPass"), 0.85f);
             DemonAudio::Play(this, TEXT("SW_Cash"), 0.5f);
             if (ADemonCharacter* RewardChar = Cast<ADemonCharacter>(Player))
@@ -1292,6 +1324,17 @@ void ADemonGameMode::Tick(float DeltaSeconds)
                    (FirstCar && FirstCar->IsHidden()) ? 1 : 0);
             CarBombTestPhase = 0;
         }
+    }
+    // Adaptive combat score: fade in during wanted/combat/boss fights.
+    if (CombatAudio)
+    {
+        const bool bCombat = GS->Campaign.WantedLevel > 0 || GS->HurtFlashTimer > 0.0f ||
+                             (ActiveBoss && IsValid(ActiveBoss) && !ActiveBoss->bDead) ||
+                             (ActiveSideJob == DemonSideJob::HitContract && SideJobStage > 0) ||
+                             (ActiveSideJob == DemonSideJob::Rampage && SideJobStage > 0);
+        const float TargetVol = bCombat ? 0.30f : 0.0f;
+        CombatMusicVol = FMath::FInterpTo(CombatMusicVol, TargetVol, DeltaSeconds, 1.6f);
+        CombatAudio->SetVolumeMultiplier(CombatMusicVol * DemonAudio::GetMusicVolume());
     }
     UpdatePolice(Player, DeltaSeconds);
     UpdateRespawns(DeltaSeconds);

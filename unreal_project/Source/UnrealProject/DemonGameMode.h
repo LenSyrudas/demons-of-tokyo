@@ -256,6 +256,9 @@ protected:
     TObjectPtr<class ADemonWeather> WeatherActor;
     UPROPERTY()
     TObjectPtr<class UAudioComponent> RainAudio;
+    UPROPERTY()
+    TObjectPtr<class UAudioComponent> CombatAudio;
+    float CombatMusicVol = 0.0f;
     /** Persist settings/progression when leaving settings or closing pause. */
     void SaveSettingsIfDirty(class APlayerController* PC, class ADemonGameState* GS);
     /** Rebind one action to NewKey (swapping on conflict), update notices + save flag. */

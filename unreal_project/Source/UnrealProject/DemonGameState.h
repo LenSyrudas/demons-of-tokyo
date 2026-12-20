@@ -60,6 +60,11 @@ public:
     FString SubtitleText;
     float SubtitleUntil = 0.0f;
 
+    /** Cinematic mission intro card (letterbox + title/reward). */
+    FString MissionIntroTitle;
+    FString MissionIntroSub;
+    float MissionIntroTimer = 0.0f;
+
     void ShowSubtitle(const FString& InText, float NowSeconds, float Seconds = 4.0f)
     {
         SubtitleText = InText;

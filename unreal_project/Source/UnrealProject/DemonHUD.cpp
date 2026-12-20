@@ -544,6 +544,40 @@ void ADemonHUD::DrawHUD()
         Text(W * 0.5f, H - 26.0f, Hint, FLinearColor(0.65f, 0.78f, 0.95f, 0.75f), true);
     }
 
+    // ---------------- Cinematic mission intro card ----------------
+    if (GS->MissionIntroTimer > 0.0f && GS->MenuScreen == DemonMenu::None && !GS->MissionIntroTitle.IsEmpty())
+    {
+        const float Total = 4.8f;
+        const float Elapsed = Total - GS->MissionIntroTimer;
+        const float Alpha = FMath::Clamp(Elapsed / 0.45f, 0.0f, 1.0f) *
+                            FMath::Clamp(GS->MissionIntroTimer / 0.7f, 0.0f, 1.0f);
+        const float LetterH = 64.0f * Alpha;
+        DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.88f * Alpha), 0.0f, 0.0f, W, LetterH);
+        DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.88f * Alpha), 0.0f, H - LetterH, W, LetterH);
+        DrawRect(FLinearColor(1.0f, 0.78f, 0.18f, 0.85f * Alpha), 0.0f, LetterH, W, 2.0f);
+        DrawRect(FLinearColor(1.0f, 0.78f, 0.18f, 0.85f * Alpha), 0.0f, H - LetterH - 2.0f, W, 2.0f);
+        // Centered title + chapter/type/reward subtitle.
+        {
+            float TW = 0.0f, TH = 0.0f;
+            Canvas->TextSize(Font, GS->MissionIntroTitle, TW, TH);
+            const float S = 2.1f;
+            const float TX = W * 0.5f - TW * S * 0.5f;
+            const float TY = H * 0.28f;
+            FCanvasTextItem Shadow(FVector2D(TX + 4.0f, TY + 4.0f), FText::FromString(GS->MissionIntroTitle), Font,
+                                   FLinearColor(0.0f, 0.0f, 0.0f, 0.75f * Alpha));
+            Shadow.Scale = FVector2D(S, S);
+            Canvas->DrawItem(Shadow);
+            FCanvasTextItem Item(FVector2D(TX, TY), FText::FromString(GS->MissionIntroTitle), Font,
+                                 DemonAccessibility::AdjustColor(FLinearColor(1.0f, 0.84f, 0.22f, Alpha), C.ColorblindMode));
+            Item.Scale = FVector2D(S, S);
+            Canvas->DrawItem(Item);
+        }
+        Text(W * 0.5f, H * 0.28f + 72.0f, GS->MissionIntroSub,
+             FLinearColor(0.80f, 0.88f, 0.98f, Alpha), true);
+        Text(W * 0.5f, H * 0.28f + 100.0f, TEXT("NEO-KYOTO METRO POLICE SCANNER  //  INCOMING CONTRACT"),
+             FLinearColor(0.55f, 0.68f, 0.85f, 0.85f * Alpha), true);
+    }
+
     // ---------------- Subtitles / radio captions ----------------
     if (C.bSubtitles && !GS->SubtitleText.IsEmpty() && World->GetRealTimeSeconds() < GS->SubtitleUntil)
     {

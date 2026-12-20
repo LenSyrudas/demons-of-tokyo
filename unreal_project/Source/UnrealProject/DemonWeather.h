@@ -42,6 +42,9 @@ private:
     UPROPERTY()
     TObjectPtr<UExponentialHeightFogComponent> FogComp;
 
+    UPROPERTY()
+    TObjectPtr<class UMaterialInstanceDynamic> SkyMID;
+
     TArray<FVector> DropPos;
     TArray<float> DropSpeed;
     TArray<float> DropLen;
@@ -55,6 +58,9 @@ private:
     int32 CurrentMode = -1;
     float LightningTimer = 7.0f;
     float LightningFlash = 0.0f;
+    float DayPhase = 0.0f;
+    float LastLightPhase = -1.0f;
+    float DayCycleSeconds = 600.0f;
 
     static constexpr float ClearSunIntensity = 3.8f;
     static constexpr float RainSunIntensity = 2.1f;

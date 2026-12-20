@@ -188,9 +188,9 @@ AUDIO_SOUNDS = (
     'SW_ShotPistol', 'SW_ShotSmg', 'SW_Punch', 'SW_HitFlesh', 'SW_Reload',
     'SW_Footstep', 'SW_Explosion', 'SW_Siren', 'SW_CarEngine', 'SW_Skid',
     'SW_AmbCity', 'SW_Radio', 'SW_MissionPass', 'SW_Wasted', 'SW_Cash',
-    'SW_Pickup', 'SW_Interact', 'SW_Rain', 'SW_Thunder',
+    'SW_Pickup', 'SW_Interact', 'SW_Rain', 'SW_Thunder', 'SW_Combat',
 )
-AUDIO_LOOPS = ('SW_Siren', 'SW_CarEngine', 'SW_Skid', 'SW_AmbCity', 'SW_Radio', 'SW_Rain')
+AUDIO_LOOPS = ('SW_Siren', 'SW_CarEngine', 'SW_Skid', 'SW_AmbCity', 'SW_Radio', 'SW_Rain', 'SW_Combat')
 
 
 def _write_wav(path, samples):
@@ -364,6 +364,30 @@ def _gen_sound(name):
             crackle = rnd2.uniform(-1, 1) * math.exp(-t * 5.0) * (0.5 if (t < 0.35 and rnd2.random() < 0.05) else 0.0)
             out.append((lp * 2.4 + lp2 * 0.8 + crackle) * env)
         return _norm(out, 0.85)
+    if name == 'SW_Combat':
+        dur = 8.0
+        n = int(dur * sr)
+        buf = [0.0] * n
+        rnd2 = random.Random('combat')
+        beat = 0.4
+        for b in range(20):
+            t0 = b * beat
+            s0 = int(t0 * sr)
+            for i in range(int(0.30 * sr)):
+                if s0 + i < n:
+                    t = i / sr
+                    # Driving kick + snare + low pulse for tense wanted/combat music.
+                    v = math.sin(2 * math.pi * (58.0 + 70.0 * math.exp(-t * 30.0)) * t) * math.exp(-t * 14.0) * 0.9
+                    if b % 2 == 1:
+                        v += rnd2.uniform(-1, 1) * math.exp(-t * 24.0) * 0.35
+                    if b % 4 == 3:
+                        v += math.sin(2 * math.pi * 146.8 * t) * math.exp(-t * 8.0) * 0.25
+                    buf[s0 + i] += v
+        for s in range(n):
+            t = s / float(sr)
+            buf[s] += math.sin(2 * math.pi * 36.7 * t) * 0.18 * (0.65 + 0.35 * math.sin(2 * math.pi * 0.5 * t))
+            buf[s] += math.sin(2 * math.pi * 73.4 * t) * 0.10 * (0.65 + 0.35 * math.sin(2 * math.pi * 0.5 * t))
+        return _norm(_loopify(buf, 0.2), 0.75)
     if name == 'SW_Radio':
         dur = 8.0
         n = int(dur * sr)
@@ -1470,6 +1494,53 @@ def create_ripple_material(tex):
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(full_path)
     unreal.log(f'Created rain ripple material: {full_path}')
+    return mat
+
+
+def create_sky_cycle_material(tex):
+    """Sky dome material with SkyBoost/SkyTint parameters so the runtime
+    day/night cycle can darken and tint the real Poly Haven equirect."""
+    name = 'M_SkyDomeCycle'
+    full_path = f'/Game/Materials/{name}'
+    if unreal.EditorAssetLibrary.does_asset_exist(full_path):
+        return unreal.EditorAssetLibrary.load_asset(full_path)
+    mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, '/Game/Materials', unreal.Material, unreal.MaterialFactoryNew())
+    if mat is None:
+        return None
+    mel = unreal.MaterialEditingLibrary
+    try:
+        mat.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_UNLIT)
+        mat.set_editor_property('two_sided', True)
+        mat.set_editor_property('blend_mode', unreal.BlendMode.BLEND_OPAQUE)
+        mat.set_editor_property('is_sky', True)
+        mat.set_editor_property('disable_depth_test', True)
+    except Exception as exc:
+        unreal.log_warning(f'sky cycle material flags failed: {exc}')
+    ts = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample)
+    ts.set_editor_property('texture', tex)
+    boost = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter)
+    boost.set_editor_property('parameter_name', 'SkyBoost')
+    try:
+        boost.set_editor_property('default_value', 0.45)
+    except Exception:
+        pass
+    tint = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter)
+    tint.set_editor_property('parameter_name', 'SkyTint')
+    try:
+        tint.set_editor_property('default_value', unreal.LinearColor(0.82, 0.90, 1.12, 1.0))
+    except Exception:
+        pass
+    mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+    mel.connect_material_expressions(ts, 'RGB', mul, 'A')
+    mel.connect_material_expressions(boost, '', mul, 'B')
+    mul2 = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply)
+    mel.connect_material_expressions(mul, '', mul2, 'A')
+    mel.connect_material_expressions(tint, '', mul2, 'B')
+    mel.connect_material_property(mul2, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(full_path)
+    unreal.log(f'Created sky cycle material: {full_path}')
     return mat
 
 
@@ -3006,6 +3077,144 @@ def spawn_rooftop_details(building_actors, kit) -> int:
     return count
 
 
+def spawn_flagship_district(kit, props) -> int:
+    """Neo-Kyoto flagship dressing: 5-tier pagoda landmark, an open-front
+    enterable night-market shop (solid walls/counter), food stalls and a
+    holographic billboard tower around the central promenade."""
+    if not kit:
+        return 0
+    count = 0
+    cyl = unreal.EditorAssetLibrary.load_asset('/Engine/BasicShapes/Cylinder.Cylinder')
+    cone = unreal.EditorAssetLibrary.load_asset('/Engine/BasicShapes/Cone.Cone')
+
+    def solid_box(x, y, z, w, d, h, mat_key, yaw, label, solid=False):
+        nonlocal count
+        a = _art_cube(kit, x, y, z, w, d, h, mat_key, yaw, label)
+        if a is not None:
+            if solid:
+                try:
+                    set_actor_collision_profile(a, 'BlockAll')
+                except Exception:
+                    pass
+            count += 1
+        return a
+
+    # --- 5-tier pagoda landmark ---
+    px, py = -24000.0, 10500.0
+    solid_box(px, py, 30.0, 1250.0, 1250.0, 60.0, 'm_concrete_stone', 0.0, 'World_Flagship_Pagoda_Base', True)
+    z = 60.0
+    for tier in range(5):
+        bw = 760.0 - tier * 110.0
+        bh = 235.0
+        solid_box(px, py, z + bh * 0.5, bw, bw, bh, 'm_accentred', 0.0,
+                  f'World_Flagship_Pagoda_Body{tier}')
+        # dark corner posts
+        for sx in (-1.0, 1.0):
+            for sy in (-1.0, 1.0):
+                solid_box(px + sx * (bw * 0.44), py + sy * (bw * 0.44), z + bh * 0.5,
+                          38.0, 38.0, bh, 'm_roof', 0.0,
+                          f'World_Flagship_Pagoda_Post{tier}_{int(sx)}_{int(sy)}')
+        z += bh
+        roof_w = bw + 260.0
+        if cone is not None:
+            a = spawn_static_mesh_actor(px, py, z + 38.0, cone,
+                                        scale_x=roof_w / 100.0, scale_y=roof_w / 100.0, scale_z=0.62,
+                                        material=kit.get('m_roof'),
+                                        label=f'World_Flagship_Pagoda_Roof{tier}')
+            if a is not None:
+                set_actor_collision_profile(a, 'NoCollision')
+                count += 1
+        z += 74.0
+        # glowing lanterns under each roof tier
+        for k in range(4):
+            ang = math.pi * 0.25 + k * math.pi * 0.5
+            lx = px + (roof_w * 0.36) * math.cos(ang)
+            ly = py + (roof_w * 0.36) * math.sin(ang)
+            solid_box(lx, ly, z - 42.0, 42.0, 42.0, 56.0, 'm_lamp', 0.0,
+                      f'World_Flagship_Pagoda_Lantern{tier}_{k}')
+    _spawn_point_light(px, py, 520.0, (255, 170, 96), 1900.0, 2400.0, 'World_Flagship_PagodaLight')
+
+    # --- Open-front enterable night-market shop (x=8200, y=2350) ---
+    sx, sy = 8200.0, 2350.0
+    solid_box(sx, sy, 16.0, 980.0, 760.0, 10.0, 'm_sidewalk_world', 0.0,
+              'World_Flagship_Shop_Floor')
+    # back wall + side walls (solid so the player walks through the open front)
+    solid_box(sx, sy + 360.0, 190.0, 980.0, 26.0, 350.0, 'm_concrete_dark', 0.0,
+              'World_Flagship_Shop_BackWall', True)
+    solid_box(sx - 480.0, sy, 190.0, 26.0, 720.0, 350.0, 'm_concrete_dark', 0.0,
+              'World_Flagship_Shop_LeftWall', True)
+    solid_box(sx + 480.0, sy, 190.0, 26.0, 720.0, 350.0, 'm_concrete_dark', 0.0,
+              'World_Flagship_Shop_RightWall', True)
+    solid_box(sx, sy, 372.0, 1060.0, 840.0, 24.0, 'm_roof', 0.0,
+              'World_Flagship_Shop_Roof')
+    # counter + shelves + neon storefront sign + warm interior light
+    solid_box(sx, sy - 270.0, 74.0, 660.0, 85.0, 132.0, 'm_wood', 0.0,
+              'World_Flagship_Shop_Counter', True)
+    solid_box(sx, sy + 335.0, 210.0, 760.0, 24.0, 240.0, 'm_wood', 0.0,
+              'World_Flagship_Shop_Shelves')
+    for row in range(3):
+        solid_box(sx, sy + 312.0, 105.0 + row * 78.0, 700.0, 10.0, 12.0, 'm_neon_amber', 0.0,
+                  f'World_Flagship_Shop_ShelfGlow{row}')
+    solid_box(sx, sy - 430.0, 345.0, 820.0, 18.0, 88.0, 'm_neon_board', 0.0,
+              'World_Flagship_Shop_SignBoard')
+    solid_box(sx, sy - 442.0, 360.0, 600.0, 8.0, 16.0, 'm_neon_cyan', 0.0,
+              'World_Flagship_Shop_SignNeon')
+    solid_box(sx - 290.0, sy - 442.0, 325.0, 150.0, 8.0, 10.0, 'm_neon_pink', 0.0,
+              'World_Flagship_Shop_SignNeon2')
+    _spawn_point_light(sx, sy, 300.0, (255, 190, 120), 900.0, 900.0, 'World_Flagship_ShopLight')
+    if props:
+        for k, name in enumerate(('atm_machine', 'public_trash_can', 'park_bench')):
+            mesh = props.get(name)
+            if mesh is not None:
+                ox = sx + 760.0 if k == 0 else (sx - 740.0 if k == 1 else sx - 760.0)
+                oy = sy - 200.0 if k < 2 else sy - 120.0
+                a = spawn_static_mesh_actor(ox, oy, 14.0, mesh,
+                                            label=f'World_Flagship_ShopProp_{k}',
+                                            yaw=180.0 if k == 0 else 0.0)
+                if a is not None:
+                    set_actor_collision_profile(a, 'NoCollision')
+                    count += 1
+
+    # --- Night-market food stalls along the promenade ---
+    for si, stx in enumerate((-15500.0, -11500.0, -7500.0, -3500.0)):
+        sty = 1920.0
+        solid_box(stx, sty, 62.0, 430.0, 210.0, 104.0, 'm_wood', 0.0,
+                  f'World_Flagship_Stall_{si}_Counter', True)
+        for pxo in (-190.0, 190.0):
+            solid_box(stx + pxo, sty + 85.0, 165.0, 34.0, 34.0, 230.0, 'm_metal', 0.0,
+                      f'World_Flagship_Stall_{si}_Post{int(pxo)}')
+        solid_box(stx, sty, 292.0, 500.0, 300.0, 18.0,
+                  WORLD_ART_AWNING_KEYS[si % len(WORLD_ART_AWNING_KEYS)], 0.0,
+                  f'World_Flagship_Stall_{si}_Awning')
+        solid_box(stx, sty - 102.0, 178.0, 300.0, 8.0, 12.0,
+                  WORLD_ART_NEON_KEYS[si % len(WORLD_ART_NEON_KEYS)], 0.0,
+                  f'World_Flagship_Stall_{si}_Neon')
+        for lk in (-1.0, 1.0):
+            solid_box(stx + lk * 205.0, sty - 120.0, 250.0, 34.0, 34.0, 44.0, 'm_lamp', 0.0,
+                      f'World_Flagship_Stall_{si}_Lantern{int(lk)}')
+        _spawn_point_light(stx, sty, 230.0, (255, 178, 108), 520.0, 720.0,
+                           f'World_Flagship_StallLight_{si}')
+
+    # --- Holographic billboard tower ---
+    bx, by = 20500.0, 2350.0
+    if cyl is not None:
+        a = spawn_static_mesh_actor(bx, by, 430.0, cyl, scale_x=0.55, scale_y=0.55, scale_z=8.6,
+                                    material=kit.get('m_metal'), label='World_Flagship_Billboard_Mast')
+        if a is not None:
+            set_actor_collision_profile(a, 'NoCollision')
+            count += 1
+    solid_box(bx, by - 25.0, 760.0, 1100.0, 34.0, 520.0, 'm_neon_board', 0.0,
+              'World_Flagship_Billboard_Board')
+    for k, key in enumerate(('m_neon_pink', 'm_neon_cyan', 'm_neon_amber')):
+        solid_box(bx - 260.0 + k * 260.0, by - 46.0, 650.0 + (k % 2) * 150.0,
+                  170.0, 10.0, 210.0, key, 0.0, f'World_Flagship_Billboard_Bar{k}')
+    _spawn_point_light(bx, by - 150.0, 720.0, (90, 210, 255), 1500.0, 2000.0,
+                       'World_Flagship_BillboardLight')
+
+    unreal.log(f'Spawned flagship district actors: {count}')
+    return count
+
+
 def spawn_gameplay_content(assets, manifest):
     """Spawn world, environment, buildings and all gameplay markers."""
     kit = assets['materials']
@@ -3062,6 +3271,7 @@ def spawn_gameplay_content(assets, manifest):
     spawn_realism_details(assets.get('materials', {}))
     spawn_district_realism(manifest, assets.get('real_trees', {}),
                            assets.get('real_props', {}), assets.get('materials', {}))
+    spawn_flagship_district(assets.get('materials', {}), assets.get('real_props', {}))
 
     # UI widget blueprint (the UIManager contract asset)
     ensure_directory('/Game/UI')
@@ -3201,7 +3411,7 @@ def build_level() -> None:
     particle_tex = ensure_particle_textures()
     fire_mat = create_sprite_material('M_FireSprite', particle_tex.get('fire_01'), additive=True)
     smoke_mat = create_sprite_material('M_SmokeSprite', particle_tex.get('smoke_01'), additive=False)
-    sky_mat = create_sprite_material('M_SkyDomeTone', None, sky=True, sky_texture=sky_equirect)
+    sky_mat = create_sky_cycle_material(sky_equirect)
     rain_mat = create_rain_material()
     ripple_tex = ensure_rain_ripple_texture()
     ripple_mat = create_ripple_material(ripple_tex)

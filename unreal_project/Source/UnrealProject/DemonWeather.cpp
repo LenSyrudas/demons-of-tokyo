@@ -6,6 +6,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/SkyLight.h"
@@ -13,6 +14,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -85,6 +87,37 @@ void ADemonWeather::BeginPlay()
             if (UExponentialHeightFogComponent* C = It->GetComponent())
             {
                 FogComp = C;
+                break;
+            }
+        }
+        for (TActorIterator<AActor> It(World); It; ++It)
+        {
+            bool bSkyDome = false;
+            for (const FName& Tag : It->Tags)
+            {
+                if (Tag.ToString() == TEXT("DemonLabel:SkyDome"))
+                {
+                    bSkyDome = true;
+                    break;
+                }
+            }
+            if (!bSkyDome && It->GetName().Contains(TEXT("SkyDome")))
+            {
+                bSkyDome = true;
+            }
+            if (bSkyDome)
+            {
+                if (UStaticMeshComponent* SM = It->FindComponentByClass<UStaticMeshComponent>())
+                {
+                    if (UMaterialInterface* BaseMat = SM->GetMaterial(0))
+                    {
+                        SkyMID = UMaterialInstanceDynamic::Create(BaseMat, this);
+                        if (SkyMID)
+                        {
+                            SM->SetMaterial(0, SkyMID);
+                        }
+                    }
+                }
                 break;
             }
         }
@@ -163,24 +196,68 @@ void ADemonWeather::InitRain()
 void ADemonWeather::RefreshLighting()
 {
     const bool bRain = CurrentMode == 1;
+    // Time-of-day keyframes: golden hour -> night -> dawn -> day -> golden.
+    struct FTimeKey
+    {
+        float T, Pitch, SunInt, SkyInt, FogDensity, SkyBoost;
+        FLinearColor SunColor, SkyTint;
+    };
+    static const FTimeKey Keys[] = {
+        {0.00f, -14.0f, 3.8f, 0.82f, 0.0028f, 0.45f, FLinearColor(1.0f, 0.73f, 0.49f), FLinearColor(0.82f, 0.90f, 1.12f)},
+        {0.25f, -38.0f, 0.12f, 0.16f, 0.0058f, 0.12f, FLinearColor(0.48f, 0.60f, 0.92f), FLinearColor(0.20f, 0.26f, 0.48f)},
+        {0.50f, -12.0f, 3.4f, 0.78f, 0.0030f, 0.42f, FLinearColor(1.0f, 0.70f, 0.48f), FLinearColor(0.86f, 0.88f, 1.06f)},
+        {0.75f, -38.0f, 5.4f, 1.02f, 0.0018f, 0.72f, FLinearColor(1.0f, 0.95f, 0.88f), FLinearColor(0.96f, 0.98f, 1.02f)},
+        {1.00f, -14.0f, 3.8f, 0.82f, 0.0028f, 0.45f, FLinearColor(1.0f, 0.73f, 0.49f), FLinearColor(0.82f, 0.90f, 1.12f)},
+    };
+    const float T = FMath::Clamp(DayPhase, 0.0f, 0.999f);
+    int32 Idx = 0;
+    while (Idx < 3 && T > Keys[Idx + 1].T)
+    {
+        ++Idx;
+    }
+    const FTimeKey& A = Keys[Idx];
+    const FTimeKey& B = Keys[Idx + 1];
+    const float U = FMath::Clamp((T - A.T) / FMath::Max(0.0001f, B.T - A.T), 0.0f, 1.0f);
+    const float Pitch = FMath::Lerp(A.Pitch, B.Pitch, U);
+    float SunInt = FMath::Lerp(A.SunInt, B.SunInt, U);
+    float SkyInt = FMath::Lerp(A.SkyInt, B.SkyInt, U);
+    float FogD = FMath::Lerp(A.FogDensity, B.FogDensity, U);
+    const float SkyBoost = FMath::Lerp(A.SkyBoost, B.SkyBoost, U);
+    const FLinearColor SkyTint = FMath::Lerp(A.SkyTint, B.SkyTint, U);
+    FLinearColor SunCol = FMath::Lerp(A.SunColor, B.SunColor, U);
+    if (bRain)
+    {
+        SunInt *= 0.55f;
+        SkyInt *= 0.73f;
+        FogD += 0.0052f;
+        SunCol = FMath::Lerp(SunCol, FLinearColor(0.74f, 0.82f, 0.95f), 0.65f);
+    }
     if (SunComp)
     {
-        SunComp->SetIntensity(bRain ? RainSunIntensity : ClearSunIntensity);
-        SunComp->SetLightColor(bRain ? FLinearColor(0.74f, 0.82f, 0.95f)
-                                     : FLinearColor(1.0f, 0.73f, 0.49f));
+        SunComp->SetIntensity(SunInt);
+        SunComp->SetLightColor(SunCol);
+        if (AActor* SunActor = SunComp->GetOwner())
+        {
+            SunActor->SetActorRotation(FRotator(Pitch, 52.0f, 0.0f));
+        }
     }
     if (SkyComp)
     {
-        SkyComp->SetIntensity(bRain ? RainSkyIntensity : ClearSkyIntensity);
+        SkyComp->SetIntensity(SkyInt);
     }
     if (FogComp)
     {
-        FogComp->SetFogDensity(bRain ? 0.0085f : 0.0028f);
-        FogComp->SetFogInscatteringColor(bRain ? FLinearColor(0.34f, 0.40f, 0.50f)
-                                               : FLinearColor(0.52f, 0.42f, 0.38f));
+        FogComp->SetFogDensity(FogD);
+        const FLinearColor FogCol = bRain ? FLinearColor(0.34f, 0.40f, 0.50f) : FLinearColor(0.52f, 0.42f, 0.38f);
+        FogComp->SetFogInscatteringColor(FogCol * FMath::Lerp(0.35f, 1.0f, FMath::Clamp(SkyInt / 0.82f, 0.0f, 1.0f)));
         FogComp->SetVolumetricFogAlbedo(bRain ? FColor(172, 186, 208) : FColor(240, 222, 208));
         FogComp->SetVolumetricFogDistance(bRain ? 12000.0f : 16000.0f);
         FogComp->SetFogMaxOpacity(bRain ? 0.88f : 0.70f);
+    }
+    if (SkyMID)
+    {
+        SkyMID->SetScalarParameterValue(FName(TEXT("SkyBoost")), SkyBoost);
+        SkyMID->SetVectorParameterValue(FName(TEXT("SkyTint")), bRain ? FLinearColor(SkyTint.R * 0.85f, SkyTint.G * 0.90f, SkyTint.B * 1.02f, 1.0f) : SkyTint);
     }
 }
 
@@ -194,6 +271,7 @@ void ADemonWeather::ApplyWeatherMode(int32 Mode)
     CurrentMode = NewMode;
     LightningFlash = 0.0f;
     LightningTimer = FMath::FRandRange(6.0f, 14.0f);
+    LastLightPhase = DayPhase;
     RefreshLighting();
     if (RainISM)
     {
@@ -216,6 +294,17 @@ void ADemonWeather::Tick(float DeltaSeconds)
     if (Mode != CurrentMode)
     {
         ApplyWeatherMode(Mode);
+    }
+    // Slow day/night cycle (10 minutes); update lighting when the phase moves.
+    DayPhase += DeltaSeconds / DayCycleSeconds;
+    if (DayPhase >= 1.0f)
+    {
+        DayPhase -= 1.0f;
+    }
+    if (LightningFlash <= 0.0f && FMath::Abs(DayPhase - LastLightPhase) > 0.002f)
+    {
+        LastLightPhase = DayPhase;
+        RefreshLighting();
     }
     if (CurrentMode != 1 || !RainISM)
     {
