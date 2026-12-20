@@ -59,6 +59,7 @@ with `apply_scale_options='FBX_SCALE_ALL'`, and writes
 | `hero_gt` | `hero_gt.fbx` | 1,160 | 9 | Bespoke "Kitsune GT" wedge sports car (4.6 m x 1.95 m x 1.3 m): lofted red chassis, dark glass cabin, spoiler, splitter, diffuser, twin exhausts, wheels, headlights/DRL, full-width red tail bar. Used as the first Neo-Kyoto `Vehicle_1_0` marker, ambient traffic car and Black Market garage delivery car. |
 | `hero_neko` | `hero_neko.fbx` | 1,988 | 5 | Golden/white maneki-neko collectible statue (~1.1 m) with pedestal, collar/bell, raised paw and glowing koban coin. Spawned twice per district as the 16 Neon Neko collectibles. |
 | `hero_police` | `hero_police.fbx` | 1,256 | 9 | Bespoke police interceptor variant of the Kitsune GT: white body, blue stripes/accents, roof red/blue light bar, hood stripe and door panels. Loaded by `ADemonGameMode` as `PoliceMesh` for all wanted-level pursuit units and Wanted 2.0 roadblocks. |
+| `hero_arcade` | `hero_arcade.fbx` | 452 | 10 | Neon arcade cabinet (1.9 m tall): red side panels, dark body, glowing cyan screen with pink/amber glyphs, pink/amber marquee, metal control deck with joystick + 3 buttons, coin slot and yellow/cyan side stripes. Placed inside the flagship shop at `(sx-350, sy+230, 21)` yaw 180 (`World_Flagship_Arcade`). |
 
 Material slots use the exact `build_unreal.KIT_MATERIALS_SPEC` keys (`m_wood`,
 `m_accentred`, `m_roof`, `m_lamp`, `m_neon_*`, ...). `ensure_bespoke_art()` in
@@ -150,7 +151,7 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 
 ## 4. Verification and rebuild
 
-`pipeline/verify_pipeline.py` currently checks **321** assertions across:
+`pipeline/verify_pipeline.py` currently checks **339** assertions across:
 
 - art manifest, FBX existence/size, triangle counts, kit material keys and
   real-world bounds (all six hero assets);
@@ -163,14 +164,14 @@ same IDs and WAV format (22.05 kHz mono 16-bit) in `audio/voice/`.
 Expected output:
 
 ```
-PIPELINE VERIFY: PASS checks=321 art=7 anim_clips=6 voice_lines=27
+PIPELINE VERIFY: PASS checks=339 art=8 anim_clips=6 voice_lines=27
 ```
 
 The Unreal rebuild log should contain:
 
 ```
 Voice ready: 27/27 VO lines
-Bespoke art ready: ['hero_gt', 'hero_neko', 'hero_pagoda', 'hero_police', 'hero_ramen_stall', 'hero_torii', 'hero_vending']
+Bespoke art ready: ['hero_arcade', 'hero_gt', 'hero_neko', 'hero_pagoda', 'hero_police', 'hero_ramen_stall', 'hero_torii', 'hero_vending']
 Spawned landmark torii gates: 8
 Spawned flagship district actors: 43 (bespoke=[...])
 ```
@@ -207,6 +208,7 @@ running:
 - **Stash Drop** — reach a glowing spinning crate (55 s, +$700 / +35 XP)
 - **Bounty** — eliminate a hostile yakuza/racer/corporate spy target (90 s, +$1,200 / +60 XP)
 - **Neon Rush** — hit three checkpoints in order (60 s, +$1,000 / +50 XP)
+- **Hot Wheels** — reach the drop marker in a vehicle (70 s, +$1,100 / +55 XP; on foot shows `(vehicle)` and does not complete)
 
 `ADemonGameMode::TryStartStreetEvent` picks the player's nearest unlocked
 district (30% chance another district), spawns the prop/NPC/checkpoints, shows a

@@ -742,6 +742,38 @@ def build_neko():
     return join_parts(parts, 'Hero_Neko')
 
 
+# ---------------------------------------------------------------------------
+# hero_arcade (neon arcade cabinet inside the flagship shop)
+# ---------------------------------------------------------------------------
+def build_arcade():
+    """Retro neon arcade cabinet: side panels, dark body, glowing screen and
+    marquee, control deck with joystick/buttons, coin slot and side stripes.
+    Front is -Y in Blender (yaw 180 in Unreal faces the shop entrance)."""
+    parts = []
+    for sx in (-0.46, 0.46):
+        box(parts, (sx, 0.0, 0.95), (0.06, 0.78, 1.90), 'm_accentred', name='side_panel')
+    box(parts, (0.0, 0.02, 0.95), (0.86, 0.72, 1.86), 'm_roof', name='body')
+    box(parts, (0.0, -0.36, 1.18), (0.80, 0.06, 1.00), 'm_neon_board', name='bezel')
+    box(parts, (0.0, -0.40, 1.30), (0.66, 0.03, 0.52), 'm_neon_cyan', name='screen')
+    for k in range(4):
+        box(parts, (0.0, -0.42, 1.43 - k * 0.09), (0.48 - (k % 2) * 0.12, 0.02, 0.045),
+            'm_neon_pink' if k % 2 == 0 else 'm_neon_amber', name='screen_glyph')
+    box(parts, (0.0, -0.39, 1.72), (0.80, 0.05, 0.24), 'm_neon_pink', name='marquee')
+    box(parts, (0.0, -0.42, 1.72), (0.62, 0.03, 0.08), 'm_neon_amber', name='marquee_glyph')
+    box(parts, (0.0, -0.46, 0.92), (0.86, 0.36, 0.10), 'm_metal', name='control_deck')
+    cyl(parts, (0.22, -0.48, 1.02), 0.025, 0.18, 'm_metal', verts=8, name='stick')
+    sphere(parts, (0.22, -0.48, 1.12), 0.055, 'm_accentred', segs=10, rings=6, name='stick_ball')
+    for k, bx in enumerate((-0.25, -0.12, 0.02)):
+        cyl(parts, (bx, -0.48, 0.99), 0.045, 0.04, ('m_neon_amber', 'm_neon_green', 'm_neon_pink')[k],
+            verts=10, name='button')
+    box(parts, (0.0, -0.37, 0.46), (0.52, 0.05, 0.50), 'm_neon_board', name='lower_door')
+    box(parts, (0.0, -0.40, 0.60), (0.30, 0.03, 0.07), 'm_lamp', name='coin_slot')
+    for sx in (-0.495, 0.495):
+        box(parts, (sx, 0.0, 1.35), (0.025, 0.55, 0.10), 'm_accentyellow', name='side_stripe')
+        box(parts, (sx, 0.0, 0.55), (0.025, 0.55, 0.10), 'm_neon_cyan', name='side_neon')
+    return join_parts(parts, 'Hero_Arcade')
+
+
 ASSETS = (
     ('hero_pagoda', 'Hero_Pagoda', build_pagoda),
     ('hero_ramen_stall', 'Hero_RamenStall', build_ramen_stall),
@@ -750,6 +782,7 @@ ASSETS = (
     ('hero_gt', 'Hero_GT', build_gt),
     ('hero_police', 'Hero_Police', build_police_gt),
     ('hero_neko', 'Hero_Neko', build_neko),
+    ('hero_arcade', 'Hero_Arcade', build_arcade),
 )
 
 

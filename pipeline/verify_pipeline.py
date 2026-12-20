@@ -37,7 +37,7 @@ NPC_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'Demon
 CHAR_CPP = os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonCharacter.cpp')
 
 EXPECTED_ART = ('hero_pagoda', 'hero_ramen_stall', 'hero_vending',
-                'hero_torii', 'hero_gt', 'hero_police', 'hero_neko')
+                'hero_torii', 'hero_gt', 'hero_police', 'hero_neko', 'hero_arcade')
 EXPECTED_CLIPS = ('Bespoke_Victory_Loop', 'Bespoke_Dance_Loop', 'Bespoke_Bow',
                   'Bespoke_Shopkeeper_Loop', 'Bespoke_Boss_Loop', 'Bespoke_Finisher')
 EXPECTED_VOICE = (
@@ -142,6 +142,8 @@ def main():
                 check(size[0] > 4.4 and size[1] > 1.9 and size[2] > 1.2, '%s bounds wrong' % name)
             elif name == 'hero_neko':
                 check(size[2] > 1.0 and size[0] > 0.5, 'neko bounds wrong')
+            elif name == 'hero_arcade':
+                check(size[2] > 1.7 and size[0] > 0.7 and size[1] > 0.7, 'arcade bounds wrong')
 
     # ---- Animation ----
     check(os.path.isfile(REAL_BIN), 'real mocap library missing')
@@ -206,6 +208,8 @@ def main():
     check('hero_torii' in build_src and 'spawn_landmark_gates' in build_src,
           'build_unreal.py does not spawn the bespoke torii')
     check('hero_gt' in build_src, 'build_unreal.py does not use the bespoke Kitsune GT')
+    check('hero_arcade' in build_src and 'World_Flagship_Arcade' in build_src,
+          'build_unreal.py does not spawn the bespoke arcade cabinet')
     types_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonTypes.h'),
                      encoding='utf-8').read()
     check('DemonCollectible' in types_src and 'CollectiblesFound' in types_src and 'DemonSaveVersion = 10' in types_src,
@@ -221,6 +225,8 @@ def main():
     gm_h = open(GAME_MODE_H, encoding='utf-8').read() if os.path.isfile(GAME_MODE_H) else ''
     check('UpdateCollectibles' in gm_src and 'hero_neko' in gm_src and 'CollectibleMarkers' in gm_src,
           'collectibles runtime missing from game mode')
+    check('HotWheels' in types_src and 'HotWheels' in gm_src, 'HotWheels street event missing')
+    check('HotWheels' in types_src and 'HotWheels' in gm_src, 'HotWheels street event missing')
     gs_h_src = open(os.path.join(ROOT, 'unreal_project', 'Source', 'UnrealProject', 'DemonGameState.h'),
                     encoding='utf-8').read()
     check('DemonStreetEvent' in types_src and 'TryStartStreetEvent' in gm_src and 'UpdateStreetEvent' in gm_src

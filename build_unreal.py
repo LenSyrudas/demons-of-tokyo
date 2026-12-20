@@ -3317,6 +3317,10 @@ def spawn_flagship_district(kit, props, bespoke=None) -> int:
                 if a is not None:
                     set_actor_collision_profile(a, 'NoCollision')
                     count += 1
+    # Bespoke neon arcade cabinet inside the flagship shop (faces the entrance).
+    if bespoke.get('hero_arcade') is not None:
+        spawn_bespoke(bespoke['hero_arcade'], sx - 350.0, sy + 230.0, 21.0, 180.0,
+                      'World_Flagship_Arcade')
 
     # --- Night-market food stalls along the promenade ---
     # Inner stalls use the bespoke ramen-stall hero mesh when available; the

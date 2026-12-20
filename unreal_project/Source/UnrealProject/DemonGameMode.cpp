@@ -1170,7 +1170,7 @@ void ADemonGameMode::TryStartStreetEvent(APlayerController* PC)
     StreetEventLogTimer = 0.0f;
     StreetEventPoints.Reset();
 
-    if (Type == DemonStreetEvent::Stash)
+    if (Type == DemonStreetEvent::Stash || Type == DemonStreetEvent::HotWheels)
     {
         StreetEventPoints.Add(Origin);
         UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -1301,7 +1301,7 @@ void ADemonGameMode::UpdateStreetEvent(APawn* Player, APlayerController* PC, flo
     const int32 Type = ActiveStreetEvent;
     const float Now = World->GetTimeSeconds();
 
-    if (Type == DemonStreetEvent::Stash)
+    if (Type == DemonStreetEvent::Stash || Type == DemonStreetEvent::HotWheels)
     {
         const FVector2D P = StreetEventPoints[0];
         if (StreetEventProp)
@@ -1310,14 +1310,19 @@ void ADemonGameMode::UpdateStreetEvent(APawn* Player, APlayerController* PC, flo
             StreetEventProp->SetActorRotation(FRotator(0.0f, Now * 80.0f, 45.0f));
         }
         const float Dist = FVector2D::Distance(P2D, P);
-        if (Dist <= 280.0f)
+        const bool bNeedVehicle = Type == DemonStreetEvent::HotWheels;
+        const bool bInVehicle = Cast<ADemonCar>(Pawn) != nullptr;
+        if (Dist <= (bNeedVehicle ? 340.0f : 280.0f) && (!bNeedVehicle || bInVehicle))
         {
             CompleteStreetEvent(PC);
             return;
         }
         GS->StreetEventMarkerWorld = P;
-        GS->StreetEventText = FString::Printf(TEXT("STREET EVENT: STASH DROP  %.0f m  %.0fs"),
-                                              Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft));
+        GS->StreetEventText = bNeedVehicle
+            ? FString::Printf(TEXT("STREET EVENT: HOT WHEELS - drop  %.0f m  %.0fs (vehicle)"),
+                              Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft))
+            : FString::Printf(TEXT("STREET EVENT: STASH DROP  %.0f m  %.0fs"),
+                              Dist / 100.0f, FMath::Max(0.0f, StreetEventTimeLeft));
     }
     else if (Type == DemonStreetEvent::Bounty)
     {

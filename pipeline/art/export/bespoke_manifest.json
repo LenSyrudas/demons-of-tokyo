@@ -206,6 +206,36 @@
           1.18
         ]
       }
+    },
+    "hero_arcade": {
+      "file": "pipeline/art/export/hero_arcade.fbx",
+      "object": "Hero_Arcade",
+      "vertex_count": 272,
+      "triangle_count": 452,
+      "materials": [
+        "m_accentred",
+        "m_roof",
+        "m_neon_board",
+        "m_neon_cyan",
+        "m_neon_pink",
+        "m_neon_amber",
+        "m_metal",
+        "m_neon_green",
+        "m_lamp",
+        "m_accentyellow"
+      ],
+      "bounds_m": {
+        "min": [
+          -0.51,
+          -0.64,
+          0.0
+        ],
+        "max": [
+          0.51,
+          0.39,
+          1.9
+        ]
+      }
     }
   }
 }

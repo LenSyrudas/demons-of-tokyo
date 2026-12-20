@@ -819,10 +819,11 @@ namespace DemonStreetEvent
         None = 0,
         Stash = 1,      // reach a glowing stash crate
         Bounty = 2,     // eliminate a hostile target
-        NeonRush = 3    // hit three checkpoints in order
+        NeonRush = 3,   // hit three checkpoints in order
+        HotWheels = 4   // reach the drop-off in a vehicle
     };
 
-    inline constexpr int32 TypeCount = 3;
+    inline constexpr int32 TypeCount = 4;
     inline constexpr int32 RushCheckpoints = 3;
 
     inline const TCHAR* NameForType(int32 Type)
@@ -832,6 +833,7 @@ namespace DemonStreetEvent
         case Stash: return TEXT("STASH DROP");
         case Bounty: return TEXT("BOUNTY");
         case NeonRush: return TEXT("NEON RUSH");
+        case HotWheels: return TEXT("HOT WHEELS");
         default: return TEXT("STREET EVENT");
         }
     }
@@ -843,6 +845,7 @@ namespace DemonStreetEvent
         case Stash: return TEXT("stash");
         case Bounty: return TEXT("bounty");
         case NeonRush: return TEXT("rush");
+        case HotWheels: return TEXT("hotwheels");
         default: return TEXT("none");
         }
     }
@@ -854,6 +857,7 @@ namespace DemonStreetEvent
         case Stash: return 700;
         case Bounty: return 1200;
         case NeonRush: return 1000;
+        case HotWheels: return 1100;
         default: return 0;
         }
     }
@@ -865,6 +869,7 @@ namespace DemonStreetEvent
         case Stash: return 35;
         case Bounty: return 60;
         case NeonRush: return 50;
+        case HotWheels: return 55;
         default: return 0;
         }
     }
@@ -876,6 +881,7 @@ namespace DemonStreetEvent
         case Stash: return 55.0f;
         case Bounty: return 90.0f;
         case NeonRush: return 60.0f;
+        case HotWheels: return 70.0f;
         default: return 0.0f;
         }
     }

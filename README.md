@@ -28,11 +28,12 @@ A GTA-style open-world action game built with **Unreal Engine 5.8** and a Blende
 - **Mission replay & rankings (v1.14.0)** - Pause now has a **MISSION REPLAY** screen listing every completed mission (12-row scrolling list with best time/rank or NO RECORD); selecting one closes the pause menu and replays it immediately with a `REPLAY` mission card, `REPLAY - ...` objective prefix and live gameplay timer. Replay completions pay **50% money/XP** (no duplicate mission credit), compute an **S/A/B/C rank** by time (S <= 90 s, A <= 180 s, B <= 360 s), record best time/rank when faster, save, show a `REPLAY PASSED! RANK ...` banner + dispatch subtitle, then restore the normal campaign objective. Save version 10 adds `mission_best_seconds` / `mission_best_ranks` (sanitized to valid mission keys, positive finite times and S/A/B/C ranks; v9 saves start with no records). Pipeline verifier covers 313 checks.
 - **Photo Mode (v1.15.0)** - press **F9** during gameplay to pause the world and fly a free photo camera: WASD moves, Q/E moves down/up, Shift boosts, mouse or arrow keys look, mouse wheel or Z/X changes FOV (25-110°), **H** hides/shows the photo HUD, **Enter** (or F12) captures a clean PNG to `Saved/Screenshots/DemonsPhoto_<timestamp>.png`, and F9/Esc/P exits back to gameplay. Photo mode replaces the gameplay HUD with a rule-of-thirds grid, FOV/status readout, capture notice and controls strip; motion blur is disabled on the photo camera so paused frames stay crisp. Keyboard hint bar now mentions `F9 photo`. Pipeline verifier covers 314 checks.
 - **Combat depth: grenades & melee combos (v1.16.0)** - new remappable **THROW GRENADE** action (default `G`, gamepad right-stick down; 22 actions total, controls screen now shows 22 actions + 3 options). Start with 3 grenades (max 4); grenades arc forward from the camera aim with bounce physics, a 2.2 s fuse, explosion FX/audio, radius damage to characters/NPCs/vehicles, +1 wanted level and a `SW_Throw` whoosh; kills/ammo refills/respawns restock grenades, HUD shows `GRENADES n/4 [key]`. Melee is now a 3-hit combo (Jab 50 -> Cross 62 -> **Bespoke_Finisher** 95 with wider reach, sparks and heavier hit sound) when chained within 1.25 s. Animation pipeline adds `Bespoke_Finisher` (30 frames, from Punch_Cross) for 6 bespoke clips / 32 runtime clips; pipeline verifier covers 321 checks.
-- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.16.0 measures ~260 fps (zone 1) and ~389 fps (zone 5) at 1600×900 on the reference machine (v1.15.0: ~261 / ~387 fps; v1.14.0: ~335 / ~497 fps; v1.13.0: ~264 / ~389 fps; v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
+- **Hot Wheels event & neon arcade (v1.17.0)** - fourth dynamic street event **HOT WHEELS**: reach the drop marker in a vehicle within 70 s for **+$1,100 / +55 XP** (on foot the HUD shows `(vehicle)` and the crate does not complete); magenta radar blip, scanner VO and 4-way event rotation. New bespoke `hero_arcade` cabinet (452 tris: red side panels, glowing cyan screen, pink/amber marquee, joystick + buttons, coin slot, side stripes) sits inside the flagship night-market shop. Pipeline verifier covers 339 checks / 8 hero art assets / 6 clips / 27 voice lines.
+- **Performance pass** - district streaming for buildings/signs/torii/central plaza art, crowd + 80-bone pose LOD, TAA render path. Packaged Shipping v1.17.0 measures ~262 fps (zone 1) and ~388 fps (zone 5) at 1600×900 on the reference machine (v1.16.0: ~260 / ~389 fps; v1.15.0: ~261 / ~387 fps; v1.14.0: ~335 / ~497 fps; v1.13.0: ~264 / ~389 fps; v1.12.0: ~262 / ~389 fps; v1.11.0: ~263 / ~391 fps; v1.10.0: ~149 / ~223 fps; v1.9.0: ~149 / ~221 fps; v1.8.0/v1.7.0: ~151 / ~221 fps; v1.6.0: ~143 / ~230 fps; v1.5.0 realism pass: ~208 / ~234 fps; pre-realism: ~349–425 / ~433–539 fps).
 
 ## Play (Windows Shipping build)
 
-1. Download `DemonsOfTokyo-Windows-Ship-v1.16.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.16.0.zip` locally).
+1. Download `DemonsOfTokyo-Windows-Ship-v1.17.0.zip` from the releases page (or use `Dist/DemonsOfTokyo-Windows-Ship-v1.17.0.zip` locally).
 2. Extract the archive and run `UnrealProject.exe`.
 3. Pick Continue, New Game or a Save Slot from the title screen.
 
@@ -97,7 +98,7 @@ Regenerate the bespoke art, animation and voice assets (optional; outputs are co
 
 ```bash
 python pipeline/run_pipeline.py            # art (Blender 5.1) -> anim -> voice -> verify
-python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=321 art=7 anim_clips=6 voice_lines=27
+python pipeline/verify_pipeline.py         # PIPELINE VERIFY: PASS checks=339 art=8 anim_clips=6 voice_lines=27
 ```
 
 See [pipeline/README.md](pipeline/README.md) for the stage details, asset catalogue and how to add hero meshes, clips and voice lines.
@@ -120,7 +121,7 @@ RunUAT.bat BuildCookRun -project="D:/Local Projects/Demons of Tokyo 32 Updated P
   -archivedirectory="D:/Local Projects/Demons of Tokyo 32 Updated Pressure/Dist"
 ```
 
-`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.16.0.zip` for distribution.
+`RunUAT BuildCookRun ... -archive` produces `Dist/Windows/` (launcher + Shipping executable); zip the contents of `Dist/Windows/` as `DemonsOfTokyo-Windows-Ship-v1.17.0.zip` for distribution.
 
 ## Verification
 
